@@ -159,7 +159,10 @@ func run() error {
 		handler http.Handler
 	}{
 		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), phone)},
-		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control)},
+		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control, admin.CDPControl{
+			Reader: reader,
+			Save:   func(port int) error { return config.SaveCDPPort(cfg.Home, port) },
+		})},
 	}
 
 	servers := make([]*http.Server, 0, len(listeners))

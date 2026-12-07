@@ -1,4 +1,13 @@
 {
+ "admin.cdpConnected": "Connected to Claude {{version}}",
+ "admin.cdpDown": "Can’t reach Claude on this port",
+ "admin.cdpHint": "Open Claude and choose Developer › Enable Main Process Debugger. The menu item shows the port it uses (localhost:6665 by default).",
+ "admin.cdpInvalid": "Enter a port from 1 to 65535.",
+ "admin.cdpLabel": "Debugger port",
+ "admin.cdpLoadFailed": "Could not load the debugger status.",
+ "admin.cdpSave": "Save",
+ "admin.cdpSaved": "Saved. Now using port {{port}}.",
+ "admin.cdpTitle": "Claude debugger",
  "admin.codeTitle": "One-time pairing code",
  "admin.passwordDisable": "Turn off",
  "admin.passwordLabel": "Pairing password",

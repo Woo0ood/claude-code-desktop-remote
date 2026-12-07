@@ -8,7 +8,7 @@ body { background: var(--group); }
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1rem;
 }
-.control > header, .control-devices { grid-column: 1 / -1; }
+.control > header, .control-devices, .control-cdp { grid-column: 1 / -1; }
 .control > header {
   display: flex;
   justify-content: space-between;
@@ -43,6 +43,14 @@ body { background: var(--group); }
 .password-status span { font-size: .84em; color: var(--dim); }
 .control .pair-code-value { font-size: 1.25rem; letter-spacing: .12em; font-weight: 700; margin-bottom: .5rem; }
 .control .ac.one1:last-child { margin-bottom: 0; }
+.cdp-status p { margin: 0 0 .5rem; }
+.control .cdp-ok { color: var(--ok); font-weight: 600; }
+.control .cdp-down { color: var(--stop); font-weight: 600; }
+.control .cdp-error { font-size: .84em; color: var(--dim); overflow-wrap: anywhere; }
+.control .cdp-status .hint { margin: 0 0 1rem; }
+.cdp-row { display: flex; gap: .75rem; align-items: center; }
+.cdp-row .tf { flex: 0 1 10rem; min-width: 0; }
+.cdp-row .bt { flex: none; width: auto; }
 @media (max-width: 44rem) {
   .control { grid-template-columns: minmax(0, 1fr); }
 }

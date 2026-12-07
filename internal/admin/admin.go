@@ -16,7 +16,7 @@ import (
 )
 
 // New takes the actual admin listener address so the Host guard uses its bound port.
-func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwords *auth.PairPasswords, page http.Handler) http.Handler {
+func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwords *auth.PairPasswords, page http.Handler, cdp CDPControl) http.Handler {
 	_, port, _ := net.SplitHostPort(adminAddr)
 	token := rand.Text()
 
@@ -74,6 +74,14 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 			writePasswordStatus(w, passwords)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/pair-password":
 			changePassword(w, r, passwords)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/cdp" && cdp.Reader != nil:
+			if crossOrigin {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			writeJSON(w, cdp.status(r.Context()))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/cdp" && cdp.Reader != nil:
+			cdp.save(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/pair-code":
 			code, expires, issued := links.Issue()
 			if code == "" {

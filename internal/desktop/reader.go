@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"sync/atomic"
 	"time"
 
 	"ccdr/internal/cdp"
@@ -80,7 +81,7 @@ var readScripts = map[string]struct{}{
 
 // Reader shares a checked debugger connection across read-only calls.
 type Reader struct {
-	port   int
+	port   atomic.Int32
 	logger *log.Logger
 	life   context.Context
 	stop   context.CancelFunc
@@ -104,7 +105,33 @@ func NewReader(port int, logger *log.Logger) *Reader {
 		logger = log.Default()
 	}
 	life, stop := context.WithCancel(context.Background())
-	return &Reader{port: port, logger: logger, life: life, stop: stop, gate: make(chan struct{}, 1)}
+	r := &Reader{logger: logger, life: life, stop: stop, gate: make(chan struct{}, 1)}
+	r.port.Store(int32(port))
+	return r
+}
+
+// Port returns the debugger port the reader dials.
+func (r *Reader) Port() int { return int(r.port.Load()) }
+
+// SetPort switches to another debugger port. The current connection is closed,
+// so Run and the next read dial the new port.
+func (r *Reader) SetPort(port int) {
+	r.gate <- struct{}{}
+	r.port.Store(int32(port))
+	if r.conn != nil {
+		r.conn.Close()
+		r.conn = nil
+	}
+	r.current = nil
+	r.manager = nil
+	<-r.gate
+
+	// Taken after the gate: Status holds link.mu while it waits for the gate.
+	r.link.mu.Lock()
+	r.link.checkedAt = time.Time{}
+	r.link.downSince = time.Time{}
+	r.link.mu.Unlock()
+	r.link.everUp.Store(false)
 }
 
 // Run checks the debugger at startup and reconnects after loss. Canceling ctx
@@ -227,7 +254,7 @@ func (r *Reader) checkedTarget(ctx context.Context, renderer bool) (*checkedTarg
 	}
 
 	if r.conn == nil {
-		conn, err := cdp.Dial(connectCtx, r.port)
+		conn, err := cdp.Dial(connectCtx, r.Port())
 		if err != nil {
 			return nil, err
 		}

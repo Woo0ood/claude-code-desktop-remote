@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,7 +65,7 @@ func Load() (*Config, error) {
 			Home:            home,
 			AppAddr:         "127.0.0.1:8790",
 			AdminAddr:       "127.0.0.1:8791",
-			CDPPort:         9229,
+			CDPPort:         DefaultCDPPort,
 			IdleGateSeconds: 120,
 			ClaudeAppDir:    p.ClaudeAppDir(),
 			ClaudeConfigDir: p.ClaudeConfigDir(),
@@ -110,6 +111,32 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("admin address %q must use a numeric port from 0 to 65535", cfg.AdminAddr)
 	}
 	return &cfg, nil
+}
+
+// DefaultCDPPort is where Claude Desktop's Developer › Enable Main Process Debugger listens.
+const DefaultCDPPort = 6665
+
+// ValidCDPPort reports whether port can be dialed as a TCP port.
+func ValidCDPPort(port int) bool { return port >= 1 && port <= 65535 }
+
+// SaveCDPPort sets cdpPort in settings.json and keeps every other key as it was.
+func SaveCDPPort(home string, port int) error {
+	if !ValidCDPPort(port) {
+		return fmt.Errorf("debugger port %d must be from 1 to 65535", port)
+	}
+	path := filepath.Join(home, "settings.json")
+	settings := map[string]json.RawMessage{}
+	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if settings == nil {
+		settings = map[string]json.RawMessage{}
+	}
+	settings["cdpPort"] = json.RawMessage(strconv.Itoa(port))
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	return store.WriteJSON(path, settings)
 }
 
 const WindowsPushOrigin = "https://wns2-*.notify.windows.com"

@@ -15,6 +15,9 @@ const adminPath = '/api/admin';
 const passwordPath = adminPath + '/pair-password';
 const passwordKey = ['admin', 'pair-password'];
 type PasswordStatus = { enabled: boolean; updatedAt: number | null };
+const cdpPath = adminPath + '/cdp';
+const cdpKey = ['admin', 'cdp'];
+type CDPStatus = { port: number; connected: boolean; version?: string; error?: string };
 
 async function write<T>(path: string, body: unknown): Promise<T> {
   const { token } = await call<{ token: string }>(adminPath + '/csrf');
@@ -94,6 +97,57 @@ function PermanentPassword() {
   </section>;
 }
 
+function DebuggerPort() {
+  const t = useT();
+  const cache = useQueryClient();
+  const { busy, run } = useAct();
+  const [draft, setDraft] = useState<string | null>(null);
+  const status = useQuery({
+    queryKey: cdpKey, queryFn: ({ signal }) => call<CDPStatus>(cdpPath, { signal }), refetchInterval: 4000,
+  });
+  const port = draft ?? (status.data ? String(status.data.port) : '');
+  const save = () => {
+    const next = Number(port);
+    if (!Number.isInteger(next) || next < 1 || next > 65535) {
+      toast.show({ text: t('admin.cdpInvalid'), tone: 'error' });
+      return;
+    }
+    void run(async () => {
+      const saved = await write<CDPStatus>(cdpPath, { port: next });
+      await cache.cancelQueries({ queryKey: cdpKey });
+      cache.setQueryData(cdpKey, saved);
+      setDraft(null);
+      toast.show({ text: t('admin.cdpSaved', { port: saved.port }) });
+    }, failure => {
+      if (failure.code !== 'INVALID_PORT') return false;
+      toast.show({ text: t('admin.cdpInvalid'), tone: 'error' });
+      return true;
+    });
+  };
+
+  return <section className="control-panel control-cdp" aria-labelledby="admin-cdp-title">
+    <h2 id="admin-cdp-title">{t('admin.cdpTitle')}</h2>
+    {status.isError && !status.data && <p role="alert">{t('admin.cdpLoadFailed')}</p>}
+    {status.data && <div className="cdp-status" role="status">
+      {status.data.connected
+        ? <p className="cdp-ok">{t('admin.cdpConnected', { version: status.data.version ?? '' })}</p>
+        : <>
+          <p className="cdp-down">{t('admin.cdpDown')}</p>
+          {status.data.error && <p className="cdp-error mono">{status.data.error}</p>}
+          <p className="hint">{t('admin.cdpHint')}</p>
+        </>}
+    </div>}
+    <form onSubmit={event => { event.preventDefault(); save(); }}>
+      <label htmlFor="admin-cdp-port">{t('admin.cdpLabel')}</label>
+      <div className="cdp-row">
+        <input id="admin-cdp-port" className="tf" type="number" inputMode="numeric" min={1} max={65535} required
+          value={port} disabled={busy || !status.data} onChange={event => setDraft(event.target.value)} />
+        <Button type="submit" kind="primary" busy={busy}>{t('admin.cdpSave')}</Button>
+      </div>
+    </form>
+  </section>;
+}
+
 function Control() {
   const t = useT();
   const locale = language();
@@ -113,6 +167,7 @@ function Control() {
         <h2 id="admin-devices-title">{t('devices.title')}</h2>
         <DeviceList actions={adminDevices} queryKey={['admin', 'devices']} refreshEvery={2500} />
       </section>
+      <DebuggerPort />
       <section className="control-panel" aria-labelledby="admin-code-title">
         <h2 id="admin-code-title">{t('admin.codeTitle')}</h2>
         <PairCode issue={issueAdminCode} showLocal />

@@ -1,4 +1,13 @@
 {
+ "admin.cdpConnected": "已连接 Claude {{version}}",
+ "admin.cdpDown": "这个端口连不上 Claude",
+ "admin.cdpHint": "在 Claude 里点 Developer › Enable Main Process Debugger，菜单项上会写它用的端口（默认 localhost:6665）。",
+ "admin.cdpInvalid": "端口要在 1 到 65535 之间。",
+ "admin.cdpLabel": "调试端口",
+ "admin.cdpLoadFailed": "无法读取调试器状态。",
+ "admin.cdpSave": "保存",
+ "admin.cdpSaved": "已保存，现在使用端口 {{port}}。",
+ "admin.cdpTitle": "Claude 调试器",
  "admin.codeTitle": "一次性配对码",
  "admin.passwordDisable": "关闭",
  "admin.passwordLabel": "配对密码",
