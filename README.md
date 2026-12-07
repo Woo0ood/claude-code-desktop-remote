@@ -41,7 +41,8 @@ only outside service it talks to is your browser's push service, for notificatio
 - **For when the official Remote Control is not an option.** For example, your company does not allow Remote Control, or does not allow signing in to Claude Code Desktop on your own phone or devices. A paired device never signs in to Claude; it only talks to your Mac. With your company’s permission, you can use it on the internal network. You can also set a public address, but keeping that route and your data safe is up to you.
 - **Close to the desktop app.** The client follows Claude Code Desktop’s own ways of working: the message types, approvals and questions, task lists, suggested next steps, and split view on a computer.
 - **It does not fight you at your desk.** ccdr types into Claude only after the Mac’s keyboard and mouse have been idle for a while (you choose how long), so a tap on your phone never lands in the middle of what you are doing.
-- **Nothing to install on the other device, nothing in the cloud.** The client is a web page you can install as an app. ccdr is one small program on your Mac with its pages built in; the only outside service involved is your browser’s push service.
+- **No app to install, just a web page.** Any device with a browser can use it: open the client’s address and pair. No dedicated app or app store is involved. To go a step further, install it as a PWA and it opens full screen from the home screen or desktop like any other app.
+- **Nothing in the cloud.** ccdr is one small program on your Mac with its pages built in. The only outside service involved is your browser’s push service, for notifications.
 - **You decide who gets in.** Devices pair with a one-time code or a password you set, any of them can be removed at once, and the control page opens only on the Mac itself.
 
 ## How it works
