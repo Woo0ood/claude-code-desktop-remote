@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { language, prefs } from '../domain/prefs';
 import { useT } from '../i18n';
+// Inlined: the admin page's CSP allows only data: images.
+import icon from '../../public/icon.svg?inline';
 import { keys, read, type Overview } from './api';
 import { Ic, type IconName } from './ui';
 
@@ -37,7 +39,7 @@ export function Shell({ page, children }: { page: Page; children: ReactNode }) {
 
   return <div className="admin">
     <aside className="aside">
-      <div className="brand"><span className="mark" aria-hidden="true"><i /></span>
+      <div className="brand"><img className="mark" src={icon} alt="" width={28} height={28} />
         <span><b>Desktop Remote</b><small>{t('admin.brandHint')}</small></span></div>
       <nav className="nav" aria-label={t('admin.nav.label')}>
         {pages.map(name => <a key={name} href={'#/' + name} className={page === name ? 'on' : undefined}

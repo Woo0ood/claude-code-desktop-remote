@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applyPrefs, language } from './domain/prefs';
 import { useT } from './i18n';
 import { Toaster } from './ui/toast';
+import icon from '../public/icon.svg?inline';
 import { DevicesPage } from './admin/devices';
 import { LogsPage } from './admin/logs';
 import { OverviewPage } from './admin/overview';
@@ -29,6 +30,8 @@ function Control() {
 }
 
 applyPrefs();
+// The tab icon, as a data: URL because the admin CSP allows no image files.
+document.head.append(Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/svg+xml', href: icon }));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>

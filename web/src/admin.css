@@ -45,8 +45,7 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 /* sidebar */
 .aside { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 18px 12px 14px; background: var(--side); border-right: 1px solid var(--hair); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 22px; }
-.mark { width: 26px; height: 26px; border-radius: 7px; background: var(--ink); display: grid; place-items: center; flex: none; }
-.mark i { width: 9px; height: 9px; border-radius: 2px; background: var(--canvas); transform: rotate(45deg); }
+.mark { width: 28px; height: 28px; flex: none; display: block; }
 .brand b { display: block; font-size: 13px; letter-spacing: -.005em; }
 .brand small { display: block; font-size: 11.5px; color: var(--faint); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
