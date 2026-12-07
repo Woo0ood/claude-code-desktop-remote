@@ -11,6 +11,15 @@
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
+<p align="center">
+  <img src="assets/desktop.png" alt="The client on a computer: the session list beside three sessions in split view" width="100%">
+</p>
+<p align="center">
+  <img src="assets/phone-home.png" alt="The client on a phone: sessions that need you, with approve and answer buttons" width="280">
+  &nbsp;&nbsp;
+  <img src="assets/phone-session.png" alt="A session on a phone, asking to allow a command" width="280">
+</p>
+
 ---
 
 `ccdr` is a small server that runs next to the Claude desktop app. It reads and drives the app through

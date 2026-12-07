@@ -11,6 +11,15 @@
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
+<p align="center">
+  <img src="assets/desktop.png" alt="电脑上的客户端：左侧会话列表，右侧三个会话分屏并排" width="100%">
+</p>
+<p align="center">
+  <img src="assets/phone-home.png" alt="手机上的客户端：需要你处理的会话，可以直接批准或回答" width="280">
+  &nbsp;&nbsp;
+  <img src="assets/phone-session.png" alt="手机上的会话页：请求允许执行一条命令" width="280">
+</p>
+
 ---
 
 `ccdr` 是一个跑在 Claude 桌面应用旁边的小服务。它通过 Claude 自带的主进程调试器读取和操作这个应用，并提供两个网页：
