@@ -174,3 +174,16 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .lt-host{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .m .lt-host .sched-link{font-size:15px;padding:0;color:var(--run)}
 .m .lt-host .sched-link svg.i{width:15px;height:15px}
+
+/* install row and device list */
+.state-tag{flex:none;font-size:12px;line-height:20px;padding:0 8px;border-radius:6px;background:color-mix(in oklch,var(--okdot) 16%,transparent);color:var(--ok)}
+.install-steps{margin:12px 0 0;padding-left:20px;color:var(--dim);font-size:13px;line-height:21px}
+.install-note{margin:10px 0 0;color:var(--dim);font-size:13px;line-height:19px}
+.install-note a{color:var(--run);text-decoration:none}
+.dev-list .ln,.d .dev-list .ln{min-height:60px;padding:12px 16px;gap:12px;align-items:center;line-height:20px}
+.dev-list .ln .grow{font-weight:500}
+.dev-list .ln small{display:block;margin-top:3px;font-weight:400;font-size:13px;line-height:18px;color:var(--dim)}
+.d .dev-list .ln small{font-size:12px;line-height:17px}
+.dev-list .ln .bt{flex:none}
+.pg>.fd+.gh{margin-top:22px}
+.m .add-row{flex-direction:column;align-items:stretch;gap:14px}.m .add-row .bt{width:100%}

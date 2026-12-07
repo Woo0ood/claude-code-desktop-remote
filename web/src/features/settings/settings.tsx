@@ -11,6 +11,7 @@ import { leave } from '../../ui/leave';
 import { SheetPage } from '../../ui/page';
 import { useWide } from '../../ui/wide';
 import { useBoot } from '../../shell';
+import { shortcut } from '../../ui/shortcut';
 import { Notify } from '../notify/notify';
 import { splitKeys } from '../split/keys';
 import { Devices } from './devices';
@@ -48,17 +49,17 @@ function keyLabel(code: string): string {
 }
 
 function Shortcuts() {
-  const t = useT(), cmd = t('shortcuts.cmd'), alt = t('shortcuts.alt');
-  const splitBindings = splitKeys.map(([command, binding]) => {
-    const modifiers = [t('shortcuts.ctrl'), cmd];
-    if (binding.shiftKey) modifiers.push(t('shortcuts.shift'));
-    return { label: `shortcuts.${command}` as const, key: [...modifiers, keyLabel(binding.code)].join('+') };
-  });
+  const t = useT();
+  // Split view needs Ctrl and ⌘ (the Windows or Super key elsewhere) together; the others take ⌘ or Ctrl.
+  const splitBindings = splitKeys.map(([command, binding]) => ({
+    label: `shortcuts.${command}` as const,
+    key: shortcut({ ctrl: true, meta: true, shift: binding.shiftKey, key: keyLabel(binding.code) }),
+  }));
   const shortcuts: { label: Key; key: string }[] = [
-    { label: 'shortcuts.search', key: cmd + '+K' },
-    { label: 'shortcuts.newTask', key: alt + '+N' },
-    { label: 'shortcuts.send', key: cmd + '+' + t('shortcuts.enter') },
-    { label: 'shortcuts.stop', key: cmd + '+.' },
+    { label: 'shortcuts.search', key: shortcut({ primary: true, key: 'K' }) },
+    { label: 'shortcuts.newTask', key: shortcut({ alt: true, key: 'N' }) },
+    { label: 'shortcuts.send', key: shortcut({ primary: true, key: 'Enter' }) },
+    { label: 'shortcuts.stop', key: shortcut({ primary: true, key: '.' }) },
     ...splitBindings,
   ];
   return <>

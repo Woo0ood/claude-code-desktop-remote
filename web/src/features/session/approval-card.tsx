@@ -8,6 +8,7 @@ import { useAct } from '../../ui/act';
 import { useArmed } from '../../ui/armed';
 import { Button } from '../../ui/button';
 import { toast } from '../../ui/toast';
+import { shortcut } from '../../ui/shortcut';
 import { toolName } from './log-blocks';
 import { Markdown } from './markdown';
 
@@ -50,7 +51,7 @@ export function ApprovalCard({ session, approval: a, pcIdle, onDenied }: { sessi
       {!pcIdle && !a.direct && <p className="hint">{t('approve.busyHint')}</p>}
       {why !== null && <textarea className="tf why" rows={2} autoFocus value={why} onChange={e => setWhy(e.target.value)} aria-label={plan ? t('approve.planWhat') : t('approve.whatInstead')} placeholder={plan ? t('approve.planWhat') : t('approve.whatInstead')} disabled={busy} />}
       <div className={plan ? 'kb pl1' : 'kb'}>
-        {here && !(a.truncated && !screen) && <Button kind="primary" busy={busy} disabled={!armed || !whole} data-key-for="go" data-calm="1" onClick={answer('allow', 'allow', plan ? { raw: 'default' } : {})}>{label('allow', screen ? t('approve.thisOne') : plan ? t('approve.planGo') : t('approve.once'))}{!busy && <kbd aria-hidden="true">{'⌘ ↵'}</kbd>}</Button>}
+        {here && !(a.truncated && !screen) && <Button kind="primary" busy={busy} disabled={!armed || !whole} data-key-for="go" data-calm="1" onClick={answer('allow', 'allow', plan ? { raw: 'default' } : {})}>{label('allow', screen ? t('approve.thisOne') : plan ? t('approve.planGo') : t('approve.once'))}{!busy && <kbd aria-hidden="true">{shortcut({ primary: true, key: 'Enter' })}</kbd>}</Button>}
         {plan ? !a.truncated && <Button busy={busy} disabled={!armed || !whole} onClick={answer('allow', 'edits', { raw: 'acceptEdits' })}>{label('edits', t('approve.planEdits'))}</Button> : !here ? null : a.direct ? a.always && !a.truncated && <Button busy={busy} disabled={!armed || !whole} onClick={answer('allow', 'always', { raw: 'always', rules: a.always })}>{label('always', t('approve.always'))}</Button> : !screen && !a.truncated && (options ? extra.map(o => <Button key={o.raw} busy={busy} disabled={!armed || !whole} onClick={answer('allow', o.raw, { raw: o.raw })}>{label(o.raw, o.label)}</Button>) : <Button busy={busy} onClick={more}>{label('more', t('approve.more'))}</Button>)}
         {plan && why === null ? <Button busy={busy} disabled={!armed} onClick={() => setWhy('')}>{t('approve.planChange')}</Button> : <Button busy={busy} disabled={!armed || (why !== null && !why.trim())} onClick={answer('deny', 'deny', why?.trim() ? { reason: why.trim() } : {})}>{label('deny', screen ? t('approve.notThisOne') : plan ? t('approve.planSend') : t('approve.deny'))}</Button>}
       </div>

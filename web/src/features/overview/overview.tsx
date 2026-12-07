@@ -11,6 +11,7 @@ import { useT } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
 import { forward, rise } from '../../ui/go';
 import { Icon } from '../../ui/icon';
+import { shortcut } from '../../ui/shortcut';
 import { Menu, MenuLine } from '../../ui/menu';
 import { useWide } from '../../ui/wide';
 import { SessionItems } from '../controls/session-menu';
@@ -180,10 +181,10 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     if (s) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, s }); }
   };
   const gear = <Link className="ib" to="/settings" onClick={rise} aria-label={t('settings.title')} title={t('settings.title')}><Icon name="gear" /></Link>;
-  const find = <label className="sf"><Icon name="search" /><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('find.sessions')} aria-label={t('find.sessions')} enterKeyHint="search" autoComplete="off" />{wide && <kbd aria-hidden="true">{'⌘ K'}</kbd>}</label>;
+  const find = <label className="sf"><Icon name="search" /><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('find.sessions')} aria-label={t('find.sessions')} enterKeyHint="search" autoComplete="off" />{wide && <kbd aria-hidden="true">{shortcut({ primary: true, key: 'K' })}</kbd>}</label>;
   const computer = <span className={off ? 'cn off' : 'cn'} role="status"><i /><span className="one">{off ? t('list.hostOff', { host }) : host}</span></span>;
   const schedule = <Link className="sched-link" to="/schedule" onClick={rise}><Icon name="clock" small />{t('schedule.title')}</Link>;
-  const newTask = <Link className="new-task-btn" to="/new-task" title={`${t('new.title')} (⌥ N)`}><Icon name="plus" small />{t('new.title')}<kbd aria-hidden="true">⌥N</kbd></Link>;
+  const newTask = <Link className="new-task-btn" to="/new-task" title={`${t('new.title')} (${shortcut({ alt: true, key: 'N' })})`}><Icon name="plus" small />{t('new.title')}<kbd aria-hidden="true">{shortcut({ alt: true, key: 'N' })}</kbd></Link>;
   return (
     <>
       {wide ? <><header className="lh"><IconButton icon="list" label={t('side.hide')} onClick={() => panel.getState().setSide(false)} /><span className="grow" />{gear}{newTask}</header>{find}</>

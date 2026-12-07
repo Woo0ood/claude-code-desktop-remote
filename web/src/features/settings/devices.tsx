@@ -132,7 +132,8 @@ export function DeviceList({ actions, queryKey, refreshEvery }: {
 
   return <>
     {isError && refreshEvery && <p role="alert">{t('devices.loadFailed')}</p>}
-    {rows.length > 0 && <ul className="gl">{rows.map(d => (
+    {rows.length > 0 && <h3 className="gh">{t('devices.paired', { count: rows.length })}</h3>}
+    {rows.length > 0 && <ul className="gl dev-list">{rows.map(d => (
       <DeviceRow key={d.id} d={d} me={d.id === data?.current}
         revoke={actions.revoke} rename={actions.rename} refresh={refresh} />
     ))}</ul>}
@@ -165,7 +166,7 @@ export function PairCode({ issue, showLocal = false }: { issue: () => Promise<Pa
     return () => clearInterval(timer);
   }, [pair]); // A new code starts a new countdown.
 
-  const generate = <div className="ac one1"><Button kind="primary" busy={busy} onClick={make}>{t('devices.add')}</Button></div>;
+  const generate = <div className="fd"><div className="h add-row"><div>{t('devices.add')}<small>{t('devices.addHint')}</small></div><Button small kind="primary" busy={busy} onClick={make}>{t('devices.make')}</Button></div></div>;
   if (!pair || (showLocal && left <= 0)) return generate;
 
   const links = showLocal ? pair.links : pair.links.filter(link => link.kind !== 'local');
