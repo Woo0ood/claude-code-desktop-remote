@@ -58,6 +58,26 @@ good fit if you use:
 - open models through compatible APIs, such as DeepSeek, GLM or Kimi;
 - models you run locally.
 
+## Why not SSH in and use the CLI?
+
+You could SSH into your Mac and run `claude` in tmux. ccdr is for when you would rather not:
+
+- **You chose Claude Code Desktop for a reason.** It has things the CLI does not: a diff view you can comment on line by line, a built-in browser preview, chat, diff, browser and terminal panes side by side, your claude.ai connectors, pull requests that fix failing CI and merge when ready, computer use, scheduled tasks. ccdr works alongside it, so people who work this way can step away and keep the same sessions going, then find everything where they left it back at the desk.
+- **One session, two places.** A session you started in the desktop app carries on from your phone, and back again. With SSH, it has to live in tmux from the start.
+- **Tap instead of type.** Approving, answering, stopping and switching models are buttons, and Markdown, tables, charts and changes are rendered. A terminal on a phone makes Esc, Shift+Tab and the arrow keys hard to reach, and the text is small.
+- **No SSH to open up.** No SSH key on the phone, no port or VPN to set up. A paired device works with Claude sessions; it does not get a shell on your Mac.
+- **It tells you when it needs you.** Push notifications when Claude is waiting or done; a terminal stays quiet.
+- **Everything at a glance.** Every project’s sessions and their status in one list, instead of switching between tmux windows.
+
+## Why not a tool that starts its own Claude Code?
+
+Some remote tools start their own Claude Code, running it in a terminal or driving it through `claude -p` or the
+Agent SDK. ccdr does not start another Claude Code. It drives the Claude Code Desktop you already use:
+
+- The sessions are the ones in the desktop app, not a separate set. What you do on your phone shows up in the app, and the other way round.
+- Everything the desktop app offers stays as it is, and ccdr follows its way of working: approvals, questions, task lists, suggested next steps and split view.
+- No extra account or relay service, and no app on the phone: one small program on the Mac and a browser.
+
 ## How it works
 
 ```
