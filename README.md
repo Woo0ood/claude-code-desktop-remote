@@ -35,7 +35,7 @@ only outside service it talks to is your browser's push service, for notificatio
 
 ## Why ccdr
 
-- **Keep Claude Code Desktop going over lunch, or from the toilet.** Approve a command, answer a question or send the next instruction from your phone, then pick up at your desk exactly where it is.
+- **I leave my desk to eat, take a poop, shower, or go shopping, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction, and Claude keeps working until you are back at your desk.
 - **It is the live session in the desktop app.** ccdr does not start another Claude Code or go through `claude -p` or the Agent SDK: your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, and approvals and questions it is waiting on can be handled directly.
 - **Works where the official Remote Control does not.** For example, your company does not allow Remote Control, or you use an API key, a company gateway, or third-party or local models. See the [FAQ](#faq).
 - **Just a web page.** No dedicated app to install, and you can add it as a PWA if you like. Nothing goes through a cloud service.
