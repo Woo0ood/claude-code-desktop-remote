@@ -43,7 +43,8 @@ body { background: var(--admin-bg); min-width: 960px; }
 .card-note { margin: 0; padding: 14px 16px; color: var(--dim); }
 .card-note.flush { padding: 0 0 10px; }
 .card-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--hair); }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+/* Each card keeps its own height: a fresh pairing code must not stretch the password card. */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
 .two > .admin-card { margin: 0; }
 
 .row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; min-height: 52px; }
@@ -95,13 +96,16 @@ button.link.danger { color: var(--stop); }
 .row .grow > b + small.one { display: block; }
 
 /* devices */
-.pair .fd { padding: 0; background: none; }
-.pair .qr { width: 132px; padding: 8px; background: #fff; border-radius: 10px; margin: 6px 0 10px; }
+/* QR on the left, code, link and actions beside it, so the card stays short. */
+.pair .fd { padding: 0; background: none; display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 18px; align-items: start; }
+.pair .fd > * { grid-column: 2; }
+.pair .fd > .qr { grid-column: 1; grid-row: 1 / span 8; width: 112px; padding: 6px; background: #fff; border-radius: 10px; margin: 0; }
 .pair .qr img { width: 100%; display: block; }
-.pair .pair-code-value { font-size: 22px; letter-spacing: .16em; font-weight: 700; margin: 0 0 6px; }
-.pair .hint { margin: 4px 0; }
-.pair .ac { display: flex; gap: 8px; margin: 10px 0 4px; }
-.pair .scr { font-size: 12px; margin: 0; }
+.pair .pair-code-value { font-size: 20px; letter-spacing: .16em; font-weight: 700; margin: 0 0 2px; }
+.pair .hint { margin: 2px 0; }
+.pair .fd > .hint:first-child { margin-top: 0; }
+.pair .ac { display: flex; justify-content: flex-start; gap: 8px; margin: 8px 0 4px; }
+.pair .scr { font-size: 12px; margin: 0; overflow-wrap: anywhere; }
 .admin-table { width: 100%; border-collapse: collapse; }
 .admin-table th { text-align: left; font-weight: 500; color: var(--faint); font-size: 11.5px; padding: 9px 16px; border-bottom: 1px solid var(--hair); }
 .admin-table td { padding: 12px 16px; border-bottom: 1px solid var(--hair); vertical-align: middle; }
