@@ -208,8 +208,6 @@ web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
 | `make web` | 只构建网页 |
 | `make leak` | 扫描受版本管理的文件里有没有密钥和个人信息 |
 
-提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，只写一行英文，比如 `feat(admin): add log filters`。每次提交前运行 `node scripts/leak-check.js --staged`，这个仓库是公开的。
-
 ## 许可证
 
 ccdr 以 [MIT 许可证](LICENSE)发布。来自 Relaymote 的部分同样是 MIT 许可证，保留它自己的版权声明，见[致谢](#致谢)。

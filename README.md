@@ -235,10 +235,6 @@ web/src           client (app.tsx) and control page (admin.tsx, admin/)
 | `make web` | Build only the web pages |
 | `make leak` | Scan tracked files for secrets and personal data |
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) in a single English
-line, for example `feat(admin): add log filters`. Run `node scripts/leak-check.js --staged` before each
-commit; this repository is public.
-
 ## License
 
 ccdr is released under the [MIT License](LICENSE). The parts that come from Relaymote are also under the MIT
