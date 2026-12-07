@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 import { call } from '../../api/http';
 import type { SlimSession } from '../../api/types';
 import { drafts } from '../../domain/drafts';
+import { local } from '../../domain/local';
 import { useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import './suggest.css';
@@ -20,10 +21,25 @@ export function useSuggestion(s: SlimSession | null): string | null {
   return idle ? q.data?.suggestion ?? null : null;
 }
 
-/** On a phone: the suggestion floats over the box while the box is empty. A tap puts it in the box; nothing is sent. */
+const HIDDEN = 'ccdr.suggest.hidden', KEEP = 50;
+/** The suggestion each session's reader closed, so it stays closed until Claude suggests something else. */
+const hidden = () => local.get<Record<string, string>>(HIDDEN, {});
+function hide(id: string, text: string) {
+  const all = Object.entries(hidden()).filter(([key]) => key !== id).slice(-(KEEP - 1));
+  local.set(HIDDEN, Object.fromEntries([...all, [id, text]]));
+}
+
+/** On a phone: the suggestion floats over the box while the box is empty. A tap puts it in the box; nothing is sent.
+ * It can sit over the last reply's actions, so it can be closed; a new suggestion shows again. */
 export function SuggestionChip({ id, text, onPick }: { id: string; text: string; onPick: (text: string) => void }) {
-  const t = useT(), [draft, setDraft] = useState(() => drafts.get(id));
+  const t = useT(), [draft, setDraft] = useState(() => drafts.get(id)), [closed, setClosed] = useState(() => hidden()[id] === text);
   useLayoutEffect(() => { setDraft(drafts.get(id)); return drafts.subscribe(id, setDraft); }, [id]);
-  if (draft.trim()) return null;
-  return <button type="button" className="sug1" aria-label={t('suggest.label', { text })} onClick={() => onPick(text)}><Icon name="pen" small /><span className="one">{text}</span></button>;
+  useLayoutEffect(() => { setClosed(hidden()[id] === text); }, [id, text]);
+  if (draft.trim() || closed) return null;
+  return (
+    <div className="sug1">
+      <button type="button" className="sug1-pick" aria-label={t('suggest.label', { text })} onClick={() => onPick(text)}><Icon name="pen" small /><span className="one">{text}</span></button>
+      <button type="button" className="sug1-close" aria-label={t('suggest.hide')} onClick={() => { hide(id, text); setClosed(true); }}><Icon name="x" small /></button>
+    </div>
+  );
 }

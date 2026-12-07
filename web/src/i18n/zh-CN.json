@@ -871,6 +871,7 @@
  "stop.label": "停止",
  "stop.named": "停止 {{title}}",
  "stop.session": "停止会话",
+ "suggest.hide": "隐藏这条建议",
  "suggest.label": "建议的下一步：{{text}}",
  "sum.agent.many": "跑了 {{count}} 个子任务",
  "sum.agent.one": "跑了一个子任务",

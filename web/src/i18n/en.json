@@ -871,6 +871,7 @@
  "stop.label": "Stop",
  "stop.named": "Stop {{title}}",
  "stop.session": "Stop session",
+ "suggest.hide": "Hide this suggestion",
  "suggest.label": "Suggested next step: {{text}}",
  "sum.agent.many": "Ran {{count}} agents",
  "sum.agent.one": "Ran an agent",
