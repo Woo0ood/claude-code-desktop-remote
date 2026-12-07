@@ -209,3 +209,7 @@ web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
 | `make leak` | 扫描受版本管理的文件里有没有密钥和个人信息 |
 
 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，只写一行英文，比如 `feat(admin): add log filters`。每次提交前运行 `node scripts/leak-check.js --staged`，这个仓库是公开的。
+
+## 致谢
+
+ccdr 的灵感来自 [Relaymote](https://github.com/ashwarsadh/relaymote)（一个用手机和电脑操作 Claude 桌面应用 Code 标签页的客户端），部分 JavaScript 代码也来自这个项目，感谢 Relaymote 的贡献者们。Relaymote 以 MIT 许可证发布，它的许可证原文保存在 [`licenses/relaymote/LICENSE`](licenses/relaymote/LICENSE)。

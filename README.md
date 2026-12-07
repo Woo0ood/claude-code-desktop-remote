@@ -238,3 +238,10 @@ web/src           client (app.tsx) and control page (admin.tsx, admin/)
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) in a single English
 line, for example `feat(admin): add log filters`. Run `node scripts/leak-check.js --staged` before each
 commit; this repository is public.
+
+## Acknowledgments
+
+ccdr is inspired by [Relaymote](https://github.com/ashwarsadh/relaymote), a phone and desktop client for the
+Claude Desktop Code tab, and some of its JavaScript comes from that project. Thank you to the Relaymote
+contributors. Relaymote is released under the MIT License; its license is kept in
+[`licenses/relaymote/LICENSE`](licenses/relaymote/LICENSE).
