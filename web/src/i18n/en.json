@@ -828,6 +828,7 @@
  "star.on": "Starred",
  "star.remove": "Remove star",
  "start.allProjects": "All projects",
+ "start.attachmentGone": "An attachment is no longer on the computer. Remove it, add it again, then send.",
  "start.badOptions": "Choose the start options again and try again.",
  "start.branch": "Start from branch",
  "start.branchGone": "This branch is no longer available. Choose a different branch.",

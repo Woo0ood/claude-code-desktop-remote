@@ -15,6 +15,9 @@ import { useAct } from '../../ui/act';
 import { useGo } from '../../ui/go';
 import { PageHead } from '../../ui/page';
 import { useWide } from '../../ui/wide';
+import { AttachmentChips } from '../attach/attachments';
+import { isPicture } from '../attach/upload';
+import { useAttachments, useFileDrop } from '../attach/use-attachments';
 import { describePermissionMode, type PickableMode } from '../commands/permission-mode';
 import { useFastMode } from '../controls/session-model';
 import { ComposerMeasure, useComposerBox } from '../session/composer';
@@ -36,6 +39,7 @@ const startProblems: Record<string, Key> = {
   BAD_START_OPTIONS: 'start.badOptions',
   START_FAILED: 'start.refused',
   START_TRUST_REQUIRED: 'start.trust',
+  INVALID_ATTACHMENT: 'start.attachmentGone',
   SCRATCH_UNAVAILABLE: 'start.scratchUnsupported',
   SCRATCH_DISABLED_BY_POLICY: 'start.scratchPolicy',
   SCRATCH_SETTINGS_UNREADABLE: 'start.scratchSettings',
@@ -108,7 +112,9 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
   const [cwd, setCwd] = useState(project ?? ''), [branch, setBranch] = useState('');
   const [overrides, setOverrides] = useState<Choices>({}), [problem, setProblem] = useState<Key>();
   const form = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null), measure = useRef<HTMLTextAreaElement>(null);
-  const projectRow = useRef<HTMLDivElement>(null), popovers = useComposerPopovers(form);
+  const projectRow = useRef<HTMLDivElement>(null), dock = useRef<HTMLDivElement>(null), popovers = useComposerPopovers(form);
+  const attach = useAttachments(`start:${draftKey}`), files = attach.files.length > 0;
+  useFileDrop(() => dock.current, attach.add, busy || attach.busy);
   useComposerBox(input, measure, text, focused, !busy);
   useLayoutEffect(() => drafts.subscribe(draftKey, setText), [draftKey]);
 
@@ -126,14 +132,14 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
   });
   const validBranch = !branch || options.data?.branches?.includes(branch);
   const tooLong = text.length > 24000;
-  const ready = !busy && !!text.trim() && (!!cwd || scratchAvailable) && !tooLong && !!validBranch;
+  const ready = !busy && !attach.busy && (!!text.trim() || files) && (!files || attach.online) && (!!cwd || scratchAvailable) && !tooLong && !!validBranch;
   const start = () => {
     if (!ready || startsInFlight.getState().has(startKey)) return;
-    void run(async () => {
+    void run(() => attach.send(async paths => {
       setProblem(undefined);
       const body = {
-        ...(cwd ? { cwd } : { scratch: true }), prompt: text.trim(), ...(model ? { model } : {}),
-        effort: forClaude(effort), mode,
+        ...(cwd ? { cwd } : { scratch: true }), prompt: text.trim(), ...(paths.length ? { attachments: paths } : {}),
+        ...(model ? { model } : {}), effort: forClaude(effort), mode,
         worktree: !!branch, ...(branch ? { branch } : {}),
       };
       trackStart(startKey, true);
@@ -155,7 +161,7 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
       } finally {
         trackStart(startKey, false);
       }
-    }, f => {
+    }), f => {
       if (f.code && Object.hasOwn(startProblems, f.code)) {
         setProblem(startProblems[f.code]);
         if (f.code === 'SCRATCH_UNAVAILABLE') void q.invalidateQueries({ queryKey: ['start-options'] });
@@ -207,8 +213,9 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
     </div>
     <div className="start-stack">
       {compact && <div className="start-project-row" ref={projectRow}>{picker}</div>}
-      <div className="dk start-dock">
+      <div className="dk start-dock" ref={dock}>
         <form className="in" ref={form} onSubmit={e => { e.preventDefault(); start(); }}>
+          <AttachmentChips {...attach} />
           <textarea ref={input} rows={1} value={text} onChange={e => drafts.set(draftKey, e.target.value)} onKeyDown={e => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             const cmd = e.metaKey || e.ctrlKey;
@@ -217,9 +224,12 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
               e.stopPropagation();
               if (!cmd || focused) start();
             }
-          }} disabled={busy} aria-label={t('compose.label')} placeholder={t('start.firstMessage')} enterKeyHint={wide ? 'send' : 'enter'} />
+          }} onPaste={e => {
+            const images = Array.from(e.clipboardData.files).filter(isPicture);
+            if (images.length) { e.preventDefault(); attach.add(images); }
+          }} disabled={busy} readOnly={attach.busy} aria-label={t('compose.label')} placeholder={t('start.firstMessage')} enterKeyHint={wide ? 'send' : 'enter'} />
           <ComposerMeasure measure={measure} />
-          <ComposerControls canSend={ready} startBusy={busy} project={compact ? undefined : picker} popovers={popovers}
+          <ComposerControls canSend={ready} startBusy={busy || attach.busy} attach={{ add: attach.add, busy: busy || attach.busy }} project={compact ? undefined : picker} popovers={popovers}
             mode={{ ...describePermissionMode(mode, t), busy, error: null, change: next => { change({ mode: next }); popovers.popover('mode').onChange(null); }, clearError: () => {} }}
             settings={{
               model, effort, levels: LEVELS, pickModel: model => change({ model }), pickEffort: effort => change({ effort }),

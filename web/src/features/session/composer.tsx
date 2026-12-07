@@ -7,7 +7,7 @@ import { IconButton } from '../../ui/button';
 import { useWide } from '../../ui/wide';
 import { AttachmentChips } from '../attach/attachments';
 import { isPicture } from '../attach/upload';
-import { useAttachments } from '../attach/use-attachments';
+import { useAttachments, useFileDrop } from '../attach/use-attachments';
 import { useCommandPicker } from '../commands/command-picker';
 import type { useStop } from '../controls/stop';
 import { useCell } from '../split/cell';
@@ -49,26 +49,7 @@ export function Composer({ id, session, running, stop, quote, onQuoteDone, onSen
   useLayoutEffect(() => drafts.subscribe(id, setText), [id]);
   const autoFocus = useComposerBox(box, measure, text, focused);
   useEffect(() => { if (quote) autoFocus(); }, [quote]);
-  useEffect(() => {
-    const dock = box.current?.closest<HTMLElement>('.dk');
-    if (!dock) return;
-    const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = attach.busy ? 'none' : 'copy';
-    };
-    const drop = (e: DragEvent) => {
-      if (!e.dataTransfer?.files.length) return;
-      e.preventDefault();
-      add(Array.from(e.dataTransfer.files));
-    };
-    dock.addEventListener('dragover', over);
-    dock.addEventListener('drop', drop);
-    return () => {
-      dock.removeEventListener('dragover', over);
-      dock.removeEventListener('drop', drop);
-    };
-  }, [add, attach.busy]);
+  useFileDrop(() => box.current?.closest<HTMLElement>('.dk'), add, attach.busy);
 
   const send = () => {
     const say = text.trim();

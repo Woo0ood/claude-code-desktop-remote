@@ -59,6 +59,9 @@ func NewUploadAPI(home string) *UploadAPI {
 	return a
 }
 
+// Dir is the folder published uploads live in.
+func (a *UploadAPI) Dir() string { return filepath.Join(a.home, uploadDir) }
+
 // StartupError reports a failed sweep of partial uploads from a previous process.
 func (a *UploadAPI) StartupError() error { return a.startupErr }
 

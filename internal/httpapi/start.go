@@ -36,6 +36,9 @@ type StartAPI struct {
 	system   platform.Platform
 	reader   DesktopPageReader
 	writer   controlWriter
+	// resolve and uploads let a new task's first message carry files sent from the client.
+	resolve AttachmentResolver
+	uploads string
 
 	starting    sync.Map // startArgs -> in-flight request
 	chips       sync.Map // chipKey -> *chipAttempt, locked by activeChips
@@ -44,6 +47,11 @@ type StartAPI struct {
 
 func NewStartAPI(sessions *sessions.Store, models *ModelsCache, defaults func() config.NewSessionDefaults, system platform.Platform, reader DesktopPageReader, writer controlWriter) *StartAPI {
 	return &StartAPI{sessions: sessions, models: models, defaults: defaults, system: system, reader: reader, writer: writer}
+}
+
+// AcceptUploads lets new tasks start with files from the client's uploads folder, which Claude may then read.
+func (a *StartAPI) AcceptUploads(resolve AttachmentResolver, dir string) {
+	a.resolve, a.uploads = resolve, dir
 }
 
 func (a *StartAPI) Routes() map[string]http.HandlerFunc {
@@ -130,6 +138,9 @@ type startArgs struct {
 	UseWorktree    *bool        `json:"useWorktree,omitempty"`
 	SourceBranch   string       `json:"sourceBranch,omitempty"`
 	SpawnedFrom    *spawnedTask `json:"spawnedFrom,omitempty"`
+	AdditionalDirs []string     `json:"additionalDirectories,omitempty"`
+
+	files []string // uploads to put in front of the message, checked before dispatch
 }
 
 type startReply struct {
@@ -164,6 +175,15 @@ func (a *StartAPI) start(w http.ResponseWriter, r *http.Request) {
 	if code != "" {
 		apiError(w, 400, code)
 		return
+	}
+	if len(args.files) > 0 {
+		resolved, err := a.resolveFiles(r.Context(), args.files)
+		if err != nil {
+			apiError(w, 400, "INVALID_ATTACHMENT")
+			return
+		}
+		args.AdditionalDirs = []string{a.uploads}
+		args.files = resolved
 	}
 
 	// The client has no idempotency key. Deduplicate identical resolved
@@ -214,7 +234,10 @@ func (a *StartAPI) startOptions(fields map[string]json.RawMessage, scratch bool)
 	} else if !startField(fields, "cwd", &args.CWD) || !validStartPath(args.CWD) {
 		return args, "BAD_CWD"
 	}
-	if !startField(fields, "prompt", &prompt) || strings.TrimFunc(prompt, jsSpace) == "" {
+	if !startField(fields, "attachments", &args.files) || len(args.files) > maxSendAttachments {
+		return args, "BAD_START_OPTIONS"
+	}
+	if !startField(fields, "prompt", &prompt) || (strings.TrimFunc(prompt, jsSpace) == "" && len(args.files) == 0) {
 		return args, "EMPTY_PROMPT"
 	}
 	if !startField(fields, "mode", &args.PermissionMode) ||
@@ -245,8 +268,9 @@ func (a *StartAPI) startOptions(fields map[string]json.RawMessage, scratch bool)
 	args.Message = strings.TrimFunc(prompt, jsSpace)
 	defaults := a.defaults()
 	if extra := strings.TrimFunc(defaults.Instructions, jsSpace); extra != "" {
-		args.Message += "\n\n" + extra
+		args.Message = strings.TrimFunc(args.Message+"\n\n"+extra, jsSpace)
 	}
+	args.Message = sendBody(args.Message, args.files)
 	if utf16Length(args.Message) > startPromptLimit {
 		return args, "PROMPT_TOO_LONG"
 	}
@@ -266,6 +290,17 @@ func (a *StartAPI) startOptions(fields map[string]json.RawMessage, scratch bool)
 		args.Effort = ""
 	}
 	return args, ""
+}
+
+func (a *StartAPI) resolveFiles(ctx context.Context, paths []string) ([]string, error) {
+	if a.resolve == nil || a.uploads == "" {
+		return nil, errors.New("uploads are not accepted")
+	}
+	resolved, err := a.resolve(ctx, paths)
+	if err != nil || !slices.Equal(resolved, paths) {
+		return nil, errors.New("attachments do not resolve")
+	}
+	return resolved, nil
 }
 
 func startDirectoryExists(cwd string) bool {

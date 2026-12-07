@@ -97,6 +97,7 @@ func run(clientPort, adminPort int) error {
 	if err := uploads.StartupError(); err != nil {
 		return fmt.Errorf("sweep partial uploads: %w", err)
 	}
+	start.AcceptUploads(uploads.Resolve, uploads.Dir())
 	send, err := httpapi.OpenSend(cfg.Home, read, writer, uploads.Resolve)
 	if err != nil {
 		return fmt.Errorf("open send outbox: %w", err)

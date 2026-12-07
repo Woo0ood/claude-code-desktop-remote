@@ -52,7 +52,8 @@ export function useAttachments(id: string) {
     setNotice(null);
   };
 
-  const send = async (enqueue: (paths: string[]) => void) => {
+  /** `enqueue` may be async: the files stay until it finishes, so a failed start keeps them, already uploaded. */
+  const send = async (enqueue: (paths: string[]) => void | Promise<void>) => {
     if (active.current) return;
     const list = drafts.get(id) ?? [];
     if (!list.length) return enqueue([]);
@@ -81,7 +82,7 @@ export function useAttachments(id: string) {
         paths.push(result.path);
         patch(a.id, { path: result.path, percent: undefined });
       }
-      enqueue(paths);
+      await enqueue(paths);
       save([]);
     } finally {
       if (active.current === ctl) {
@@ -92,4 +93,28 @@ export function useAttachments(id: string) {
   };
 
   return { files, busy, notice, online, add, remove, send };
+}
+
+/** Files dropped anywhere on `target()` are attached; other drags pass through. */
+export function useFileDrop(target: () => HTMLElement | null | undefined, add: (files: File[]) => void, busy: boolean) {
+  useEffect(() => {
+    const el = target();
+    if (!el) return;
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+    };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      if (!busy) add(Array.from(e.dataTransfer.files));
+    };
+    el.addEventListener('dragover', over);
+    el.addEventListener('drop', drop);
+    return () => {
+      el.removeEventListener('dragover', over);
+      el.removeEventListener('drop', drop);
+    };
+  }, [add, busy]);
 }

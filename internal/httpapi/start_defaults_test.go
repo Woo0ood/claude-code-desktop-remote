@@ -56,3 +56,41 @@ func TestPhoneStartDefaultsDropModelClaudeNoLongerOffers(t *testing.T) {
 		t.Fatalf("offered model not used: %+v", got)
 	}
 }
+
+func TestStartPutsAttachmentsBeforeTheFirstMessage(t *testing.T) {
+	a := NewStartAPI(nil, NewModelsCache(t.TempDir()), func() config.NewSessionDefaults { return config.NewSessionDefaults{} }, nil, nil, nil)
+	args, code := a.startOptions(startFields(t, `{"prompt":" look at this ","attachments":["/h/uploads/a.png","/h/uploads/b.txt"]}`), true)
+	if code != "" || args.Message != "@/h/uploads/a.png\n@/h/uploads/b.txt\nlook at this" {
+		t.Fatalf("code %q message %q", code, args.Message)
+	}
+	args, code = a.startOptions(startFields(t, `{"prompt":"","attachments":["/h/uploads/a.png"]}`), true)
+	if code != "" || args.Message != "@/h/uploads/a.png" {
+		t.Fatalf("files only: code %q message %q", code, args.Message)
+	}
+	if _, code = a.startOptions(startFields(t, `{"prompt":"","attachments":[]}`), true); code != "EMPTY_PROMPT" {
+		t.Fatalf("nothing to send: code %q", code)
+	}
+	many, _ := json.Marshal(map[string]any{"prompt": "x", "attachments": make([]string, maxSendAttachments+1)})
+	if _, code = a.startOptions(startFields(t, string(many)), true); code != "BAD_START_OPTIONS" {
+		t.Fatalf("too many: code %q", code)
+	}
+	if _, code = a.startOptions(startFields(t, `{"prompt":"x","attachments":"/h/uploads/a.png"}`), true); code != "BAD_START_OPTIONS" {
+		t.Fatalf("not a list: code %q", code)
+	}
+}
+
+func TestStartAcceptsOnlyResolvedUploads(t *testing.T) {
+	a := NewStartAPI(nil, NewModelsCache(t.TempDir()), func() config.NewSessionDefaults { return config.NewSessionDefaults{} }, nil, nil, nil)
+	paths := []string{"/h/uploads/a.png"}
+	if _, err := a.resolveFiles(context.Background(), paths); err == nil {
+		t.Fatal("accepted files without an uploads folder")
+	}
+	a.AcceptUploads(func(_ context.Context, p []string) ([]string, error) { return p, nil }, "/h/uploads")
+	if got, err := a.resolveFiles(context.Background(), paths); err != nil || len(got) != 1 {
+		t.Fatalf("resolved %v, %v", got, err)
+	}
+	a.AcceptUploads(func(context.Context, []string) ([]string, error) { return []string{"/elsewhere"}, nil }, "/h/uploads")
+	if _, err := a.resolveFiles(context.Background(), paths); err == nil {
+		t.Fatal("accepted a path the resolver changed")
+	}
+}
