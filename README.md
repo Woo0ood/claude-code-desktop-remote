@@ -237,8 +237,7 @@ web/src           client (app.tsx) and control page (admin.tsx, admin/)
 
 ## License
 
-ccdr is released under the [MIT License](LICENSE). The parts that come from Relaymote are also under the MIT
-License, with their own copyright notice; see [Acknowledgments](#acknowledgments).
+ccdr is released under the [MIT License](LICENSE).
 
 ## Acknowledgments
 

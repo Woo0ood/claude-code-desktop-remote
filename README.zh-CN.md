@@ -210,7 +210,7 @@ web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
 
 ## 许可证
 
-ccdr 以 [MIT 许可证](LICENSE)发布。来自 Relaymote 的部分同样是 MIT 许可证，保留它自己的版权声明，见[致谢](#致谢)。
+ccdr 以 [MIT 许可证](LICENSE)发布。
 
 ## 致谢
 
