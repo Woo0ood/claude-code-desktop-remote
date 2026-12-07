@@ -54,12 +54,34 @@ only outside service it talks to is your browser's push service, for notificatio
 
 **Client**
 
-- Session list grouped by project, with live status: running, waiting for you, done
-- Full transcripts, tool output, file changes and pull requests
-- Approve or deny permission requests, answer questions, stop a run
-- Start new tasks in any project, with model, effort and permission mode
-- Tasks, schedules, MCP servers, rewind, search and usage
-- Push notifications when Claude needs you or finishes, installable as an app
+*Sessions*
+
+- Session list grouped by project, with live status: running (and the step it is on), waiting for you, done, unread
+- Approve, answer or stop straight from the list, without opening the session
+- Star, rename, archive, and search titles or the text of conversations; forks sit under the session they came from
+
+*In a session*
+
+- The full conversation: markdown, code, tables, collapsible tool steps, charts and files Claude shares
+- Approval cards for commands, edits and access: allow once, always allow, or deny and say what to do instead
+- Answer Claude’s questions, follow its task list as it works, and reply with one tap from its next-step suggestions
+- Keep typing while Claude works: messages queue until the turn ends, or go now; attach photos and files; slash commands
+- Switch model, effort, fast mode and permission mode; go back to an earlier message or branch off from it
+- Side pages for file changes with diffs, project files, the pull request (checks, reviews, merge) and background tasks
+- Context and plan usage, connectors, read aloud
+
+*Split view on a computer*
+
+- Up to four sessions side by side, in columns with up to two rows each, every one a full session with its own composer
+- Drag a session from the list into place, drop to split, swap or move cells, and resize columns and rows; the layout is remembered
+- Keyboard shortcuts to focus, move, open and close cells (⌃⌘ on a Mac; Ctrl with the Windows or Super key elsewhere)
+
+*Also*
+
+- New tasks in any project, with model, effort and permission mode, or started from a suggested task
+- Scheduled tasks from Claude’s Code tab and Cowork: next run, recent runs, pause and resume
+- Push notifications when Claude needs you or finishes; installs as an app on phones and computers
+- Works on phone, tablet and desktop; light and dark; English and Chinese
 
 **Control page** (`http://127.0.0.1:8791`, reachable only from the Mac itself)
 
