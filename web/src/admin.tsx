@@ -28,9 +28,8 @@ function Control() {
   </>;
 }
 
-const desktop = () => { applyPrefs(); document.documentElement.classList.add('d'); };
-desktop();
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', desktop);
+applyPrefs();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>
     <Control />

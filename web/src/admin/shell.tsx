@@ -3,16 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { language, prefs } from '../domain/prefs';
 import { useT } from '../i18n';
 import { keys, read, type Overview } from './api';
+import { Ic, type IconName } from './ui';
 
 export const pages = ['overview', 'devices', 'settings', 'logs'] as const;
 export type Page = (typeof pages)[number];
-
-const glyph: Record<Page, ReactNode> = {
-  overview: <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2" /></svg>,
-  devices: <svg viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="13" rx="2" /><path d="M7 12h2" /></svg>,
-  settings: <svg viewBox="0 0 16 16"><path d="M2 4h8M13 4h1M2 12h2M7 12h7" /><circle cx="11.5" cy="4" r="1.5" /><circle cx="5.5" cy="12" r="1.5" /></svg>,
-  logs: <svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" /></svg>,
-};
+const icons: Record<Page, IconName> = { overview: 'home', devices: 'phone', settings: 'sliders', logs: 'logs' };
+const labels = { overview: 'admin.nav.overview', devices: 'admin.nav.devices', settings: 'admin.nav.settings', logs: 'admin.nav.logs' } as const;
 
 const fromHash = (): Page => {
   const name = location.hash.replace(/^#\/?/, '');
@@ -22,7 +18,7 @@ const fromHash = (): Page => {
 export function useRoute(): Page {
   const [page, setPage] = useState(fromHash);
   useEffect(() => {
-    const sync = () => setPage(fromHash());
+    const sync = () => { setPage(fromHash()); scrollTo({ top: 0 }); };
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
   }, []);
@@ -35,49 +31,32 @@ export function Shell({ page, children }: { page: Page; children: ReactNode }) {
   const t = useT();
   const locale = language();
   const overview = useOverview().data;
-  const badge: Partial<Record<Page, ReactNode>> = {
-    overview: overview && overview.sessions.awaiting > 0
-      ? <em className="nav-badge warn">{t('admin.nav.awaiting', { count: overview.sessions.awaiting })}</em> : null,
-    devices: overview ? <em className="nav-badge">{overview.devices.total}</em> : null,
-  };
+  const awaiting = overview?.sessions.awaiting ?? 0;
   const link = overview?.claude;
+  const setLang = (lang: 'zh-CN' | 'en') => prefs.getState().set({ lang });
 
   return <div className="admin">
-    <nav className="admin-nav" aria-label={t('admin.nav.label')}>
-      <div className="admin-brand">
-        <span className="admin-logo" aria-hidden="true">C</span>
-        <span><b>{t('admin.brand')}</b><small>{t('admin.brandHint')}</small></span>
+    <aside className="aside">
+      <div className="brand"><span className="mark" aria-hidden="true"><i /></span>
+        <span><b>Desktop Remote</b><small>{t('admin.brandHint')}</small></span></div>
+      <nav className="nav" aria-label={t('admin.nav.label')}>
+        {pages.map(name => <a key={name} href={'#/' + name} className={page === name ? 'on' : undefined}
+          aria-current={page === name ? 'page' : undefined}>
+          <Ic name={icons[name]} />{t(labels[name])}
+          {name === 'overview' && awaiting > 0 && <span className="n">{t('admin.nav.awaiting', { count: awaiting })}</span>}
+        </a>)}
+      </nav>
+      <div className="spacer" />
+      <div className="aside-foot">
+        {link && <div className="row"><span className={'dot' + (link.connected ? '' : ' wait')} />
+          {t(link.connected ? 'admin.link.on' : 'admin.link.off')}</div>}
+        <div className="lang"><span>{t('look.lang')}</span>
+          <span className="segmented" role="radiogroup" aria-label={t('look.lang')}>
+            <button type="button" role="radio" aria-checked={locale === 'zh-CN'} className={locale === 'zh-CN' ? 'on' : undefined} onClick={() => setLang('zh-CN')}>中</button>
+            <button type="button" role="radio" aria-checked={locale === 'en'} className={locale === 'en' ? 'on' : undefined} onClick={() => setLang('en')}>EN</button>
+          </span></div>
       </div>
-      {pages.map(name => <a key={name} href={'#/' + name} className={page === name ? 'on' : undefined}
-        aria-current={page === name ? 'page' : undefined}>
-        <span className="nav-glyph" aria-hidden="true">{glyph[name]}</span>
-        {t(`admin.nav.${name}`)}
-        {badge[name]}
-      </a>)}
-      <div className="admin-nav-foot">
-        {link && <span className="nav-link"><i className={'dot' + (link.connected ? '' : ' warn')} />
-          {t(link.connected ? 'admin.link.on' : 'admin.link.off')}</span>}
-        <select aria-label={t('look.lang')} value={locale} onChange={event =>
-          prefs.getState().set({ lang: event.target.value === 'zh-CN' ? 'zh-CN' : 'en' })}>
-          <option value="en">{t('lang.en')}</option>
-          <option value="zh-CN">{t('lang.zh')}</option>
-        </select>
-      </div>
-    </nav>
-    <main className="admin-main">{children}</main>
+    </aside>
+    <main className="main">{children}</main>
   </div>;
-}
-
-export function PageHead({ title, hint, children }: { title: string; hint: string; children?: ReactNode }) {
-  return <header className="page-head">
-    <div><h1>{title}</h1><p>{hint}</p></div>
-    {children}
-  </header>;
-}
-
-export function Card({ title, aside, children, className }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={'admin-card' + (className ? ' ' + className : '')}>
-    {title && <h2>{title}{aside && <span className="card-aside">{aside}</span>}</h2>}
-    {children}
-  </section>;
 }

@@ -1,170 +1,156 @@
-import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Failure } from '../api/errors';
+import { failureText } from '../api/errors';
 import { useT } from '../i18n';
-import { useAct } from '../ui/act';
-import { Button } from '../ui/button';
 import { Switch } from '../ui/controls';
-import { toast } from '../ui/toast';
 import { keys, read, write, type CDPStatus, type NewSession, type Settings, type SettingsPatch } from './api';
-import { Card, PageHead } from './shell';
+import { PageHead, Problem, Section, Skeleton, useAutoSave } from './ui';
 
 const efforts = [
   ['', 'admin.effort.follow'], ['low', 'effort.low'], ['medium', 'effort.medium'],
   ['high', 'effort.high'], ['xhigh', 'effort.extra'], ['max', 'effort.max'],
 ] as const;
 
-function useSaveSettings() {
-  const t = useT();
+function useSettingsWriter() {
   const cache = useQueryClient();
-  const act = useAct();
-  const save = (patch: SettingsPatch, after?: () => void) => void act.run(async () => {
+  return async (patch: SettingsPatch) => {
     const next = await write<Settings>('/settings', patch);
     await cache.cancelQueries({ queryKey: keys.settings });
     cache.setQueryData(keys.settings, next);
-    toast.show({ text: t('admin.settings.saved') });
-    after?.();
-  }, failure => {
-    if (failure.code !== 'INVALID_SETTINGS') return false;
-    toast.show({ text: t('admin.settings.invalid'), tone: 'error' });
-    return true;
-  });
-  return { busy: act.busy, save };
+  };
+}
+
+function useDescribe(invalidKey: string, invalidCode: string) {
+  const t = useT();
+  // A value rejected here before sending carries its own message; server refusals map to plain text.
+  return (f: Failure) => (f.code === invalidCode ? t(invalidKey as 'admin.settings.invalid') : !f.code && f.detail ? f.detail : failureText(f, t));
+}
+
+function Row({ id, label, desc, top, children }: { id?: string; label: string; desc?: string; top?: boolean; children: React.ReactNode }) {
+  return <div className={'setting' + (top ? ' top' : '')}>
+    <div>{id ? <label className="t1" htmlFor={id}>{label}</label> : <div className="t1">{label}</div>}
+      {desc && <div className="desc">{desc}</div>}</div>
+    {children}
+  </div>;
 }
 
 function DebuggerPort() {
   const t = useT();
   const cache = useQueryClient();
-  const { busy, run } = useAct();
-  const [draft, setDraft] = useState<string | null>(null);
   const status = useQuery({ queryKey: keys.cdp, queryFn: read<CDPStatus>('/cdp'), refetchInterval: 4000 });
-  const port = draft ?? (status.data ? String(status.data.port) : '');
-  const save = () => {
-    const next = Number(port);
-    if (!Number.isInteger(next) || next < 1 || next > 65535) {
-      toast.show({ text: t('admin.cdpInvalid'), tone: 'error' });
-      return;
-    }
-    void run(async () => {
-      const saved = await write<CDPStatus>('/cdp', { port: next });
-      await cache.cancelQueries({ queryKey: keys.cdp });
-      cache.setQueryData(keys.cdp, saved);
-      void cache.invalidateQueries({ queryKey: keys.overview });
-      setDraft(null);
-      toast.show({ text: t('admin.cdpSaved', { port: saved.port }) });
-    }, failure => {
-      if (failure.code !== 'INVALID_PORT') return false;
-      toast.show({ text: t('admin.cdpInvalid'), tone: 'error' });
-      return true;
-    });
-  };
   const s = status.data;
-  return <form className="row setting" onSubmit={event => { event.preventDefault(); save(); }}>
-    <div className="grow">
-      <label htmlFor="admin-cdp-port"><b>{t('admin.cdpLabel')}</b></label>
-      <small>{t('admin.cdpHint')}</small>
-      {s && !s.connected && s.error && <small className="setting-error mono">{s.error}</small>}
+  const field = useAutoSave(s ? String(s.port) : '', async value => {
+    const port = Number(value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t('admin.cdpInvalid'));
+    const saved = await write<CDPStatus>('/cdp', { port });
+    await cache.cancelQueries({ queryKey: keys.cdp });
+    cache.setQueryData(keys.cdp, saved);
+    void cache.invalidateQueries({ queryKey: keys.overview });
+  }, useDescribe('admin.cdpInvalid', 'INVALID_PORT'));
+  const error = field.error || (s && !s.connected ? s.error : '');
+
+  return <Row id="cdp-port" label={t('admin.cdpLabel')} desc={t('admin.cdpHint')}>
+    <div className="ctl-col">
+      <div className="ctl">
+        {field.flash ? <span className="saved">{t('admin.settings.saved')}</span>
+          : s && <span className={'tag' + (s.connected ? '' : ' stop')}>{t(s.connected ? 'admin.link.on' : 'admin.link.off')}</span>}
+        <input id="cdp-port" className="field mono" style={{ width: 96, fontSize: 13 }} type="number" inputMode="numeric" min={1} max={65535}
+          value={field.value} disabled={!s || field.busy} aria-invalid={!!field.error || undefined}
+          onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()}
+          onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} />
+      </div>
+      {error && <div className="field-error mono" style={{ maxWidth: 300, textAlign: 'right' }}>{error}</div>}
     </div>
-    {s && <span className={'pill' + (s.connected ? '' : ' warn')}>{t(s.connected ? 'admin.link.on' : 'admin.link.off')}</span>}
-    <input id="admin-cdp-port" className="tf mono num-input" type="number" inputMode="numeric" min={1} max={65535} required
-      value={port} disabled={busy || !s} onChange={event => setDraft(event.target.value)} />
-    <Button type="submit" busy={busy} disabled={draft === null}>{t('admin.cdpSave')}</Button>
-  </form>;
+  </Row>;
 }
 
 function IdleGate({ value }: { value: number }) {
   const t = useT();
-  const { busy, save } = useSaveSettings();
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? String(value);
-  return <form className="row setting" onSubmit={event => {
-    event.preventDefault();
-    const next = Number(shown);
-    if (!Number.isInteger(next) || next < 0 || next > 3600) {
-      toast.show({ text: t('admin.idle.invalid'), tone: 'error' });
-      return;
-    }
-    save({ idleGateSeconds: next }, () => setDraft(null));
-  }}>
-    <div className="grow">
-      <label htmlFor="admin-idle"><b>{t('admin.idle.label')}</b></label>
-      <small>{t('admin.idle.hint')}</small>
+  const save = useSettingsWriter();
+  const field = useAutoSave(String(value), async v => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 3600) throw new Error(t('admin.idle.invalid'));
+    await save({ idleGateSeconds: n });
+  }, useDescribe('admin.idle.invalid', 'INVALID_SETTINGS'));
+  return <Row id="idle" label={t('admin.idle.label')} desc={t('admin.idle.hint')}>
+    <div className="ctl-col">
+      <div className="ctl">
+        {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+        <span className="unit-field"><input id="idle" className="field" style={{ width: 96 }} type="number" inputMode="numeric" min={0} max={3600}
+          value={field.value} disabled={field.busy} aria-invalid={!!field.error || undefined}
+          onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()}
+          onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} /><span>{t('admin.idle.unit')}</span></span>
+      </div>
+      {field.error && <div className="field-error">{field.error}</div>}
     </div>
-    <span className="unit-input">
-      <input id="admin-idle" className="tf mono num-input" type="number" inputMode="numeric" min={0} max={3600} required
-        value={shown} disabled={busy} onChange={event => setDraft(event.target.value)} />
-      <span>{t('admin.idle.unit')}</span>
-    </span>
-    <Button type="submit" busy={busy} disabled={draft === null}>{t('admin.settings.save')}</Button>
-  </form>;
+  </Row>;
 }
 
-function NotificationSwitches({ s }: { s: Settings }) {
+function Toggle({ s, name, label, desc }: { s: Settings; name: 'enabled' | 'awaiting' | 'done'; label: string; desc?: string }) {
+  const save = useSettingsWriter();
   const t = useT();
-  const { busy, save } = useSaveSettings();
-  const rows = [
-    ['enabled', 'admin.notify.enabled', 'admin.notify.enabledHint'],
-    ['awaiting', 'admin.notify.awaiting', 'admin.notify.awaitingHint'],
-    ['done', 'admin.notify.done', 'admin.notify.doneHint'],
-  ] as const;
-  return <Card title={t('admin.notify.title')}>
-    {rows.map(([key, label, hint]) => <div className="row setting" key={key}>
-      <div className="grow"><b>{t(label)}</b><small>{t(hint)}</small></div>
-      <Switch label={t(label)} on={s.notifications[key]} disabled={busy || (key !== 'enabled' && !s.notifications.enabled)}
-        onChange={on => save({ notifications: { [key]: on } })} />
-    </div>)}
-  </Card>;
+  const field = useAutoSave(s.notifications[name], async on => { await save({ notifications: { [name]: on } }); }, f => failureText(f, t));
+  return <Row label={label} desc={desc}>
+    <div className="ctl-col"><div className="ctl">
+      {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+      <Switch label={label} on={field.value} disabled={field.busy || (name !== 'enabled' && !s.notifications.enabled)}
+        onChange={on => { field.set(on); void field.commit(on); }} />
+    </div>{field.error && <div className="field-error">{field.error}</div>}</div>
+  </Row>;
 }
 
-function NewSessionDefaults({ s }: { s: Settings }) {
+function NewSessionField({ s, part, label, desc }: { s: Settings; part: keyof NewSession; label: string; desc?: string }) {
   const t = useT();
-  const { busy, save } = useSaveSettings();
-  const [draft, setDraft] = useState<NewSession | null>(null);
-  const value = draft ?? s.newSession;
-  const set = (patch: Partial<NewSession>) => setDraft({ ...value, ...patch });
-  const models = s.models.includes(value.model) || value.model === '' ? s.models : [value.model, ...s.models];
-  return <Card title={t('admin.newSession.title')} aside={t('admin.newSession.hint')}>
-    <form onSubmit={event => { event.preventDefault(); save({ newSession: value }, () => setDraft(null)); }}>
-      <div className="row setting">
-        <div className="grow"><label htmlFor="admin-model"><b>{t('admin.newSession.model')}</b></label>
-          {s.models.length === 0 && <small>{t('admin.newSession.noModels')}</small>}</div>
-        <select id="admin-model" className="tf" value={value.model} disabled={busy} onChange={event => set({ model: event.target.value })}>
-          <option value="">{t('admin.newSession.followClaude')}</option>
-          {models.map(m => <option key={m} value={m}>{m}</option>)}
-        </select>
-      </div>
-      <div className="row setting">
-        <div className="grow"><b id="admin-effort">{t('effort.title')}</b></div>
-        <div className="admin-seg" role="radiogroup" aria-labelledby="admin-effort">
-          {efforts.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={value.effort === id}
-            className={value.effort === id ? 'on' : undefined} disabled={busy} onClick={() => set({ effort: id })}>{t(label)}</button>)}
-        </div>
-      </div>
-      <div className="row setting top">
-        <div className="grow"><label htmlFor="admin-instructions"><b>{t('admin.newSession.instructions')}</b></label>
-          <small>{t('admin.newSession.instructionsHint')}</small></div>
-        <textarea id="admin-instructions" className="tf" rows={3} maxLength={2000} value={value.instructions} disabled={busy}
-          placeholder={t('admin.newSession.instructionsPlaceholder')} onChange={event => set({ instructions: event.target.value })} />
-      </div>
-      <div className="card-actions">
-        {draft && <Button disabled={busy} onClick={() => setDraft(null)}>{t('ui.cancel')}</Button>}
-        <Button type="submit" kind="primary" busy={busy} disabled={!draft}>{t('admin.settings.save')}</Button>
-      </div>
-    </form>
-  </Card>;
+  const save = useSettingsWriter();
+  const field = useAutoSave(s.newSession[part], async value => {
+    await save({ newSession: { ...s.newSession, [part]: value } });
+  }, useDescribe('admin.settings.invalid', 'INVALID_SETTINGS'));
+  const id = 'new-' + part;
+  const models = s.models.includes(s.newSession.model) || !s.newSession.model ? s.models : [s.newSession.model, ...s.models];
+  const commitNow = (v: string) => { field.set(v); void field.commit(v); };
+
+  return <Row id={id} label={label} desc={desc} top={part === 'instructions'}>
+    <div className="ctl-col"><div className="ctl">
+      {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+      {part === 'model' && <select id={id} className="field" style={{ width: 220 }} value={field.value} disabled={field.busy} onChange={event => commitNow(event.target.value)}>
+        <option value="">{t('admin.newSession.followClaude')}</option>
+        {models.map(m => <option key={m} value={m}>{m}</option>)}
+      </select>}
+      {part === 'effort' && <select id={id} className="field" style={{ width: 220 }} value={field.value} disabled={field.busy} onChange={event => commitNow(event.target.value)}>
+        {efforts.map(([v, key]) => <option key={v} value={v}>{t(key)}</option>)}
+      </select>}
+      {part === 'instructions' && <textarea id={id} className="field" style={{ width: 300 }} rows={3} maxLength={2000}
+        placeholder={t('admin.newSession.instructionsPlaceholder')} value={field.value} disabled={field.busy}
+        onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()} />}
+    </div>{field.error && <div className="field-error">{field.error}</div>}</div>
+  </Row>;
 }
 
 export function SettingsPage() {
   const t = useT();
   const settings = useQuery({ queryKey: keys.settings, queryFn: read<Settings>('/settings') });
   const s = settings.data;
-  return <>
+  return <div className="col narrow">
     <PageHead title={t('admin.nav.settings')} hint={t('admin.settings.hint')} />
-    {settings.isError && !s && <p role="alert">{t('admin.settings.failed')}</p>}
-    <Card title={t('admin.connect.title')}>
+    {settings.isError && !s && <Problem text={t('admin.settings.failed')} retry={() => void settings.refetch()} />}
+    <div className="section-head"><h2>{t('admin.connect.title')}</h2></div>
+    <div className="panel rows">
       <DebuggerPort />
-      {s && <IdleGate value={s.idleGateSeconds} />}
-    </Card>
-    {s && <NotificationSwitches s={s} />}
-    {s && <NewSessionDefaults s={s} />}
-  </>;
+      {s ? <IdleGate value={s.idleGateSeconds} /> : <div className="setting"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
+    </div>
+    <Section title={t('admin.notify.title')}>
+      {settings.isPending ? <Skeleton rows={3} /> : s && <div className="panel rows">
+        <Toggle s={s} name="enabled" label={t('admin.notify.enabled')} desc={t('admin.notify.enabledHint')} />
+        <Toggle s={s} name="awaiting" label={t('admin.notify.awaiting')} desc={t('admin.notify.awaitingHint')} />
+        <Toggle s={s} name="done" label={t('admin.notify.done')} desc={t('admin.notify.doneHint')} />
+      </div>}
+    </Section>
+    <Section title={t('admin.newSession.title')} aside={t('admin.newSession.hint')}>
+      {settings.isPending ? <Skeleton rows={3} /> : s && <div className="panel rows">
+        <NewSessionField s={s} part="model" label={t('admin.newSession.model')} desc={s.models.length === 0 ? t('admin.newSession.noModels') : undefined} />
+        <NewSessionField s={s} part="effort" label={t('effort.title')} />
+        <NewSessionField s={s} part="instructions" label={t('admin.newSession.instructions')} desc={t('admin.newSession.instructionsHint')} />
+      </div>}
+    </Section>
+  </div>;
 }
