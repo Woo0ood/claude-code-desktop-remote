@@ -33,6 +33,17 @@ only outside service it talks to is your browser's push service, for notificatio
 
 > Claude Code Desktop Remote is an independent project. It is not made, endorsed or supported by Anthropic.
 
+## Why ccdr
+
+- **Keep Claude Code Desktop going over lunch, or from the toilet.** Approve a command, answer a question or send the next instruction from your phone, then pick up at your desk exactly where it is.
+- **It is your real Claude Code Desktop session.** The work runs in the Claude app on your Mac, with your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions. Nothing is re-run through `claude -p` or the Agent SDK, so nothing drifts away from how your Claude Code is set up.
+- **It does not proxy Claude Code.** ccdr only relays what the desktop app shows and lets you act in it. It does not reverse-proxy Claude Code or share your account, and it is meant to stay within Anthropic’s terms as far as possible. Check what applies to you.
+- **For when the official Remote Control is not an option.** For example, your company does not allow Remote Control, or does not allow signing in to Claude Code Desktop on your own phone or devices. A paired device never signs in to Claude; it only talks to your Mac. With your company’s permission, you can use it on the internal network. You can also set a public address, but keeping that route and your data safe is up to you.
+- **Close to the desktop app.** The client follows Claude Code Desktop’s own ways of working: the message types, approvals and questions, task lists, suggested next steps, and split view on a computer.
+- **It does not fight you at your desk.** ccdr types into Claude only after the Mac’s keyboard and mouse have been idle for a while (you choose how long), so a tap on your phone never lands in the middle of what you are doing.
+- **Nothing to install on the other device, nothing in the cloud.** The client is a web page you can install as an app. ccdr is one small program on your Mac with its pages built in; the only outside service involved is your browser’s push service.
+- **You decide who gets in.** Devices pair with a one-time code or a password you set, any of them can be removed at once, and the control page opens only on the Mac itself.
+
 ## How it works
 
 ```
