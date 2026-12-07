@@ -8,10 +8,11 @@ type Runtime struct {
 	mu         sync.RWMutex
 	idleGate   int
 	newSession NewSessionDefaults
+	publicURL  string
 }
 
 func NewRuntime(cfg *Config) *Runtime {
-	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession}
+	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession, publicURL: cfg.PublicURL}
 }
 
 func (r *Runtime) IdleGateSeconds() int {
@@ -35,5 +36,17 @@ func (r *Runtime) NewSession() NewSessionDefaults {
 func (r *Runtime) SetNewSession(defaults NewSessionDefaults) {
 	r.mu.Lock()
 	r.newSession = defaults
+	r.mu.Unlock()
+}
+
+func (r *Runtime) PublicURL() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.publicURL
+}
+
+func (r *Runtime) SetPublicURL(publicURL string) {
+	r.mu.Lock()
+	r.publicURL = publicURL
 	r.mu.Unlock()
 }

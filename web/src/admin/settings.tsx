@@ -34,6 +34,28 @@ function Row({ id, label, desc, top, children }: { id?: string; label: string; d
   </div>;
 }
 
+function PublicURL({ value }: { value: string }) {
+  const t = useT();
+  const cache = useQueryClient();
+  const save = useSettingsWriter();
+  const field = useAutoSave(value, async v => {
+    await save({ publicUrl: v });
+    void cache.invalidateQueries({ queryKey: keys.overview });
+  }, useDescribe('admin.public.invalid', 'INVALID_SETTINGS'));
+  return <Row id="public-url" label={t('admin.public.label')} desc={t('admin.public.hint')}>
+    <div className="ctl-col">
+      <div className="ctl">
+        {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+        <input id="public-url" className="field mono" style={{ width: 300, fontSize: 13 }} type="url" inputMode="url" spellCheck={false}
+          autoComplete="off" placeholder="https://ccdr.example.com" value={field.value} disabled={field.busy}
+          aria-invalid={!!field.error || undefined} onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()}
+          onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} />
+      </div>
+      {field.error && <div className="field-error">{field.error}</div>}
+    </div>
+  </Row>;
+}
+
 function DebuggerPort() {
   const t = useT();
   const cache = useQueryClient();
@@ -133,11 +155,14 @@ export function SettingsPage() {
   return <div className="col narrow">
     <PageHead title={t('admin.nav.settings')} hint={t('admin.settings.hint')} />
     {settings.isError && !s && <Problem text={t('admin.settings.failed')} retry={() => void settings.refetch()} />}
-    <div className="section-head"><h2>{t('admin.connect.title')}</h2></div>
+    <div className="section-head"><h2>{t('admin.public.title')}</h2></div>
+    {s ? <div className="panel rows"><PublicURL value={s.publicUrl} /></div> : <Skeleton rows={1} />}
+    <Section title={t('admin.connect.title')}>
     <div className="panel rows">
       <DebuggerPort />
       {s ? <IdleGate value={s.idleGateSeconds} /> : <div className="setting"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
     </div>
+    </Section>
     <Section title={t('admin.notify.title')}>
       {settings.isPending ? <Skeleton rows={3} /> : s && <div className="panel rows">
         <Toggle s={s} name="enabled" label={t('admin.notify.enabled')} desc={t('admin.notify.enabledHint')} />

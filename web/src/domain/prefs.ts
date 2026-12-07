@@ -3,7 +3,7 @@ import { local } from './local';
 
 const ALLOWED = { lang: ['auto', 'zh-CN', 'en'], theme: ['auto', 'light', 'dark'], size: ['s', 'm', 'l'] } as const;
 export type Prefs = { lang: (typeof ALLOWED.lang)[number]; theme: (typeof ALLOWED.theme)[number]; size: (typeof ALLOWED.size)[number]; dense: boolean };
-const DEFAULTS: Prefs = { lang: 'auto', theme: 'auto', size: 'm', dense: false };
+const DEFAULTS: Prefs = { lang: 'en', theme: 'auto', size: 'm', dense: false };
 const KEY = 'ccdr.prefs';
 
 function read(): Prefs {

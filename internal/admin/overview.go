@@ -40,7 +40,10 @@ type overview struct {
 }
 
 func (d Deps) overview(w http.ResponseWriter, r *http.Request, devices *auth.Devices) {
-	out := overview{OK: true, Version: d.Version, PhoneAddr: d.PhoneAddr, PublicURL: d.PublicURL}
+	out := overview{OK: true, Version: d.Version, PhoneAddr: d.PhoneAddr}
+	if d.PublicURL != nil {
+		out.PublicURL = d.PublicURL()
+	}
 	if !d.Started.IsZero() {
 		out.StartedAt = d.Started.UnixMilli()
 		out.UptimeSeconds = int64(time.Since(d.Started) / time.Second)

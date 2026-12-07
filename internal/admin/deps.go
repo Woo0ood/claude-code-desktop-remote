@@ -15,7 +15,7 @@ type Deps struct {
 	Version      string
 	Started      time.Time
 	PhoneAddr    string
-	PublicURL    string
+	PublicURL    func() string // current remote.publicUrl; changes when saved from the settings page
 	KnownVersion func(version string) bool
 	Folders      func(ctx context.Context) (folders []httpapi.FolderSummary, running, awaiting int, err error)
 	PushCount    func(deviceID string) int

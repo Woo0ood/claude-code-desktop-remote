@@ -109,3 +109,65 @@ func TestRuntimeRoundTrip(t *testing.T) {
 		t.Fatalf("after set %d %+v", rt.IdleGateSeconds(), rt.NewSession())
 	}
 }
+
+func TestNormalizePublicURL(t *testing.T) {
+	good := map[string]string{
+		"":                               "",
+		"  ":                             "",
+		"https://CCDR.Example.com":       "https://ccdr.example.com",
+		"https://ccdr.example.com/":      "https://ccdr.example.com",
+		"http://192.168.1.20:8790":       "http://192.168.1.20:8790",
+		"https://ccdr.example.com:8443/": "https://ccdr.example.com:8443",
+	}
+	for in, want := range good {
+		got, err := NormalizePublicURL(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizePublicURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"ccdr.example.com", "ftp://x.com", "https://", "https://user:secret@example.com", "https://x.com/app", "https://x.com/?a=1", "https://x.com/#f", "https://x .com"} {
+		if _, err := NormalizePublicURL(bad); err == nil {
+			t.Errorf("NormalizePublicURL(%q) accepted", bad)
+		}
+	}
+}
+
+func TestSavePublicURLKeepsOtherRemoteKeys(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "settings.json"),
+		[]byte(`{"remote":{"publicUrl":"https://old.example","note":"keep"},"cdpPort":6665}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePublicURL(home, "https://new.example"); err != nil {
+		t.Fatal(err)
+	}
+	got := readSettings(t, home)
+	remote, _ := got["remote"].(map[string]any)
+	if remote["publicUrl"] != "https://new.example" || remote["note"] != "keep" || got["cdpPort"] != float64(6665) {
+		t.Fatalf("settings = %v", got)
+	}
+	cfg, err := func() (*Config, error) { t.Setenv("CCDR_HOME", home); return Load() }()
+	if err != nil || cfg.PublicURL != "https://new.example" {
+		t.Fatalf("reload: %v %q", err, cfg.PublicURL)
+	}
+}
+
+func TestPushSubjectFollowsPublicURLUnlessSet(t *testing.T) {
+	if got := PushSubjectFor("", "https://a.example"); got != "https://a.example" {
+		t.Fatalf("derived = %q", got)
+	}
+	if got := PushSubjectFor("", "http://192.168.1.2:8790"); got != "" {
+		t.Fatalf("http derived = %q", got)
+	}
+	if got := PushSubjectFor("mailto:me@example.com", "https://a.example"); got != "mailto:me@example.com" {
+		t.Fatalf("explicit = %q", got)
+	}
+}
+
+func TestRuntimePublicURL(t *testing.T) {
+	rt := NewRuntime(&Config{PublicURL: "https://a.example"})
+	rt.SetPublicURL("https://b.example")
+	if rt.PublicURL() != "https://b.example" {
+		t.Fatal(rt.PublicURL())
+	}
+}

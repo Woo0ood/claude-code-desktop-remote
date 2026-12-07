@@ -58,7 +58,7 @@ func newTestAdmin(t *testing.T, cdp *fakeCDP) *testAdmin {
 		Version:      "v1.2",
 		Started:      time.Now().Add(-90 * time.Second),
 		PhoneAddr:    "127.0.0.1:8790",
-		PublicURL:    "https://remote.example",
+		PublicURL:    func() string { return "https://remote.example" },
 		KnownVersion: func(v string) bool { return v == "1.2.3" },
 		Folders: func(context.Context) ([]httpapi.FolderSummary, int, int, error) {
 			return []httpapi.FolderSummary{{Name: "proj", Count: 2, Running: 1, Awaiting: 1}}, 3, 1, nil
@@ -207,12 +207,15 @@ func TestSettingsStoreValidates(t *testing.T) {
 	home := t.TempDir()
 	rt := config.NewRuntime(&config.Config{IdleGateSeconds: 120})
 	push := &fakeNotifications{}
-	store := NewSettingsStore(home, rt, push, func(m string) bool { return m == "Opus" }, func() []string { return []string{"Opus"} })
+	var applied []string
+	store := NewSettingsStore(home, rt, push, func(m string) bool { return m == "Opus" }, func() []string { return []string{"Opus"} },
+		func(u string) { applied = append(applied, u) })
 	bad := []SettingsPatch{
 		{IdleGateSeconds: ptr(-1)}, {IdleGateSeconds: ptr(3601)},
 		{NewSession: &config.NewSessionDefaults{Effort: "huge"}},
 		{NewSession: &config.NewSessionDefaults{Model: "Nope"}},
 		{NewSession: &config.NewSessionDefaults{Instructions: strings.Repeat("字", 2001)}},
+		{PublicURL: strp("ccdr.example.com")}, {PublicURL: strp("https://ccdr.example.com/app")},
 	}
 	for _, p := range bad {
 		if _, err := store.Save(p); !errors.Is(err, ErrInvalidSettings) {
@@ -234,6 +237,17 @@ func TestSettingsStoreValidates(t *testing.T) {
 	if rt.IdleGateSeconds() != 30 || rt.NewSession().Effort != "xhigh" || !push.cur.Done || got.IdleGateSeconds != 30 || len(got.Models) != 1 {
 		t.Fatalf("rt %d %+v push %+v got %+v", rt.IdleGateSeconds(), rt.NewSession(), push.cur, got)
 	}
+	if len(applied) != 0 {
+		t.Fatalf("public URL applied by an unrelated save: %v", applied)
+	}
+	got, err = store.Save(SettingsPatch{PublicURL: strp(" https://CCDR.example.com/ ")})
+	if err != nil || got.PublicURL != "https://ccdr.example.com" || rt.PublicURL() != "https://ccdr.example.com" ||
+		len(applied) != 1 || applied[0] != "https://ccdr.example.com" {
+		t.Fatalf("save public URL: %v %+v applied %v", err, got, applied)
+	}
+	if cfg, err := func() (*config.Config, error) { t.Setenv("CCDR_HOME", home); return config.Load() }(); err != nil || cfg.PublicURL != "https://ccdr.example.com" {
+		t.Fatalf("not persisted: %v %+v", err, cfg)
+	}
 }
 
 type fakeNotifications struct{ cur httpapi.NotificationSettings }
@@ -253,3 +267,5 @@ func (f *fakeNotifications) UpdateNotifications(e, a, d *bool) (httpapi.Notifica
 }
 
 func ptr(n int) *int { return &n }
+
+func strp(s string) *string { return &s }

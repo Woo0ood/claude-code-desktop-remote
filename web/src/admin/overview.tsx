@@ -47,7 +47,7 @@ function Health({ o }: { o: Overview }) {
       <button type="button" className="bt" onClick={copy}><Ic name="copy" />{t('admin.reach.copy')}</button>
     </div>
     {!o.publicUrl && <div className="note"><span className="dot wait" />
-      <div><b>{t('admin.reach.noPublic')}</b> {t('admin.reach.noPublicHint')}</div></div>}
+      <div><b>{t('admin.reach.noPublic')}</b> {t('admin.reach.noPublicHint')} <a href="#/settings">{t('admin.reach.setPublic')}</a></div></div>}
     <dl className="facts">
       <div><dt>{t('admin.fact.port')}</dt><dd className="mono" style={{ fontSize: 13, fontWeight: 500 }}>{o.claude.port}</dd></div>
       <div><dt>{t('admin.fact.running')}</dt><dd>{o.sessions.running}</dd></div>

@@ -166,7 +166,7 @@ func run() error {
 		socket  net.Listener
 		handler http.Handler
 	}{
-		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), phone)},
+		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), runtime.PublicURL, phone)},
 		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control, admin.Deps{
 			CDP: admin.CDPControl{
 				Reader: reader,
@@ -175,7 +175,7 @@ func run() error {
 			Version:      version,
 			Started:      started,
 			PhoneAddr:    appListener.Addr().String(),
-			PublicURL:    cfg.PublicURL,
+			PublicURL:    runtime.PublicURL,
 			KnownVersion: desktop.KnownVersion,
 			Folders:      discovery.FolderSummaries,
 			PushCount:    push.DevicePushCount,
@@ -185,6 +185,10 @@ func run() error {
 					models, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
 					return controls.ModelNames(models)
+				}, func(publicURL string) {
+					links.SetPublic(publicURL)
+					push.SetSubject(config.PushSubjectFor(cfg.ExplicitPushSubject, publicURL))
+					logger.Printf("public URL set to %q", publicURL)
 				}),
 			Logs: logs.Lines,
 		})},
@@ -264,7 +268,9 @@ func (d sessionDirectories) ListSessionDirectory(ctx context.Context, id, dir st
 	return entries, err
 }
 
-func phoneHostGuard(cfg *config.Config, boundAddr string, next http.Handler) http.Handler {
+// phoneHostGuard admits the bound address, loopback names and the current public URL's host.
+// publicURL is read on every request so a public URL saved from the admin page applies at once.
+func phoneHostGuard(cfg *config.Config, boundAddr string, publicURL func() string, next http.Handler) http.Handler {
 	_, port, _ := net.SplitHostPort(boundAddr)
 	allowed := map[string]bool{
 		strings.ToLower(cfg.AppAddr):        true,
@@ -272,21 +278,34 @@ func phoneHostGuard(cfg *config.Config, boundAddr string, next http.Handler) htt
 		net.JoinHostPort("127.0.0.1", port): true,
 		net.JoinHostPort("localhost", port): true,
 	}
-	if public, err := url.Parse(strings.TrimSpace(cfg.PublicURL)); err == nil && public.Hostname() != "" &&
-		(public.Scheme == "https" || public.Scheme == "http") {
-		host, port := strings.ToLower(public.Host), public.Port()
-		allowed[host] = true
-		if public.Scheme == "https" && port == "443" || public.Scheme == "http" && port == "80" {
-			allowed[strings.TrimSuffix(host, ":"+port)] = true
-		}
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host == "" || !allowed[strings.ToLower(r.Host)] {
+		host := strings.ToLower(r.Host)
+		if host == "" || !allowed[host] && !publicHost(publicURL(), host) {
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// publicHost reports whether host is the public URL's host, with or without its default port.
+func publicHost(publicURL, host string) bool {
+	public, err := url.Parse(strings.TrimSpace(publicURL))
+	if err != nil || public.Hostname() == "" || (public.Scheme != "https" && public.Scheme != "http") {
+		return false
+	}
+	want, port := strings.ToLower(public.Host), public.Port()
+	if host == want {
+		return true
+	}
+	defaultPort := map[string]string{"https": "443", "http": "80"}[public.Scheme]
+	switch {
+	case port == "":
+		return host == want+":"+defaultPort
+	case port == defaultPort:
+		return host == strings.TrimSuffix(want, ":"+port)
+	}
+	return false
 }
 
 func shutdown(servers []*http.Server) error {

@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 )
 
 type PairLink struct {
@@ -15,7 +16,8 @@ type PairLink struct {
 
 type PairLinks struct {
 	codes  *PairCodes
-	public *url.URL
+	mu     sync.RWMutex
+	public *url.URL // nil when no public URL is set
 	local  *url.URL
 }
 
@@ -30,11 +32,20 @@ func NewPairLinks(appAddr, publicURL string, codes *PairCodes) *PairLinks {
 		}
 		local = pairOrigin(&url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)})
 	}
+	links := &PairLinks{codes: codes, local: local}
+	links.SetPublic(publicURL)
+	return links
+}
+
+// SetPublic switches the public link; an empty or unusable URL leaves only the local link.
+func (p *PairLinks) SetPublic(publicURL string) {
 	var public *url.URL
 	if u, err := url.Parse(strings.TrimSpace(publicURL)); err == nil {
 		public = pairOrigin(u)
 	}
-	return &PairLinks{codes: codes, public: public, local: local}
+	p.mu.Lock()
+	p.public = public
+	p.mu.Unlock()
 }
 
 func pairOrigin(u *url.URL) *url.URL {
@@ -64,11 +75,14 @@ func (p *PairLinks) issue(issuer string) (code string, expiresAt int64, links []
 	if code == "" {
 		return "", 0, nil
 	}
+	p.mu.RLock()
+	public := p.public
+	p.mu.RUnlock()
 	links = make([]PairLink, 0, 2)
-	if p.public != nil {
-		links = append(links, makePairLink("public", p.public, code))
+	if public != nil {
+		links = append(links, makePairLink("public", public, code))
 	}
-	if p.local != nil && (p.public == nil || *p.public != *p.local) {
+	if p.local != nil && (public == nil || *public != *p.local) {
 		links = append(links, makePairLink("local", p.local, code))
 	}
 	return code, expires.UnixMilli(), links

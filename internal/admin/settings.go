@@ -25,6 +25,7 @@ var validEfforts = map[string]bool{"": true, "low": true, "medium": true, "high"
 
 // Settings are the live settings the admin page shows.
 type Settings struct {
+	PublicURL       string                       `json:"publicUrl"`
 	IdleGateSeconds int                          `json:"idleGateSeconds"`
 	Notifications   httpapi.NotificationSettings `json:"notifications"`
 	NewSession      config.NewSessionDefaults    `json:"newSession"`
@@ -40,6 +41,7 @@ type NotificationPatch struct {
 
 // SettingsPatch changes only the groups that are present; newSession is replaced whole.
 type SettingsPatch struct {
+	PublicURL       *string                    `json:"publicUrl"`
 	IdleGateSeconds *int                       `json:"idleGateSeconds"`
 	Notifications   *NotificationPatch         `json:"notifications"`
 	NewSession      *config.NewSessionDefaults `json:"newSession"`
@@ -57,16 +59,17 @@ type NotificationStore interface {
 }
 
 type settingsStore struct {
-	home     string
-	runtime  *config.Runtime
-	push     NotificationStore
-	resolves func(model string) bool
-	models   func() []string
+	home        string
+	runtime     *config.Runtime
+	push        NotificationStore
+	resolves    func(model string) bool
+	models      func() []string
+	applyPublic func(publicURL string) // tells pairing links, the host check and push about a new public URL
 }
 
 // NewSettingsStore writes settings.json first and changes the live value only after the file is saved.
-func NewSettingsStore(home string, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string) SettingsStore {
-	return &settingsStore{home: home, runtime: runtime, push: push, resolves: resolves, models: models}
+func NewSettingsStore(home string, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string)) SettingsStore {
+	return &settingsStore{home: home, runtime: runtime, push: push, resolves: resolves, models: models, applyPublic: applyPublic}
 }
 
 func (s *settingsStore) Get() Settings {
@@ -75,6 +78,7 @@ func (s *settingsStore) Get() Settings {
 		models = []string{}
 	}
 	return Settings{
+		PublicURL:       s.runtime.PublicURL(),
 		IdleGateSeconds: s.runtime.IdleGateSeconds(),
 		Notifications:   s.push.NotificationSettings(),
 		NewSession:      s.runtime.NewSession(),
@@ -85,6 +89,14 @@ func (s *settingsStore) Get() Settings {
 func (s *settingsStore) Save(p SettingsPatch) (Settings, error) {
 	if p.IdleGateSeconds != nil && (*p.IdleGateSeconds < 0 || *p.IdleGateSeconds > maxIdleGateSeconds) {
 		return s.Get(), ErrInvalidSettings
+	}
+	var publicURL string
+	if p.PublicURL != nil {
+		normalized, err := config.NormalizePublicURL(*p.PublicURL)
+		if err != nil {
+			return s.Get(), ErrInvalidSettings
+		}
+		publicURL = normalized
 	}
 	if n := p.NewSession; n != nil {
 		n.Model = strings.TrimSpace(n.Model)
@@ -112,6 +124,15 @@ func (s *settingsStore) Save(p SettingsPatch) (Settings, error) {
 		}
 		if p.NewSession != nil {
 			s.runtime.SetNewSession(*p.NewSession)
+		}
+	}
+	if p.PublicURL != nil {
+		if err := config.SavePublicURL(s.home, publicURL); err != nil {
+			return s.Get(), err
+		}
+		s.runtime.SetPublicURL(publicURL)
+		if s.applyPublic != nil {
+			s.applyPublic(publicURL)
 		}
 	}
 	if n := p.Notifications; n != nil {

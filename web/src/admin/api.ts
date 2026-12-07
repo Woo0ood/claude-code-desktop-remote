@@ -31,8 +31,8 @@ export type AdminDevice = {
 
 export type NewSession = { model: string; effort: string; instructions: string };
 export type Notifications = { enabled: boolean; awaiting: boolean; done: boolean };
-export type Settings = { idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[] };
-export type SettingsPatch = { idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession };
+export type Settings = { publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[] };
+export type SettingsPatch = { publicUrl?: string; idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession };
 
 export type CDPStatus = { port: number; connected: boolean; version?: string; error?: string };
 export type LogLine = { at: string; level: 'info' | 'warn' | 'error'; text: string };

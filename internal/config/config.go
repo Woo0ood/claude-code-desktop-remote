@@ -23,19 +23,21 @@ type NewSessionDefaults struct {
 }
 
 type Config struct {
-	NewSession      NewSessionDefaults `json:"newSession"`
-	Home            string             `json:"-"`
-	AppAddr         string             `json:"appAddr"`
-	AdminAddr       string             `json:"adminAddr"`
-	PublicURL       string             `json:"-"`
-	PushSubject     string             `json:"-"`
-	PushOrigins     []string           `json:"-"`
-	CDPPort         int                `json:"cdpPort"`
-	IdleGateSeconds int                `json:"idleGateSeconds"`
-	TrustedProxies  []string           `json:"trustedProxies"`
-	WebDist         string             `json:"webDist"`
-	ClaudeAppDir    string             `json:"claudeAppDir"`
-	ClaudeConfigDir string             `json:"claudeConfigDir"`
+	NewSession  NewSessionDefaults `json:"newSession"`
+	Home        string             `json:"-"`
+	AppAddr     string             `json:"appAddr"`
+	AdminAddr   string             `json:"adminAddr"`
+	PublicURL   string             `json:"-"`
+	PushSubject string             `json:"-"`
+	// ExplicitPushSubject is notifications.pushSubject as written; empty means PushSubject follows PublicURL.
+	ExplicitPushSubject string   `json:"-"`
+	PushOrigins         []string `json:"-"`
+	CDPPort             int      `json:"cdpPort"`
+	IdleGateSeconds     int      `json:"idleGateSeconds"`
+	TrustedProxies      []string `json:"trustedProxies"`
+	WebDist             string   `json:"webDist"`
+	ClaudeAppDir        string   `json:"claudeAppDir"`
+	ClaudeConfigDir     string   `json:"claudeConfigDir"`
 	// WidgetScriptSources limits which https hosts a Claude widget may load scripts, styles and fonts from.
 	// Absent: the upstream defaults (httpapi.DefaultWidgetScriptSources); [] allows none.
 	WidgetScriptSources []string `json:"widgetScriptSources"`
@@ -77,13 +79,8 @@ func Load() (*Config, error) {
 
 	cfg := settings.Config
 	cfg.PublicURL = settings.Remote.PublicURL
-	cfg.PushSubject = settings.Notifications.PushSubject
-	if strings.TrimSpace(cfg.PushSubject) == "" {
-		public, err := url.Parse(cfg.PublicURL)
-		if err == nil && public.Scheme == "https" && public.Hostname() != "" && public.User == nil && public.Fragment == "" {
-			cfg.PushSubject = cfg.PublicURL
-		}
-	}
+	cfg.ExplicitPushSubject = strings.TrimSpace(settings.Notifications.PushSubject)
+	cfg.PushSubject = PushSubjectFor(cfg.ExplicitPushSubject, cfg.PublicURL)
 	cfg.PushOrigins = settings.Notifications.PushOrigins
 	if cfg.PushOrigins == nil {
 		cfg.PushOrigins = DefaultPushOrigins()
@@ -148,6 +145,57 @@ func SaveSettings(home string, patch map[string]any) error {
 		return err
 	}
 	return store.WriteJSON(path, settings)
+}
+
+// PushSubjectFor is the web push contact: the one set in notifications.pushSubject, or else an https public URL.
+func PushSubjectFor(explicit, publicURL string) string {
+	if explicit = strings.TrimSpace(explicit); explicit != "" {
+		return explicit
+	}
+	public, err := url.Parse(strings.TrimSpace(publicURL))
+	if err == nil && public.Scheme == "https" && public.Hostname() != "" && public.User == nil && public.Fragment == "" {
+		return strings.TrimSpace(publicURL)
+	}
+	return ""
+}
+
+// NormalizePublicURL accepts an empty value or an http(s) origin, and returns it as scheme://host[:port].
+// Pairing links use only the origin, so a path, query or fragment is refused rather than silently dropped.
+func NormalizePublicURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || strings.ContainsAny(raw, " \t\r\n"):
+		return "", fmt.Errorf("public URL %q is not a URL", raw)
+	case u.Scheme != "http" && u.Scheme != "https":
+		return "", fmt.Errorf("public URL %q must start with http:// or https://", raw)
+	case u.Hostname() == "" || u.User != nil || u.Opaque != "":
+		return "", fmt.Errorf("public URL %q needs a host name", raw)
+	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery:
+		return "", fmt.Errorf("public URL %q must not have a path, query or fragment", raw)
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// SavePublicURL sets remote.publicUrl in settings.json and keeps every other key, inside remote too.
+func SavePublicURL(home, publicURL string) error {
+	path := filepath.Join(home, "settings.json")
+	settings := map[string]json.RawMessage{}
+	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	remote := map[string]json.RawMessage{}
+	if raw, ok := settings["remote"]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &remote); err != nil {
+			return fmt.Errorf("decode remote settings: %w", err)
+		}
+	}
+	value, _ := json.Marshal(publicURL)
+	remote["publicUrl"] = value
+	return SaveSettings(home, map[string]any{"remote": remote})
 }
 
 const WindowsPushOrigin = "https://wns2-*.notify.windows.com"

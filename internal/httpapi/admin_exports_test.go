@@ -118,3 +118,22 @@ func TestControlsModelsReadsClaudeWhenCacheIsEmpty(t *testing.T) {
 		t.Fatalf("%q not cached", names[0])
 	}
 }
+
+func TestSetPushSubjectAppliesToNotifyConfig(t *testing.T) {
+	home := t.TempDir()
+	devices, err := auth.OpenDevices(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push, err := OpenPushWithOrigins(home, "", devices, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !push.pushContact().Placeholder {
+		t.Fatal("empty subject should use the placeholder")
+	}
+	push.SetSubject("https://ccdr.example.com")
+	if c := push.pushContact(); c.Placeholder || c.Subject != "https://ccdr.example.com" {
+		t.Fatalf("contact = %+v", c)
+	}
+}

@@ -355,7 +355,7 @@ func vapidToken(key *ecdsa.PrivateKey, audience, subject string, now time.Time) 
 
 func (p *PushAPI) pushRequest(endpoint *url.URL, payload []byte) (*http.Request, error) {
 	audience := endpoint.Scheme + "://" + endpoint.Host
-	token, err := vapidToken(p.key, audience, p.contact.Subject, time.Now())
+	token, err := vapidToken(p.key, audience, p.pushContact().Subject, time.Now())
 	if err != nil {
 		return nil, err
 	}

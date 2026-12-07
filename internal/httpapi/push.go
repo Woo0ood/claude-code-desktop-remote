@@ -201,7 +201,7 @@ func (p *PushAPI) notifyConfig(w http.ResponseWriter, r *http.Request) {
 		Push          int                  `json:"push"`
 		Route         string               `json:"route"`
 		Contact       pushContact          `json:"contact"`
-	}{true, settings, count, route, p.contact})
+	}{true, settings, count, route, p.pushContact()})
 }
 
 func (p *PushAPI) updateSettings(patch notificationPatch) (notificationSettings, error) {
@@ -659,4 +659,18 @@ func (p *PushAPI) TestDevice(ctx context.Context, id string) (int, error) {
 	}{"Claude Code Desktop Remote", "Test notification"}, targets)
 	p.count()
 	return result.sent, nil
+}
+
+// SetSubject changes the web push contact, e.g. when the public URL changes and no explicit subject is set.
+func (p *PushAPI) SetSubject(subject string) {
+	contact := describePushContact(subject)
+	p.mu.Lock()
+	p.contact = contact
+	p.mu.Unlock()
+}
+
+func (p *PushAPI) pushContact() pushContact {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.contact
 }
