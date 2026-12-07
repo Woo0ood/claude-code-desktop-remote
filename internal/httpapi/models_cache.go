@@ -291,3 +291,15 @@ func resolveStartModel(value string, models Models) (string, error) {
 	}
 	return "", errors.New("BAD_MODEL")
 }
+
+// Resolves reports whether a new task could start with this model name or ID.
+func (c *ModelsCache) Resolves(model string) bool {
+	_, err := resolveStartModel(model, c.Read())
+	return err == nil
+}
+
+// Names lists the models Claude offers, main ones first.
+func (c *ModelsCache) Names() []string {
+	models := c.Read()
+	return append(append([]string{}, models.Models...), models.More...)
+}

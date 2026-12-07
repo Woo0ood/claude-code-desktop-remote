@@ -623,3 +623,40 @@ func pushRefusal(body io.Reader) string {
 	}
 	return ""
 }
+
+// NotificationSettings are the global push switches, as the admin page edits them.
+type NotificationSettings = notificationSettings
+
+func (p *PushAPI) NotificationSettings() NotificationSettings {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.notifications
+}
+
+// UpdateNotifications changes the switches that are not nil and saves them.
+func (p *PushAPI) UpdateNotifications(enabled, awaiting, done *bool) (NotificationSettings, error) {
+	return p.updateSettings(notificationPatch{Enabled: enabled, Awaiting: awaiting, Done: done})
+}
+
+// DevicePushCount is how many working push subscriptions a device has.
+func (p *PushAPI) DevicePushCount(id string) int {
+	targets, err := p.devicePushTargets(id)
+	if err != nil {
+		return 0
+	}
+	return len(targets)
+}
+
+// TestDevice sends a test notification to one device and reports how many were delivered.
+func (p *PushAPI) TestDevice(ctx context.Context, id string) (int, error) {
+	targets, err := p.devicePushTargets(id)
+	if err != nil {
+		return 0, err
+	}
+	result := p.sendPushTo(ctx, struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}{"Claude Code Desktop Remote", "Test notification"}, targets)
+	p.count()
+	return result.sent, nil
+}

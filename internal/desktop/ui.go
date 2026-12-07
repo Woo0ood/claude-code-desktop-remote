@@ -33,16 +33,21 @@ var windowGate = make(chan struct{}, 1)
 type UI struct {
 	writer *Writer
 	probe  func() (time.Duration, error)
-	min    time.Duration
+	gate   func() int // idle seconds required before a window write, read on every check
 }
 
-func NewUI(writer *Writer, system platform.Platform, idleGateSeconds int) *UI {
+// NewUI reads idleGateSeconds on every check, so a changed setting applies at once.
+func NewUI(writer *Writer, system platform.Platform, idleGateSeconds func() int) *UI {
 	return newUI(writer, system.IdleFor, idleGateSeconds)
 }
 
-func newUI(writer *Writer, probe func() (time.Duration, error), idleGateSeconds int) *UI {
-	seconds := min(max(0, int64(idleGateSeconds)), math.MaxInt64/int64(time.Second))
-	return &UI{writer: writer, probe: probe, min: time.Duration(seconds) * time.Second}
+func newUI(writer *Writer, probe func() (time.Duration, error), idleGateSeconds func() int) *UI {
+	return &UI{writer: writer, probe: probe, gate: idleGateSeconds}
+}
+
+func (u *UI) minIdle() time.Duration {
+	seconds := min(max(0, int64(u.gate())), math.MaxInt64/int64(time.Second))
+	return time.Duration(seconds) * time.Second
 }
 
 func (u *UI) Idle() bool {
@@ -51,11 +56,12 @@ func (u *UI) Idle() bool {
 }
 
 func (u *UI) sampleIdle() (time.Time, bool) {
-	if u.min == 0 {
+	need := u.minIdle()
+	if need == 0 {
 		return time.Time{}, true
 	}
 	since, err := u.probe()
-	return time.Now().Add(-since), err == nil && since >= u.min
+	return time.Now().Add(-since), err == nil && since >= need
 }
 
 func (u *UI) waitIdle(ctx context.Context, deadline time.Time) (time.Time, error) {

@@ -32,7 +32,7 @@ var noStartEffort = regexp.MustCompile(`(?i)haiku[- ]?4`)
 type StartAPI struct {
 	sessions *sessions.Store
 	models   *ModelsCache
-	defaults config.NewSessionDefaults
+	defaults func() config.NewSessionDefaults
 	system   platform.Platform
 	reader   DesktopPageReader
 	writer   controlWriter
@@ -42,7 +42,7 @@ type StartAPI struct {
 	activeChips sync.Map
 }
 
-func NewStartAPI(sessions *sessions.Store, models *ModelsCache, defaults config.NewSessionDefaults, system platform.Platform, reader DesktopPageReader, writer controlWriter) *StartAPI {
+func NewStartAPI(sessions *sessions.Store, models *ModelsCache, defaults func() config.NewSessionDefaults, system platform.Platform, reader DesktopPageReader, writer controlWriter) *StartAPI {
 	return &StartAPI{sessions: sessions, models: models, defaults: defaults, system: system, reader: reader, writer: writer}
 }
 
@@ -243,19 +243,25 @@ func (a *StartAPI) startOptions(fields map[string]json.RawMessage, scratch bool)
 		return args, "BAD_CWD"
 	}
 	args.Message = strings.TrimFunc(prompt, jsSpace)
-	if extra := strings.TrimFunc(a.defaults.Instructions, jsSpace); extra != "" {
+	defaults := a.defaults()
+	if extra := strings.TrimFunc(defaults.Instructions, jsSpace); extra != "" {
 		args.Message += "\n\n" + extra
 	}
 	if utf16Length(args.Message) > startPromptLimit {
 		return args, "PROMPT_TOO_LONG"
 	}
 
-	model, err := resolveStartModel(firstText(args.Model, a.defaults.Model), a.models.Read())
+	models := a.models.Read()
+	model, err := resolveStartModel(args.Model, models)
 	if err != nil {
 		return args, "BAD_MODEL"
 	}
+	if args.Model == "" {
+		// A saved default that Claude no longer offers falls back to Claude's own choice.
+		model, _ = resolveStartModel(defaults.Model, models)
+	}
 	args.Model = model
-	args.Effort = strings.ToLower(firstText(args.Effort, a.defaults.Effort))
+	args.Effort = strings.ToLower(firstText(args.Effort, defaults.Effort))
 	if noStartEffort.MatchString(args.Model) {
 		args.Effort = ""
 	}

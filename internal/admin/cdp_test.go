@@ -30,10 +30,10 @@ func (f *fakeCDP) Check(context.Context) (desktop.Health, error) {
 const testAdminAddr = "127.0.0.1:8791"
 
 func newCDPHandler(f *fakeCDP) http.Handler {
-	return New(testAdminAddr, nil, nil, nil, nil, CDPControl{Reader: f, Save: func(port int) error {
+	return New(testAdminAddr, nil, nil, nil, nil, Deps{CDP: CDPControl{Reader: f, Save: func(port int) error {
 		f.saved = append(f.saved, port)
 		return nil
-	}})
+	}}})
 }
 
 func csrfToken(t *testing.T, h http.Handler) string {

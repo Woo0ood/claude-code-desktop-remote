@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"ccdr/internal/config"
 	"ccdr/internal/desktop"
 	"ccdr/internal/httpapi"
+	"ccdr/internal/logbuf"
 	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
 	"ccdr/internal/webui"
@@ -28,7 +30,11 @@ import (
 func run() error {
 	ctx, stop := platform.ShutdownContext()
 	defer stop()
-	logger := log.New(os.Stderr, "ccdr: ", log.LstdFlags)
+	started := time.Now()
+	logs := logbuf.New(500)
+	logOut := io.MultiWriter(os.Stderr, logs)
+	log.SetOutput(logOut)
+	logger := log.New(logOut, "ccdr: ", log.LstdFlags)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -61,7 +67,9 @@ func run() error {
 	snapshots := desktop.NewSnapshots(cfg.Home, cfg.ClaudeAppDir, reader, os.Getenv("CCDR_SNAPSHOT_FILE_ONLY") == "1")
 	sessionStore := sessions.New(cfg.ClaudeAppDir, cfg.ClaudeConfigDir)
 	system := platform.Current()
+	runtime := config.NewRuntime(cfg)
 	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
+	read.SetRuntime(runtime)
 	files := httpapi.NewFileAPI(sessionStore, sessionDirectories{reader}, filepath.Join(cfg.Home, "uploads"), cfg.ClaudeConfigDir)
 	if err := files.SetWidgetScriptSources(cfg.WidgetScriptSources); err != nil {
 		return fmt.Errorf("configure widget script sources: %w", err)
@@ -69,14 +77,14 @@ func run() error {
 	discovery := httpapi.NewDiscoveryAPI(reader, sessionStore)
 	discovery.FolderStatus = read.FolderStatus
 	writer := desktop.NewWriter(reader)
-	ui := desktop.NewUI(writer, system, cfg.IdleGateSeconds)
+	ui := desktop.NewUI(writer, system, runtime.IdleGateSeconds)
 	jobs := httpapi.NewJobs(read)
 	controls := httpapi.NewControlsAPI(read, jobs, reader, reader, writer)
 	changes := httpapi.NewChangesAPI(sessionStore, reader, system, cfg.ClaudeConfigDir)
 	pr := httpapi.NewPRAPI(sessionStore, reader, system, cfg.ClaudeConfigDir)
 	tasks := httpapi.NewTasksAPI(reader, writer)
 	rewind := httpapi.NewRewindAPI(sessionStore, reader, writer)
-	start := httpapi.NewStartAPI(sessionStore, read.ModelsCache(), cfg.NewSession, system, reader, writer)
+	start := httpapi.NewStartAPI(sessionStore, read.ModelsCache(), runtime.NewSession, system, reader, writer)
 	schedule := httpapi.NewScheduleAPI(reader, writer)
 	mcp := httpapi.NewMCPAPI(reader, writer)
 	suggestion := httpapi.NewSuggestionAPI(reader)
@@ -159,9 +167,26 @@ func run() error {
 		handler http.Handler
 	}{
 		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), phone)},
-		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control, admin.CDPControl{
-			Reader: reader,
-			Save:   func(port int) error { return config.SaveCDPPort(cfg.Home, port) },
+		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control, admin.Deps{
+			CDP: admin.CDPControl{
+				Reader: reader,
+				Save:   func(port int) error { return config.SaveCDPPort(cfg.Home, port) },
+			},
+			Version:      version,
+			Started:      started,
+			PhoneAddr:    appListener.Addr().String(),
+			PublicURL:    cfg.PublicURL,
+			KnownVersion: desktop.KnownVersion,
+			Folders:      discovery.FolderSummaries,
+			PushCount:    push.DevicePushCount,
+			TestPush:     push.TestDevice,
+			Settings: admin.NewSettingsStore(cfg.Home, runtime, push,
+				read.ModelsCache().Resolves, func() []string {
+					models, cancel := context.WithTimeout(ctx, 5*time.Second)
+					defer cancel()
+					return controls.ModelNames(models)
+				}),
+			Logs: logs.Lines,
 		})},
 	}
 

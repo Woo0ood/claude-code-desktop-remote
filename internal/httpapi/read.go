@@ -34,6 +34,7 @@ const (
 type ReadAPI struct {
 	ctx        context.Context
 	cfg        *config.Config
+	runtime    *config.Runtime // settings that change while ccdr runs; nil means cfg as loaded
 	sessions   *sessions.Store
 	reader     *desktop.Reader
 	snapshots  *desktop.Snapshots
@@ -110,6 +111,23 @@ type SlimSession struct {
 	BgJobs         int                     `json:"bgJobs,omitempty"`
 	BgWhat         *string                 `json:"bgWhat,omitempty"`
 	PermissionMode *string                 `json:"permissionMode,omitempty"`
+}
+
+// SetRuntime makes the phone read live settings saved from the admin page.
+func (a *ReadAPI) SetRuntime(runtime *config.Runtime) { a.runtime = runtime }
+
+func (a *ReadAPI) idleGateSeconds() int {
+	if a.runtime != nil {
+		return a.runtime.IdleGateSeconds()
+	}
+	return a.cfg.IdleGateSeconds
+}
+
+func (a *ReadAPI) newSession() config.NewSessionDefaults {
+	if a.runtime != nil {
+		return a.runtime.NewSession()
+	}
+	return a.cfg.NewSession
 }
 
 func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Store, reader *desktop.Reader, snapshots *desktop.Snapshots, system platform.Platform, devices *auth.Devices, build func() string, logger *log.Logger) *ReadAPI {
@@ -614,11 +632,13 @@ func (a *ReadAPI) startOptions(ctx context.Context) *startDefaults {
 	if a.defaults != nil {
 		options = *a.defaults
 	}
-	if a.cfg.NewSession.Model != "" {
-		options.Model = a.cfg.NewSession.Model
+	saved := a.newSession()
+	// A saved default that Claude no longer offers is dropped, so the phone follows Claude instead of failing.
+	if saved.Model != "" && catalogModel(saved.Model, a.models()) != "" {
+		options.Model = saved.Model
 	}
-	if a.cfg.NewSession.Effort != "" {
-		options.Effort = a.cfg.NewSession.Effort
+	if saved.Effort != "" {
+		options.Effort = saved.Effort
 	}
 	options.Effort = effortLabel(options.Effort)
 	if options == (startDefaults{}) {

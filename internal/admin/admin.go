@@ -16,7 +16,8 @@ import (
 )
 
 // New takes the actual admin listener address so the Host guard uses its bound port.
-func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwords *auth.PairPasswords, page http.Handler, cdp CDPControl) http.Handler {
+func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwords *auth.PairPasswords, page http.Handler, deps Deps) http.Handler {
+	cdp := deps.CDP
 	_, port, _ := net.SplitHostPort(adminAddr)
 	token := rand.Text()
 
@@ -59,9 +60,9 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 				return
 			}
 			writeJSON(w, struct {
-				OK      bool                `json:"ok"`
-				Devices []auth.DeviceStatus `json:"devices"`
-			}{true, devices.ListStatus()})
+				OK      bool          `json:"ok"`
+				Devices []adminDevice `json:"devices"`
+			}{true, deps.deviceList(devices)})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/devices/revoke":
 			revokeDevice(w, r, devices)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/devices/rename":
@@ -82,6 +83,20 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 			writeJSON(w, cdp.status(r.Context()))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/cdp" && cdp.Reader != nil:
 			cdp.save(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/devices/test-push" && deps.TestPush != nil:
+			deps.testPush(w, r, devices)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/admin/") && crossOrigin:
+			http.Error(w, "forbidden", http.StatusForbidden)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/overview":
+			deps.overview(w, r, devices)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/sessions" && deps.Folders != nil:
+			deps.sessions(w, r)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/settings" && deps.Settings != nil:
+			writeSettings(w, deps.Settings.Get())
+		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/settings" && deps.Settings != nil:
+			saveSettings(w, r, deps.Settings)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/logs" && deps.Logs != nil:
+			deps.logs(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/pair-code":
 			code, expires, issued := links.Issue()
 			if code == "" {

@@ -75,3 +75,37 @@ func TestValidCDPPort(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveSettingsPatchesTopLevel(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "settings.json"),
+		[]byte(`{"remote":{"publicUrl":"https://x"},"idleGateSeconds":120,"cdpPort":6665}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := SaveSettings(home, map[string]any{
+		"idleGateSeconds": 30,
+		"newSession":      NewSessionDefaults{Model: "Opus", Effort: "high", Instructions: "中文"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readSettings(t, home)
+	remote, _ := got["remote"].(map[string]any)
+	ns, _ := got["newSession"].(map[string]any)
+	if remote["publicUrl"] != "https://x" || got["cdpPort"] != float64(6665) || got["idleGateSeconds"] != float64(30) ||
+		ns["model"] != "Opus" || ns["effort"] != "high" || ns["instructions"] != "中文" {
+		t.Fatalf("settings = %v", got)
+	}
+}
+
+func TestRuntimeRoundTrip(t *testing.T) {
+	rt := NewRuntime(&Config{IdleGateSeconds: 120, NewSession: NewSessionDefaults{Effort: "low"}})
+	if rt.IdleGateSeconds() != 120 || rt.NewSession().Effort != "low" {
+		t.Fatalf("initial %d %+v", rt.IdleGateSeconds(), rt.NewSession())
+	}
+	rt.SetIdleGateSeconds(5)
+	rt.SetNewSession(NewSessionDefaults{Model: "m"})
+	if rt.IdleGateSeconds() != 5 || rt.NewSession() != (NewSessionDefaults{Model: "m"}) {
+		t.Fatalf("after set %d %+v", rt.IdleGateSeconds(), rt.NewSession())
+	}
+}

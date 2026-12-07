@@ -25,6 +25,9 @@ const (
 // 3.1623.0 is the version upstream recorded; 18.35363.2 was checked read-only on 2026-12-05.
 var knownVersions = map[string]bool{"3.1623.0": true, "18.35363.2": true}
 
+// KnownVersion reports whether the page scripts were checked against this Claude Desktop version.
+func KnownVersion(version string) bool { return knownVersions[version] }
+
 // Health describes the selected renderer. The capability map lists method
 // names and two combined checks, contextUsage and planUsage.
 type Health struct {

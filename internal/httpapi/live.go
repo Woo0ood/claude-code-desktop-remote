@@ -161,7 +161,7 @@ func (a *ReadAPI) pcIdle() bool {
 	defer a.idleMu.Unlock()
 	if !time.Now().Before(a.idleUntil) {
 		idle, err := a.system.IdleFor()
-		a.idle = err == nil && idle >= time.Duration(a.cfg.IdleGateSeconds)*time.Second
+		a.idle = err == nil && idle >= time.Duration(a.idleGateSeconds())*time.Second
 		a.idleUntil = time.Now().Add(time.Second)
 	}
 	return a.idle

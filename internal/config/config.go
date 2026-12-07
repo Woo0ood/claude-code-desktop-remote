@@ -124,6 +124,11 @@ func SaveCDPPort(home string, port int) error {
 	if !ValidCDPPort(port) {
 		return fmt.Errorf("debugger port %d must be from 1 to 65535", port)
 	}
+	return SaveSettings(home, map[string]any{"cdpPort": port})
+}
+
+// SaveSettings replaces the given top-level keys of settings.json and keeps every other key as it was.
+func SaveSettings(home string, patch map[string]any) error {
 	path := filepath.Join(home, "settings.json")
 	settings := map[string]json.RawMessage{}
 	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -132,7 +137,13 @@ func SaveCDPPort(home string, port int) error {
 	if settings == nil {
 		settings = map[string]json.RawMessage{}
 	}
-	settings["cdpPort"] = json.RawMessage(strconv.Itoa(port))
+	for key, value := range patch {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("encode setting %s: %w", key, err)
+		}
+		settings[key] = raw
+	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}

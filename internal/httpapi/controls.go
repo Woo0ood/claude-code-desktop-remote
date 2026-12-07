@@ -746,3 +746,9 @@ func fastStateChanged(a, b fastSession) bool {
 	return *a.State != *b.State || (a.Reason == nil) != (b.Reason == nil) ||
 		(a.Reason != nil && *a.Reason != *b.Reason)
 }
+
+// ModelNames lists Claude's models for the admin page, reading Claude when the cache is empty or stale.
+func (a *ControlsAPI) ModelNames(ctx context.Context) []string {
+	models, _ := a.loadModels(ctx, false)
+	return append(append([]string{}, models.Models...), models.More...)
+}
