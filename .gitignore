@@ -8,3 +8,4 @@ dist/
 test/harness/node_modules
 web/node_modules
 *.tsbuildinfo
+/release/

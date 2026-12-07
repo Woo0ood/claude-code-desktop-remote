@@ -101,13 +101,29 @@
 ## 环境要求
 
 - macOS，并装有 Claude 桌面应用
-- 从源码编译需要 Go 1.26.3 或更高版本，以及 Node.js 22
+- 只有从源码编译时才需要 Go 1.26.3 或更高版本，以及 Node.js 22
 
 > **目前只支持 macOS。** ccdr 只在 macOS 上编译和测试过。它大部分是普通的 Go 和网页代码，但少数和操作系统打交道的部分（Claude 的数据放在哪里、键盘鼠标闲置了多久、安全地读写文件）放在 `internal/platform` 里，目前只有 macOS 的实现，所以还不能在 Windows 或 Linux 上编译。移植需要为对应系统补上这几块，并且那个系统上要能运行 Claude 桌面应用。欢迎贡献，请在自己的机器上测试。
 
 ## 快速开始
 
-**1. 编译**
+**1. 安装**
+
+用 [Homebrew](https://brew.sh)：
+
+```bash
+brew install Woo0ood/tap/ccdr
+```
+
+或者下载最新版本，一个程序同时支持 Apple 芯片和 Intel 的 Mac：
+
+```bash
+curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-macos.tar.gz | tar -xz
+```
+
+程序会放在 `ccdr/ccdr`。发布的版本没有经过 Apple 公证：用 Homebrew 或 `curl` 安装不会有任何提示；如果是在浏览器里下载的压缩包，macOS 会拦住它，需要对解压出来的目录运行 `xattr -dr com.apple.quarantine ccdr` 后才能打开。
+
+或者从源码编译：
 
 ```bash
 cd web && npm ci && cd ..
@@ -128,10 +144,10 @@ make build
 **3. 运行**
 
 ```bash
-./bin/ccdr
+ccdr
 ```
 
-可以用 `./bin/ccdr --probe` 检查连接，它会打印找到的 Claude 窗口 ID。
+下载安装的用 `./ccdr/ccdr`，从源码编译的用 `./bin/ccdr`。可以用 `ccdr --probe` 检查连接，它会打印找到的 Claude 窗口 ID。用 Homebrew 安装的话，`brew services start ccdr` 可以让它在后台一直运行，登录后自动启动。
 
 **4. 配对设备**
 
@@ -207,6 +223,8 @@ web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
 | `make test` | 运行 Go 测试 |
 | `make web` | 只构建网页 |
 | `make leak` | 扫描受版本管理的文件里有没有密钥和个人信息 |
+
+**发布。** 在 `master` 上推一个 tag，比如 `v0.2.0`。Release 工作流会测试代码、编译一个 macOS 通用二进制、按提交信息分组生成发布说明并创建 GitHub Release，同时更新 `Woo0ood/homebrew-tap` 里的 Homebrew 安装配置（通过存成 `HOMEBREW_TAP_DEPLOY_KEY` Secret 的部署密钥）。想在本地检查打包结果，先运行 `make web`，再运行 `scripts/package-release.sh v0.0.0-local`。
 
 ## 许可证
 

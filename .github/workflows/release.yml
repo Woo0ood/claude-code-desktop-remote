@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The release notes need the previous tag.
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+        working-directory: web
+
+      - name: Test
+        run: |
+          make web
+          go vet ./...
+          make test
+          make leak
+
+      - name: Package
+        id: package
+        run: |
+          scripts/package-release.sh "$GITHUB_REF_NAME"
+          echo "sha256=$(cut -d' ' -f1 release/checksums.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-notes.sh "$GITHUB_REF_NAME" > release/notes.md
+          gh release create "$GITHUB_REF_NAME" release/ccdr-macos.tar.gz release/checksums.txt \
+            --title "$GITHUB_REF_NAME" --notes-file release/notes.md
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update the Homebrew tap
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          if [ -z "$TAP_KEY" ]; then
+            echo "::warning::HOMEBREW_TAP_DEPLOY_KEY is not set, so the Homebrew tap was not updated."
+            exit 0
+          fi
+          # A deploy key with write access to Woo0ood/homebrew-tap only.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$TAP_KEY" > ~/.ssh/tap_key && chmod 600 ~/.ssh/tap_key
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o User=git"
+          git clone github.com:Woo0ood/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          scripts/homebrew-formula.sh "$GITHUB_REF_NAME" "$SHA256" > tap/Formula/ccdr.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/ccdr.rb
+          git diff --cached --quiet && exit 0
+          git commit -m "ccdr ${GITHUB_REF_NAME#v}"
+          git push origin HEAD

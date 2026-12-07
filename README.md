@@ -105,7 +105,7 @@ only outside service it talks to is your browser's push service, for notificatio
 ## Requirements
 
 - macOS with the Claude desktop app
-- Go 1.26.3 or newer and Node.js 22 to build from source
+- Go 1.26.3 or newer and Node.js 22, only to build from source
 
 > **Only macOS for now.** ccdr has been built and tested on macOS only. Most of it is plain Go and web code, but the few
 > pieces that touch the operating system (where Claude keeps its data, how long the keyboard and mouse have been idle,
@@ -115,7 +115,25 @@ only outside service it talks to is your browser's push service, for notificatio
 
 ## Quick start
 
-**1. Build**
+**1. Install**
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install Woo0ood/tap/ccdr
+```
+
+Or download the latest release, a single program for both Apple silicon and Intel Macs:
+
+```bash
+curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-macos.tar.gz | tar -xz
+```
+
+This puts the program at `ccdr/ccdr`. The release is not notarized by Apple. Homebrew and `curl` install it without
+a warning; if you download the archive in a browser instead, macOS blocks it until you run
+`xattr -dr com.apple.quarantine ccdr` on the unpacked folder.
+
+Or build it from source:
 
 ```bash
 cd web && npm ci && cd ..
@@ -138,10 +156,12 @@ Then choose **Developer › Enable Main Process Debugger**. The menu item shows 
 **3. Run**
 
 ```bash
-./bin/ccdr
+ccdr
 ```
 
-Check the connection with `./bin/ccdr --probe`, which prints the Claude window ID it found.
+Use `./ccdr/ccdr` for the downloaded release and `./bin/ccdr` for a build from source. Check the connection with
+`ccdr --probe`, which prints the Claude window ID it found. With Homebrew, `brew services start ccdr` keeps it
+running in the background and starts it again when you log in.
 
 **4. Pair a device**
 
@@ -234,6 +254,11 @@ web/src           client (app.tsx) and control page (admin.tsx, admin/)
 | `make test` | Run the Go tests |
 | `make web` | Build only the web pages |
 | `make leak` | Scan tracked files for secrets and personal data |
+
+**Releasing.** Push a tag such as `v0.2.0` to `master`. The Release workflow tests the code, builds one universal
+macOS binary, publishes a GitHub release with notes grouped from the commit messages, and updates the Homebrew
+formula in `Woo0ood/homebrew-tap` (through a deploy key stored as the `HOMEBREW_TAP_DEPLOY_KEY` secret). To check a build locally, run
+`make web` and then `scripts/package-release.sh v0.0.0-local`.
 
 ## License
 
