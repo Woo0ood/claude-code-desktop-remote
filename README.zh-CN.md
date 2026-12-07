@@ -11,6 +11,8 @@
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
+https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
+
 <p align="center">
   <img src="assets/desktop.png" alt="电脑上的客户端：左侧会话列表，右侧三个会话分屏并排" width="100%">
 </p>

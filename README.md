@@ -11,6 +11,8 @@
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
+https://github.com/user-attachments/assets/7efeff84-e94f-4c61-8965-3568c4ff8f74
+
 <p align="center">
   <img src="assets/desktop.png" alt="The client on a computer: the session list beside three sessions in split view" width="100%">
 </p>
