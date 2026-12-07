@@ -1,0 +1,59 @@
+.in textarea { padding-left: 6px; }
+.attach-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--ink);
+  transition: transform .4s var(--spring), background .2s;
+}
+.attach-add svg.i { width: 20px; height: 20px; }
+.attach-add:active:not(:disabled) { transform: scale(1.1); }
+.attach-add:disabled { opacity: .55; }
+.d .attach-add { width: 30px; height: 30px; margin: 1px; }
+.d .attach-add svg.i { width: 16px; height: 16px; }
+@media (hover: hover) {
+  .attach-add:hover:not(:disabled) { background: var(--fill2); }
+}
+.attach-drafts {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 0 5px;
+}
+.dk .attach-strip {
+  display: flex;
+  gap: 6px;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  max-height: none;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.attach-chip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  max-width: min(265px, 90%);
+  padding-left: 9px;
+  border-radius: 12px;
+  background: var(--cell);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: 13px;
+  line-height: 17px;
+}
+.attach-chip .ib { flex: none; }
+.attach-chip .attach-thumb { width: 32px; height: 32px; object-fit: cover; border-radius: 6px; }
+.attach-detail, .attach-percent { font-size: 11px; line-height: 14px; }
+.attach-chip progress { width: 56px; height: 6px; margin-right: 5px; vertical-align: middle; accent-color: var(--run); }
+.attach-drafts p { margin: 3px 4px; }
+.attach-drafts .err { max-height: 4em; overflow: auto; overflow-wrap: anywhere; }
+.attach-sent { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
+.attach-sent .pic img { max-width: min(100%, 180px); max-height: 150px; }
+.attach-sent li { min-width: 0; }
+.attach-name { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.attach-sent li:has(.pic) { max-width: 100%; }
+.pr .attach-sent:not(:first-child) { margin-top: 8px; }

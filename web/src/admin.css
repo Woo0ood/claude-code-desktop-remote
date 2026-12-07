@@ -1,0 +1,48 @@
+html, body { min-height: 100%; height: auto; overflow: auto; }
+body { background: var(--group); }
+.control {
+  width: min(100%, 64rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.control > header, .control-devices { grid-column: 1 / -1; }
+.control > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+}
+.control h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); line-height: 1.1; margin: .5rem 0; }
+.control h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 1rem; }
+.control select {
+  min-height: 44px;
+  background: var(--cell);
+  border: 1px solid var(--hair);
+  border-radius: .75rem;
+  padding: .35rem .6rem;
+}
+.control-panel {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--hair);
+  border-radius: 1.25rem;
+  background: var(--cell);
+}
+.control .gl, .control .fd { margin: 0; }
+.control .fd { padding: 0; border-radius: 0; }
+.control .ln { padding: .75rem 0; }
+.control .ln > .grow { min-width: min(55%, 13rem); overflow-wrap: anywhere; }
+.control .ln .bt { flex: none; }
+.control .device-online { color: var(--ok); }
+.control .device-rename { width: 100%; }
+.control label { display: block; margin-bottom: .25rem; }
+.control .password-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
+.password-status span { font-size: .84em; color: var(--dim); }
+.control .pair-code-value { font-size: 1.25rem; letter-spacing: .12em; font-weight: 700; margin-bottom: .5rem; }
+.control .ac.one1:last-child { margin-bottom: 0; }
+@media (max-width: 44rem) {
+  .control { grid-template-columns: minmax(0, 1fr); }
+}

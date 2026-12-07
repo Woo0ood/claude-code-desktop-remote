@@ -1,0 +1,75 @@
+import { createContext, memo, useContext, useMemo, useState } from 'react';
+import type { Message } from '../../api/types';
+import { toBlocks, toolKind, type Block, type Step } from '../../domain/blocks';
+import { language } from '../../domain/prefs';
+import { stepsSummary, stepVerb } from '../../domain/steps-summary';
+import { useT, type T } from '../../i18n';
+import { Icon } from '../../ui/icon';
+import { Spark } from '../../ui/spark';
+import { AttachedFiles, splitAttachments } from '../attach/sent';
+import { PromptMenu } from '../rewind/rewind';
+import { EaselCard } from './easel-card';
+import { Files, Page, Widget } from './log-cards';
+import { Markdown } from './markdown';
+import { Pictures } from './pictures';
+import { StepDetail } from './step-detail';
+
+export const toolName = (tool: string, t: T, now = false) => { const k = toolKind(tool); return k ? t(now ? `tool.${k}.now` : `tool.${k}`) : tool.replace(/^mcp__/, '').replace(/__/g, ' · '); };
+
+/** What the session is doing: a call without a result yet is running, held for approval, or was cut short. */
+export type LogState = 'run' | 'wait' | 'idle';
+const State = createContext<LogState>('run'), Session = createContext('');
+const WidgetPrompt = createContext<((text: string) => void) | undefined>(undefined);
+
+function StepRow({ s }: { s: Step }) {
+  const t = useT(), [open, setOpen] = useState(false), id = useContext(Session), state = useContext(State), now = !s.done && state === 'run';
+  const label = s.done && !toolKind(s.tool) ? stepVerb(s, t) ?? toolName(s.tool, t) : toolName(s.tool, t, now);
+  const line = <>{now ? <Spark /> : <i />}<b>{s.done || now ? label : state === 'wait' ? t('live.waiting') : t('log.unfinished')}</b><span className="mono one">{s.meta}</span>{s.error && <span className="dim">{t('log.failed')}</span>}</>;
+  if (!s.output && !(s.id && id)) return <div className={s.done || now ? 'st' : 'st no'}>{line}</div>;
+  return (
+    <>
+      <button type="button" className={s.error ? 'st bad' : s.done || now ? 'st' : 'st no'} aria-expanded={open} onClick={() => setOpen(!open)}>{line}</button>
+      {open && (s.id && id ? <StepDetail id={id} tool={s.id} /> : <pre className="so" tabIndex={0} aria-label={t('log.output')}>{s.output}</pre>)}
+    </>
+  );
+}
+function StepGroup({ b }: { b: Extract<Block, { k: 'steps' }> }) {
+  const t = useT(), [open, setOpen] = useState(false), state = useContext(State);
+  if (!b.collapsed) return <>{b.steps.map(s => <StepRow key={s.key} s={s} />)}</>;
+  const running = state === 'run' && b.steps.some(s => !s.done);
+  return (
+    <>
+      <button type="button" className={open ? 'st mr op' : 'st mr'} aria-expanded={open} onClick={() => setOpen(!open)}>{running ? <Spark /> : <Icon name="cv" />}{stepsSummary(b.steps, t, language())}</button>
+      {open && b.steps.map(s => <StepRow key={s.key} s={s} />)}
+    </>
+  );
+}
+function Note({ b }: { b: Extract<Block, { k: 'note' }> }) {
+  const t = useT(), title = b.kind === 'peer' && b.title ? t('log.note.peerNamed', { name: b.title }) : t(`log.note.${b.kind}`);
+  if (b.kind === 'attachment') return <div className="nt">{title} <span className="mono">{b.text}</span></div>;
+  if (b.kind === 'retry') return <div className="nt" role="status">{title}{': '}{b.text}</div>;
+  return <details className="nt"><summary>{title}</summary><pre>{b.text}</pre></details>;
+}
+const One = memo(({ b }: { b: Block }) => {
+  const t = useT(), id = useContext(Session), onWidgetPrompt = useContext(WidgetPrompt);
+  switch (b.k) {
+    case 'prompt': {
+      const { paths, text } = splitAttachments(b.text);
+      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <details key={i} className="ps"><summary>{t('log.pasted', { n: p.split('\n').length })}</summary><pre tabIndex={0}>{p}</pre></details>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
+    }
+    case 'text': return <div className="tx"><Markdown text={b.md} /></div>;
+    case 'steps': return <StepGroup b={b} />;
+    case 'note': return <Note b={b} />;
+    case 'chapter': return <h2 className="chp">{b.title}</h2>;
+    case 'files': return <Files b={b} id={id} />;
+    case 'widget': return <Widget b={b} id={id} onPrompt={onWidgetPrompt} />;
+    case 'page': return <Page b={b} id={id} />;
+    case 'chart': return <EaselCard b={b} />;
+    case 'answered': return b.dismissed ? <div className="nt">{t('log.dismissed')}</div> : <div className="pr"><div>{b.pairs.map(p => <div key={p.q}><span className="dim">{p.q}</span>{'\n'}{p.a}</div>)}</div></div>;
+  }
+}, (a, b) => a.b.key === b.b.key && JSON.stringify(a.b) === JSON.stringify(b.b));
+
+export function Blocks({ messages, hide, state = 'run', id = '', onWidgetPrompt }: { state?: LogState; id?: string; messages: Message[]; hide?: (b: Block) => boolean; onWidgetPrompt?: (text: string) => void }) {
+  const blocks = useMemo(() => toBlocks(messages), [messages]);
+  return <Session.Provider value={id}><State.Provider value={state}><WidgetPrompt.Provider value={onWidgetPrompt}>{blocks.filter(b => !hide?.(b)).map(b => <div key={b.key} data-key={b.key}><One b={b} /></div>)}</WidgetPrompt.Provider></State.Provider></Session.Provider>;
+}

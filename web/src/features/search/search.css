@@ -1,0 +1,23 @@
+.search-hit {
+  display: block;
+  padding: 9px 16px;
+  min-height: 44px;
+  text-decoration: none;
+  background: var(--cell);
+}
+.conversation-search li + li { border-top: .5px solid var(--hair); }
+.conversation-search ul { border-radius: 12px; background: var(--cell); overflow: hidden; }
+.search-hit:focus-visible { outline-offset: -2px; }
+.search-hit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.search-hit time { flex: none; font-size: 13px; color: var(--dim); }
+.search-snippet { display: block; color: var(--dim); font-size: 15px; overflow-wrap: anywhere; }
+.search-snippet mark { color: var(--ink); background: var(--waitbg); border-radius: 3px; }
+.search-hit[aria-current='page'], .search-hit:active { background: color-mix(in srgb, var(--cell), var(--fill2)); }
+.search-state { margin: 0; padding: 4px 20px 10px; }
+.search-state .err { margin-top: 0; }
+.empty.search-titles-empty { padding: 12px 20px 0; text-align: start; }
+.search-titles-empty p { margin: 0 0 4px; }
+.d .search-titles-empty, .d .search-state { padding-inline: 8px; }
+.d .search-hit { min-height: 34px; padding: 6px 8px; }
+.d .search-hit time, .d .search-snippet { font-size: 13px; }
+@media (hover: hover) { .d .search-hit:hover { background: var(--fill); } }

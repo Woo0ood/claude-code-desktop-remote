@@ -1,0 +1,141 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useMatch } from 'react-router';
+import { call } from '../../api/http';
+import { ago, limitResetTime, tokens } from '../../domain/format';
+import { language } from '../../domain/prefs';
+import { useT, type Key } from '../../i18n';
+import { Switch } from '../../ui/controls';
+import { useWide } from '../../ui/wide';
+import { useCell } from '../split/cell';
+import { useUsage } from './queries';
+import './usage.css';
+
+type Context = { used: number; limit: number; breakdown: { name: string; tokens: number }[]; autoCompact: boolean };
+type PlanWindow = { id: string; label: string; percent: number; resetsAt: string | null };
+type Plan = { windows: PlanWindow[]; readAt?: number; unavailable?: 'NO_ORGANIZATION' | 'REQUEST_FAILED' | 'DESKTOP_UNAVAILABLE' };
+type ResumeAnswer = { state: { canChange: boolean; windows: { id: string; resetMs: number | null; armed: boolean }[] } };
+
+const RESUME = '/api/ext/usage/resume';
+const percent = (n: number, lang: string) => n.toLocaleString(lang, { style: 'percent', maximumFractionDigits: 1 });
+const CATEGORY_NAMES = new Map<string, Key>([
+  ['messages', 'usage.category.messages'],
+  ['conversation', 'usage.category.messages'],
+  ['system prompt', 'usage.category.system'],
+  ['system tools', 'usage.category.tools'],
+  ['tools', 'usage.category.tools'],
+  ['mcp tools', 'usage.category.mcp'],
+  ['memory files', 'usage.category.memory'],
+  ['files', 'usage.category.files'],
+  ['custom agents', 'usage.category.agents'],
+  ['skills', 'usage.category.skills'],
+]);
+
+export function useContextUsage(id: string, shown: boolean) {
+  const query = useUsage<{ context: Context | null }>(`/api/ext/usage/context?id=${encodeURIComponent(id)}`, shown);
+  const read = query.data?.context;
+  const context = read && read.limit > 0 && !query.isError ? read : null;
+  const ratio = context ? Math.max(0, Math.min(1, context.used / context.limit)) : 0;
+  return { context, ratio, percentUsed: percent(ratio, language()), isError: query.isError, isPending: query.isPending };
+}
+
+export function ContextSection({ context, ratio, percentUsed: n, isError, isPending }: ReturnType<typeof useContextUsage>) {
+  const t = useT(), lang = language();
+  const words = t('usage.contextPercent', { n });
+  return (
+    <section className="gl usage" aria-label={t('usage.context')}>
+      <div className="fd">
+        <h3>{t('usage.context')}</h3>
+        {context && <>
+          <p className="hint">{t('usage.contextTokens', { used: tokens(context.used, lang), limit: tokens(context.limit, lang), n })}</p>
+          <div className="usage-meter" role="meter" aria-label={t('usage.context')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ratio * 100} aria-valuetext={words}>
+            <span style={{ width: `${ratio * 100}%` }} />
+          </div>
+          {ratio > 0.8 && context.autoCompact && <p className="hint usage-hint">{t('usage.compact')}</p>}
+        </>}
+        {isError ? <p className="err" role="status">{t('usage.readError')}</p>
+          : isPending ? <p className="hint" role="status">{t('log.loading')}</p>
+            : !context && <p className="hint">{t('usage.noContext')}</p>}
+      </div>
+      {!!context?.breakdown?.length && <ul className="usage-list" role="list" aria-label={t('usage.breakdown')}>
+        {context.breakdown.map(({ name, tokens: n }, i) => {
+          const label = CATEGORY_NAMES.get(name.toLowerCase());
+          return <li className="ln usage-values" key={i}><span>{label ? t(label) : name}</span><span className="num">{tokens(n, lang)}</span></li>;
+        })}
+      </ul>}
+    </section>
+  );
+}
+
+export function UsagePage() {
+  return <PlanUsage />;
+}
+
+export function PlanUsage({ summary }: { summary?: boolean }) {
+  const t = useT(), lang = language(), query = useUsage<Plan>('/api/ext/usage/plan'), plan = query.data;
+  const unavailable = plan?.unavailable;
+  if (query.isError || unavailable === 'DESKTOP_UNAVAILABLE') return <p className="err" role="status">{t('usage.readError')}</p>;
+  if (query.isPending) return <p className="hint" role="status">{t('log.loading')}</p>;
+  if (unavailable) return <p className="hint" role="status">{t(unavailable === 'NO_ORGANIZATION' ? 'usage.noOrganization' : 'usage.planReadError')}</p>;
+  const windows = (plan?.windows ?? []).filter(w => !summary || w.id === 'five_hour' || w.id === 'seven_day');
+  const now = new Date();
+  const age = summary || plan?.readAt === undefined ? null : ago(plan.readAt, t, now.getTime());
+  return (
+    <>
+      {age && <p className="hint usage-read">{age === t('time.now') ? t('usage.updatedNow') : t('usage.updated', { age })}</p>}
+      {!windows.length && <p className="hint">{t('usage.noWindows')}</p>}
+      {windows.map(w => {
+        const label = w.id === 'five_hour' ? t('usage.fiveHour') : w.id === 'seven_day' ? t('usage.weeklyAll') : t('usage.weeklyModel', { model: w.label.replace(/^Weekly · /, '') });
+        const value = percent(w.percent / 100, lang);
+        const level = w.percent === 100 ? 'full' : w.percent > 80 ? 'high' : 'normal';
+        const resetMs = w.resetsAt === null ? NaN : Date.parse(w.resetsAt);
+        const reset = Number.isFinite(resetMs) ? limitResetTime(resetMs, lang, now.getTime()) : null;
+        const resetLabel = new Date(resetMs).toDateString() === now.toDateString() ? 'usage.resetsToday' : 'usage.resetsLater';
+        return (
+          <section key={w.id} className="gl usage usage-quota" aria-label={label} data-level={level}>
+            <div className="fd">
+              <div className="usage-quota-head"><h3>{label}</h3><span className="num usage-quota-percent">{value}</span></div>
+              <div className="usage-meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.percent} aria-valuetext={value}>
+                <span style={{ width: `${w.percent}%` }} />
+              </div>
+              <p className="hint usage-hint">{reset === null ? t('usage.noResetTime') : t(resetLabel, { at: reset })}</p>
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+export function LimitResume({ id }: { id: string }) {
+  const t = useT(), client = useQueryClient(), location = useLocation(), wide = useWide();
+  const session = useMatch('/s/:id'), controls = useMatch('/s/:id/controls');
+  const cell = useCell();
+  const shown = (!!cell || location.pathname === '/' || !!session || (wide && !!controls)) && !new URLSearchParams(location.search).has('file');
+  const change = useMutation({
+    mutationFn: (armed: boolean) => call<ResumeAnswer>(RESUME, { body: { id, armed }, timeoutMs: 35_000 }),
+    networkMode: 'always',
+    onSuccess: async answer => {
+      await client.cancelQueries({ queryKey: ['usage', RESUME], exact: true });
+      client.setQueryData(['usage', RESUME], answer);
+    },
+  });
+  const query = useUsage<ResumeAnswer>(RESUME, shown && !change.isPending);
+  const { state } = query.data ?? {};
+  const waiting = state?.windows.find(w => w.id === id);
+  if ((cell && !shown) || (!waiting && !query.isError && !change.isError)) return null;
+  const reset = waiting?.resetMs;
+  return (
+    <div className="usage-resume">
+      {waiting && <>
+        <p role="status">{reset == null ? t('usage.waiting') : t('usage.waitingUntil', { at: limitResetTime(reset, language()) })}</p>
+        <div className="usage-switch">
+          <span>{t('usage.continue')}</span>
+          <Switch label={t('usage.continue')} on={waiting.armed} disabled={change.isPending || !state?.canChange} onChange={armed => change.mutate(armed)} />
+        </div>
+        <p className="hint">{t(state?.canChange ? 'usage.continueScope' : 'usage.continueOnComputer')}</p>
+      </>}
+      {query.isError && <p className="err" role="status">{t('usage.resumeReadError')}</p>}
+      {change.isError && <p className="err" role="alert">{t('usage.resumeWriteError')}</p>}
+    </div>
+  );
+}

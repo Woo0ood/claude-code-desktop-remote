@@ -1,0 +1,17 @@
+.pr.rewind-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.rewind-prompt > div { flex: 1; }
+.rewind-prompt > .ib { margin: -8px -10px -8px 0; color: var(--dim); }
+.d .rewind-prompt > .ib { margin: -4px -8px -4px 0; }
+.rewind-prompt > .ib[aria-expanded="true"] { background: var(--fill); }
+@media (hover: hover) {
+  .rewind-prompt > .ib:hover { background: var(--fill); color: var(--ink); }
+}
+.rewind-menu-status { max-width: 260px; padding-block: 8px; color: var(--dim); }
+.rewind-confirm { padding: 4px 0 0; }
+.rewind-confirm > p:first-child { margin: 0; }
+.m #toast .toast:has(button) { padding-block: 4px; }
+.m #toast .toast button { min-height: 44px; }

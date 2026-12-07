@@ -1,0 +1,6 @@
+.read-aloud { flex: none; min-height: 44px; border-radius: 999px; padding: 0 12px; font-size: 15px; }
+.read-aloud:active { background: var(--fill); }
+.d .read-aloud { min-height: 28px; font-size: 13px; padding: 0 8px; }
+@media (hover: hover) {
+  .read-aloud:hover { background: var(--fill); color: var(--ink); }
+}

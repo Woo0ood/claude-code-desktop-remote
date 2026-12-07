@@ -1,0 +1,4 @@
+.fold-h > svg.i { color: var(--faint); transition: transform .35s var(--sp); }
+.fold-h[aria-expanded=true] > svg.i { transform: rotate(90deg); }
+.fold > .pk { border-top: .5px solid var(--hair); }
+.fold > .fold-h ~ * { animation: fi .3s; }

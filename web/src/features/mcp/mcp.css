@@ -1,0 +1,13 @@
+.mcp h3 { font: inherit; font-weight: 600; margin: 0; }
+.mcp h3 + p, .mcp .fd .bt { margin-top: 6px; }
+.mcp ul { list-style: none; }
+.mcp li + li { border-top: 1px solid var(--hair); }
+.mcp .mcp-row { gap: 8px; overflow-wrap: anywhere; }
+.mcp .mcp-row:has(.bt) { flex-wrap: wrap; }
+.mcp .bt { white-space: normal; max-width: 100%; padding-inline: 10px; }
+.mcp-dot { border-radius: 50%; width: 8px; height: 8px; background: var(--faint); flex: none; }
+.mcp-dot[data-status="connected"] { background: var(--okdot); }
+.mcp-dot[data-status="failed"] { background: var(--stop); }
+.mcp-dot[data-status="signIn"] { background: var(--waitdot); }
+.mcp-notice { margin: 0; padding: 0 16px 8px; }
+.mcp .fold-h .val { display: inline-flex; align-items: center; gap: 6px; }

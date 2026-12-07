@@ -1,0 +1,283 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"ccdr/internal/sessions"
+)
+
+type planItem struct {
+	Text   string `json:"text"`
+	Status string `json:"status"`
+}
+
+type pullRequest struct {
+	Number int    `json:"number"`
+	Repo   string `json:"repo"`
+	URL    string `json:"url"`
+	State  string `json:"state"`
+	Branch string `json:"branch,omitempty"`
+}
+
+type suggestedChip struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	About    string `json:"about"`
+	Prompt   string `json:"prompt"`
+	Worktree bool   `json:"worktree"`
+	Fork     bool   `json:"fork"`
+}
+
+type desktopExtras struct {
+	PRs            []pullRequest   `json:"prs"`
+	Chips          []suggestedChip `json:"chips"`
+	PermissionMode *string         `json:"permissionMode"`
+}
+
+func (a *ReadAPI) extras(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	row, found := a.getSession(w, ctx, r.URL.Query().Get("id"), "NO_SUCH_SESSION")
+	if !found {
+		return
+	}
+	plan := a.planOf(ctx, row)
+	var extra desktopExtras
+	if a.reader != nil {
+		if err := a.readDesktop(ctx, "getSession", "read_extras", &extra, row.ID); err != nil {
+			extra = desktopExtras{}
+		}
+	}
+	extra.PRs = slices.DeleteFunc(extra.PRs, func(pr pullRequest) bool {
+		return !strings.HasPrefix(pr.URL, "https://")
+	})
+	if extra.PRs == nil {
+		extra.PRs = []pullRequest{}
+	}
+	if extra.Chips == nil {
+		extra.Chips = []suggestedChip{}
+	}
+	writeDiscoveryJSON(w, http.StatusOK, struct {
+		OK   bool       `json:"ok"`
+		Plan []planItem `json:"plan"`
+		desktopExtras
+	}{true, plan, extra})
+}
+
+type planInputItem struct {
+	Content *string
+	Subject string
+	Status  string
+}
+
+func (i planInputItem) item() planItem {
+	text := i.Subject
+	if i.Content != nil {
+		text = *i.Content
+	}
+	status := i.Status
+	if !validPlanStatus(status) {
+		status = "pending"
+	}
+	return planItem{Text: prefixText(text, 300), Status: status}
+}
+
+func validPlanStatus(status string) bool {
+	return status == "pending" || status == "in_progress" || status == "completed"
+}
+
+type planTask struct {
+	ID   string
+	Item planItem
+}
+
+type planReplay struct {
+	list    []planItem
+	tasks   []planTask
+	waiting int
+}
+
+func (a *ReadAPI) planOf(ctx context.Context, row sessions.Session) []planItem {
+	replay := planReplay{}
+	err := a.sessions.VisitTranscriptTail(ctx, row, 6*1024*1024, replay.feed)
+	if err != nil {
+		return []planItem{}
+	}
+	if replay.list == nil {
+		return []planItem{}
+	}
+	return replay.list
+}
+
+func (p *planReplay) feed(line []byte) {
+	if !bytes.Contains(line, []byte("ccd_turn__update_plan")) && !bytes.Contains(line, []byte("ccd_turn__wrap_up")) &&
+		!bytes.Contains(line, []byte("TodoWrite")) && !bytes.Contains(line, []byte("TaskCreate")) &&
+		!bytes.Contains(line, []byte("TaskUpdate")) && !(p.waiting > 0 && bytes.Contains(line, []byte(`"task"`))) {
+		return
+	}
+	var row struct {
+		Type        string
+		IsSidechain bool
+		Message     struct {
+			Content json.RawMessage
+		}
+		ToolUseResult struct {
+			Task struct {
+				planInputItem
+				ID json.RawMessage
+			}
+		}
+	}
+	if json.Unmarshal(line, &row) != nil || row.IsSidechain {
+		return
+	}
+	task := row.ToolUseResult.Task
+	if id := planScalar(task.ID); id != "" && id != "null" && p.waiting > 0 {
+		p.waiting--
+		if at := p.taskIndex(id); at >= 0 {
+			p.tasks[at].Item = task.item()
+		} else {
+			p.tasks = append(p.tasks, planTask{id, task.item()})
+		}
+		p.showTasks()
+	}
+	if row.Type != "assistant" {
+		return
+	}
+	var blocks []sessions.ContentBlock
+	_ = json.Unmarshal(row.Message.Content, &blocks)
+	for _, call := range blocks {
+		if call.Type != "tool_use" {
+			continue
+		}
+		switch {
+		case planTool(call.Name, "ccd_turn__update_plan"):
+			p.updateList(call.Input)
+		case planTool(call.Name, "ccd_turn__wrap_up"):
+			if p.tasks == nil {
+				for i := range p.list {
+					p.list[i].Status = "completed"
+				}
+			}
+		case call.Name == "TodoWrite":
+			var input struct{ Todos json.RawMessage }
+			_ = json.Unmarshal(call.Input, &input)
+			p.replaceList(input.Todos)
+		case call.Name == "TaskCreate":
+			if p.tasks == nil {
+				p.tasks = []planTask{}
+			}
+			p.waiting++
+		case call.Name == "TaskUpdate" && p.tasks != nil:
+			p.updateTask(call.Input)
+			p.showTasks()
+		}
+	}
+}
+
+func planTool(name, tool string) bool {
+	return name == tool || strings.HasSuffix(name, "__"+tool)
+}
+
+func (p *planReplay) updateList(raw json.RawMessage) {
+	var input struct {
+		Items, Done, Advance, Start json.RawMessage
+	}
+	_ = json.Unmarshal(raw, &input)
+	p.replaceList(input.Items)
+	if p.list == nil {
+		return
+	}
+	for _, done := range planArray[json.RawMessage](input.Done) {
+		if n := planIndex(done); n >= 0 && n < len(p.list) {
+			p.list[n].Status = "completed"
+		}
+	}
+	if planScalar(input.Advance) == "true" {
+		if at := slices.IndexFunc(p.list, func(item planItem) bool { return item.Status == "in_progress" }); at >= 0 {
+			p.list[at].Status = "completed"
+		}
+		if at := slices.IndexFunc(p.list, func(item planItem) bool { return item.Status == "pending" }); at >= 0 {
+			p.list[at].Status = "in_progress"
+		}
+	}
+	if next := planIndex(input.Start); next >= 0 && next < len(p.list) {
+		for i := range p.list {
+			if p.list[i].Status == "in_progress" {
+				p.list[i].Status = "pending"
+			}
+		}
+		p.list[next].Status = "in_progress"
+	}
+}
+
+func (p *planReplay) replaceList(raw json.RawMessage) {
+	items := planArray[planInputItem](raw)
+	if items == nil {
+		return
+	}
+	p.list = make([]planItem, 0, len(items))
+	p.tasks, p.waiting = nil, 0
+	for _, item := range items {
+		p.list = append(p.list, item.item())
+	}
+}
+
+func (p *planReplay) showTasks() {
+	p.list = make([]planItem, 0, len(p.tasks))
+	for _, task := range p.tasks {
+		p.list = append(p.list, task.Item)
+	}
+}
+
+func (p *planReplay) taskIndex(id string) int {
+	return slices.IndexFunc(p.tasks, func(task planTask) bool { return task.ID == id })
+}
+
+func (p *planReplay) updateTask(raw json.RawMessage) {
+	var input struct {
+		TaskID json.RawMessage
+		Status string
+	}
+	_ = json.Unmarshal(raw, &input)
+	if i := p.taskIndex(planScalar(input.TaskID)); i >= 0 {
+		if input.Status == "deleted" {
+			p.tasks = slices.Delete(p.tasks, i, i+1)
+		} else if validPlanStatus(input.Status) {
+			p.tasks[i].Item.Status = input.Status
+		}
+	}
+}
+
+func planArray[T any](raw json.RawMessage) []T {
+	var text string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &text) == nil {
+		raw = json.RawMessage(text)
+	}
+	var items []T
+	if json.Unmarshal(raw, &items) != nil {
+		return nil
+	}
+	return items
+}
+
+func planScalar(raw json.RawMessage) string {
+	var text string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	return string(raw)
+}
+
+func planIndex(raw json.RawMessage) int {
+	n, err := strconv.Atoi(strings.TrimSpace(planScalar(raw)))
+	if err != nil || n < 1 {
+		return -1
+	}
+	return n - 1
+}

@@ -1,0 +1,14 @@
+.files-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; }
+.files-top nav { flex: 1 1 180px; min-width: 0; }
+.files-top ol { display: flex; flex-wrap: wrap; align-items: center; list-style: none; }
+.files-top li { display: flex; align-items: center; max-width: 100%; }
+.files-top li > svg { flex: none; color: var(--dim); }
+.files-top li > span, .files-top li > button { min-height: 44px; display: inline-flex; align-items: center; padding: 4px 8px; overflow-wrap: anywhere; text-align: start; min-width: 0; }
+.files-top li > button { display: block; border-radius: 9px; color: var(--run); }
+.session-files ul.gl { list-style: none; background: var(--cell); }
+.session-files .ln:focus-visible { outline-offset: -2px; }
+.session-files .ln > svg { flex: none; }
+.session-files .val { flex: none; font-size: 13px; }
+.d .session-files { font-size: 13px; }
+.d .files-top li > span, .d .files-top li > button { min-height: 32px; }
+@media (hover: hover) { .files-top li > button:hover { background: var(--fill); } }

@@ -1,0 +1,17 @@
+.command-picker {
+  flex: 0 0 100%;
+  min-width: 0;
+  --command-row: 52px;
+  background: var(--cell);
+  border-radius: 18px;
+}
+.d .command-picker { --command-row: 40px; border-radius: 12px; font-size: 13px; }
+.dk .command-picker ul { max-height: min(calc(8 * var(--command-row)), max(52px, 32dvh)); }
+.command-picker li + li { box-shadow: inset 0 1px var(--hair); }
+.command-picker button.ln { height: var(--command-row); padding-block: 2px; }
+.command-picker .ln[data-active=true] { background: var(--fill); }
+.command-picker .grow { min-width: 0; }
+.command-picker .command-name { display: block; }
+.command-status { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); }
+.command-status [role=alert] { color: var(--stop); }
+.m .command-picker .bt { min-height: 44px; }

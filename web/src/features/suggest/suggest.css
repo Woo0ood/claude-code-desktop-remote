@@ -1,0 +1,4 @@
+.sug1 { position: absolute; left: 16px; bottom: calc(var(--dk, 100px) + 10px); z-index: 2; max-width: calc(100% - 32px); min-height: 38px; padding: 0 15px 0 12px; border-radius: 19px; display: flex; align-items: center; gap: 7px; font-size: 15px; color: var(--dim); background: rgba(var(--g), var(--ga)); -webkit-backdrop-filter: blur(22px) saturate(190%); backdrop-filter: blur(22px) saturate(190%); box-shadow: 0 0 0 .5px var(--rim), var(--gsh); animation: pop .34s var(--spring); }
+.sug1 .one { min-width: 0; color: var(--fg, inherit); }
+.sug1 svg.i { color: var(--run); }
+.sug1:active { transform: scale(.97); }

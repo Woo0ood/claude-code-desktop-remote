@@ -1,0 +1,155 @@
+.session-layout {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
+.conversation {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
+.side-pane {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  background: var(--bg);
+}
+.side-divider {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 8px;
+  margin-right: -8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.side-divider::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--hair);
+  pointer-events: none;
+}
+.side-divider:is(:hover, :active, :focus-visible)::after { background: var(--run); }
+.side-scrim {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  background: rgba(0, 0, 0, .12);
+  animation: side-fade-in .28s ease-out;
+}
+.dark .side-scrim { background: rgba(0, 0, 0, .32); }
+.side-pane.side-overlay {
+  position: absolute;
+  z-index: 6;
+  /* Full height over the cell, header included: the card's own close is the only one on screen. */
+  inset: 8px 8px 8px auto;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 0 0 .5px var(--rim), 0 8px 30px rgba(0, 0, 0, .12);
+  animation: side-enter .28s var(--sp);
+}
+.dark .side-pane.side-overlay {
+  box-shadow: 0 0 0 .5px var(--rim), 0 10px 32px rgba(0, 0, 0, .24);
+}
+@keyframes side-enter {
+  from { transform: translateX(24px); opacity: 0; }
+}
+@keyframes side-fade-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-pane.side-overlay { animation-name: side-fade-in; }
+}
+.side-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.side-bar {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--hair);
+  padding: 8px;
+}
+.side-overlay .side-bar { padding-inline: 12px; }
+.side-tab-scroll {
+  display: grid;
+  flex: 1;
+  column-gap: 4px;
+  min-width: 0;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.side-tab-list {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.side-tab {
+  max-width: 200px;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.side-tab[aria-selected="true"] { background: var(--fill); }
+.side-tab.closable { padding-inline-end: 34px; }
+.side-tab-close {
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  z-index: 1;
+}
+.side-tab-close .ib { width: 30px; height: 30px; }
+.side-pane .sc { padding: 16px 12px; }
+/* Keep text readable where row, card and badge fills overlap in desktop tabs. */
+.side-pane :is(.chg, .pr-pane, .tasks-pane) {
+  --dim: #53535b;
+  --ok: #145c2c;
+  --stop: #9c2119;
+}
+.dark .side-pane :is(.chg, .pr-pane, .tasks-pane) {
+  --dim: #d5d5dc;
+  --ok: #83eda0;
+  --stop: #ffc7c2;
+}
+.file-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.file-toolbar .scr { flex: 1; min-width: 0; }
+.file-toolbar .lk { font-size: 13px; }
+.file-toolbar.in-pane { gap: 4px; }
+.file-toolbar-path {
+  flex: 1;
+  color: var(--dim);
+  font-size: 12px;
+  direction: rtl;
+  text-align: left;
+}
+.html-file-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  height: 100%;
+}
+.file-preview {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: white;
+}

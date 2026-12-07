@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"ccdr/internal/admin"
+	"ccdr/internal/auth"
+	"ccdr/internal/config"
+	"ccdr/internal/desktop"
+	"ccdr/internal/httpapi"
+	"ccdr/internal/platform"
+	"ccdr/internal/sessions"
+	"ccdr/internal/webui"
+)
+
+func run() error {
+	ctx, stop := platform.ShutdownContext()
+	defer stop()
+	logger := log.New(os.Stderr, "ccdr: ", log.LstdFlags)
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	proxies, err := auth.ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	devices, err := auth.OpenDevices(cfg.Home)
+	if err != nil {
+		return fmt.Errorf("open devices: %w", err)
+	}
+	require := func(next http.Handler) http.Handler { return devices.Require(proxies, next) }
+	pages, err := webui.New(cfg.WebDist, require)
+	if err != nil {
+		return err
+	}
+
+	control, err := webui.Admin(cfg.WebDist)
+	if err != nil {
+		return err
+	}
+
+	build, err := webui.BuildVersion(cfg.WebDist)
+	if err != nil {
+		return err
+	}
+	reader := desktop.NewReader(cfg.CDPPort, logger)
+	snapshots := desktop.NewSnapshots(cfg.Home, cfg.ClaudeAppDir, reader, os.Getenv("CCDR_SNAPSHOT_FILE_ONLY") == "1")
+	sessionStore := sessions.New(cfg.ClaudeAppDir, cfg.ClaudeConfigDir)
+	system := platform.Current()
+	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
+	files := httpapi.NewFileAPI(sessionStore, sessionDirectories{reader}, filepath.Join(cfg.Home, "uploads"), cfg.ClaudeConfigDir)
+	if err := files.SetWidgetScriptSources(cfg.WidgetScriptSources); err != nil {
+		return fmt.Errorf("configure widget script sources: %w", err)
+	}
+	discovery := httpapi.NewDiscoveryAPI(reader, sessionStore)
+	discovery.FolderStatus = read.FolderStatus
+	writer := desktop.NewWriter(reader)
+	ui := desktop.NewUI(writer, system, cfg.IdleGateSeconds)
+	jobs := httpapi.NewJobs(read)
+	controls := httpapi.NewControlsAPI(read, jobs, reader, reader, writer)
+	changes := httpapi.NewChangesAPI(sessionStore, reader, system, cfg.ClaudeConfigDir)
+	pr := httpapi.NewPRAPI(sessionStore, reader, system, cfg.ClaudeConfigDir)
+	tasks := httpapi.NewTasksAPI(reader, writer)
+	rewind := httpapi.NewRewindAPI(sessionStore, reader, writer)
+	start := httpapi.NewStartAPI(sessionStore, read.ModelsCache(), cfg.NewSession, system, reader, writer)
+	schedule := httpapi.NewScheduleAPI(reader, writer)
+	mcp := httpapi.NewMCPAPI(reader, writer)
+	suggestion := httpapi.NewSuggestionAPI(reader)
+	resume := httpapi.NewResumeAPI(reader, writer)
+	uploads := httpapi.NewUploadAPI(cfg.Home)
+	if err := uploads.StartupError(); err != nil {
+		return fmt.Errorf("sweep partial uploads: %w", err)
+	}
+	send, err := httpapi.OpenSend(cfg.Home, read, writer, uploads.Resolve)
+	if err != nil {
+		return fmt.Errorf("open send outbox: %w", err)
+	}
+	prompts := httpapi.NewPromptAPI(sessionStore, reader, writer, ui, jobs, httpapi.AnswerSenderFunc(
+		func(ctx context.Context, origin httpapi.Origin, id, text string, attachments []string, cmid string, bridgeOnly bool) error {
+			_, err := send.Send(ctx, origin, id, text, attachments, cmid, bridgeOnly)
+			return err
+		},
+	))
+	actions, err := httpapi.OpenSessionActions(cfg.Home, jobs, desktop.NewSessionActions(writer, ui))
+	if err != nil {
+		return fmt.Errorf("open session actions: %w", err)
+	}
+	push, err := httpapi.OpenPushWithOrigins(cfg.Home, cfg.PushSubject, devices, cfg.PushOrigins)
+	if err != nil {
+		return fmt.Errorf("open push: %w", err)
+	}
+	read.SetPushPublicKey(push.PublicKey())
+	push.SetAttention(read, prompts.PeekPermission)
+
+	appListener, err := net.Listen("tcp", cfg.AppAddr)
+	if err != nil {
+		return fmt.Errorf("listen for phone requests: %w", err)
+	}
+	defer appListener.Close()
+
+	adminListener, err := net.Listen("tcp4", cfg.AdminAddr)
+	if err != nil {
+		return fmt.Errorf("listen for admin requests: %w", err)
+	}
+	defer adminListener.Close()
+
+	limiter := &auth.Limiter{}
+	codes := auth.NewPairCodes(limiter)
+	passwords, err := auth.OpenPairPasswords(cfg.Home, limiter)
+	if err != nil {
+		return fmt.Errorf("open pairing password: %w", err)
+	}
+	finishRevocations, err := devices.TrackRevocations()
+	if err != nil {
+		return err
+	}
+	links := auth.NewPairLinks(appListener.Addr().String(), cfg.PublicURL, codes)
+	deviceAPI := httpapi.NewDeviceAPI(devices, links)
+	pairing := auth.Pairing(devices, codes, proxies, passwords, push.DevicePaired)
+	phone := newPhoneMux(pairing, require, pages, logger, read, files, devices.Active,
+		discovery.Routes(), send.Routes(), prompts.Routes(),
+		actions.Routes(), uploads.Routes(), push.Routes(), deviceAPI.Routes(),
+		controls.Routes(), changes.Routes(), pr.Routes(), tasks.Routes(),
+		rewind.Routes(), start.Routes(), schedule.Routes(), mcp.Routes(),
+		suggestion.Routes(), resume.Routes(),
+	)
+
+	var workers sync.WaitGroup
+	workers.Go(func() { reader.Run(ctx) })
+	workers.Go(func() { snapshots.Run(ctx) })
+	workers.Go(read.Run)
+	workers.Go(func() { send.Run(ctx) })
+	workers.Go(func() { actions.Run(ctx) })
+	workers.Go(func() { prompts.Run(ctx) })
+	workers.Go(func() { push.Run(ctx) })
+	workers.Go(func() { push.RunPairNotifications(ctx) })
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
+
+	listeners := []struct {
+		name    string
+		socket  net.Listener
+		handler http.Handler
+	}{
+		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), phone)},
+		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control)},
+	}
+
+	servers := make([]*http.Server, 0, len(listeners))
+	serveErr := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		server := &http.Server{
+			Handler:           listener.handler,
+			ErrorLog:          logger,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		servers = append(servers, server)
+		logger.Printf("%s listening on %s", listener.name, listener.socket.Addr())
+		go func() {
+			err := server.Serve(listener.socket)
+			if errors.Is(err, http.ErrServerClosed) {
+				serveErr <- nil
+				return
+			}
+			serveErr <- fmt.Errorf("serve %s requests: %w", listener.name, err)
+		}()
+	}
+
+	select {
+	case <-ctx.Done():
+	case err = <-serveErr:
+	}
+	stop()
+	shutdownErr := shutdown(servers)
+	if shutdownErr == nil {
+		finishRevocations()
+	}
+	return errors.Join(err, shutdownErr)
+}
+
+func newPhoneMux(pairing http.Handler, require func(http.Handler) http.Handler, pages http.Handler, logger *log.Logger,
+	read *httpapi.ReadAPI, files *httpapi.FileAPI, active func(string) bool, routes ...map[string]http.HandlerFunc,
+) http.Handler {
+	phone := http.NewServeMux()
+	phone.Handle("/p", pairing)
+	phone.Handle("/p/", pairing)
+	phone.Handle("/pair", pairing)
+	phone.Handle("/api/admin", http.NotFoundHandler())
+	phone.Handle("/api/admin/", http.NotFoundHandler())
+	phone.Handle("/", httpapi.New(require, pages, logger, read, append([]map[string]http.HandlerFunc{files.Routes()}, routes...)...))
+	preview := files.PreviewHandler(active)
+	// Give preview paths to their handler before ServeMux can redirect a
+	// request with dot segments to a different path.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isPreviewPath(r.URL.Path) || isPreviewPath(path.Clean(r.URL.Path)) {
+			preview.ServeHTTP(w, r)
+			return
+		}
+		phone.ServeHTTP(w, r)
+	})
+}
+
+func isPreviewPath(path string) bool {
+	return path == "/preview" || strings.HasPrefix(path, "/preview/")
+}
+
+type sessionDirectories struct {
+	reader *desktop.Reader
+}
+
+func (d sessionDirectories) ListSessionDirectory(ctx context.Context, id, dir string) ([]httpapi.DirEntry, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+	defer cancel()
+	var entries []httpapi.DirEntry
+	err := d.reader.ReadJSON(ctx, "listSessionDirectory", "list_session_directory", &entries, id, dir)
+	var missing *desktop.InterfaceUnavailable
+	if errors.As(err, &missing) {
+		return nil, errors.Join(httpapi.ErrDirectoryInterfaceUnavailable, err)
+	}
+	return entries, err
+}
+
+func phoneHostGuard(cfg *config.Config, boundAddr string, next http.Handler) http.Handler {
+	_, port, _ := net.SplitHostPort(boundAddr)
+	allowed := map[string]bool{
+		strings.ToLower(cfg.AppAddr):        true,
+		strings.ToLower(boundAddr):          true,
+		net.JoinHostPort("127.0.0.1", port): true,
+		net.JoinHostPort("localhost", port): true,
+	}
+	if public, err := url.Parse(strings.TrimSpace(cfg.PublicURL)); err == nil && public.Hostname() != "" &&
+		(public.Scheme == "https" || public.Scheme == "http") {
+		host, port := strings.ToLower(public.Host), public.Port()
+		allowed[host] = true
+		if public.Scheme == "https" && port == "443" || public.Scheme == "http" && port == "80" {
+			allowed[strings.TrimSuffix(host, ":"+port)] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "" || !allowed[strings.ToLower(r.Host)] {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func shutdown(servers []*http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, len(servers))
+
+	for _, server := range servers {
+		go func() {
+			err := server.Shutdown(ctx)
+			if err != nil {
+				_ = server.Close()
+			}
+			done <- err
+		}()
+	}
+	var shutdownErr error
+	for range servers {
+		shutdownErr = errors.Join(shutdownErr, <-done)
+	}
+	if shutdownErr != nil {
+		return fmt.Errorf("shut down listeners: %w", shutdownErr)
+	}
+	return nil
+}

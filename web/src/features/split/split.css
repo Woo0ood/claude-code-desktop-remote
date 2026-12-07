@@ -1,0 +1,116 @@
+#app > .split {
+  display: grid;
+  overflow: auto;
+}
+.d #app > .split {
+  padding: var(--split-gap);
+  column-gap: var(--split-gap);
+  background: var(--window-bg);
+}
+.cell {
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+  isolation: isolate;
+}
+.d .split > .cell {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 0 .5px var(--hair);
+}
+.d .split-focus {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.5px var(--run);
+  pointer-events: none;
+}
+.cell .conversation > .logwrap > .sc {
+  position: relative;
+  z-index: 0;
+}
+.split > .cell:not(:has(.session-layout))::before,
+.split .conversation::before {
+  height: calc(var(--t) + 70px);
+  background: linear-gradient(var(--bg) calc(100% - 20px), transparent);
+  mask: linear-gradient(#000 calc(100% - 20px), transparent);
+}
+.split-grip {
+  width: 9px;
+  height: 17px;
+  flex: none;
+  color: var(--dim);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0 / 4px 5px;
+  cursor: grab;
+}
+.d .split-divider {
+  grid-row: 1 / 2;
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+}
+.d .split-divider::after {
+  content: "";
+  position: absolute;
+  background: transparent;
+  pointer-events: none;
+  transition: background .2s var(--sp);
+}
+.d .split-divider:is(:hover, :active, :focus-visible)::after { background: var(--run); }
+.d .split-divider[aria-orientation="vertical"] {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--split-gap) / -2);
+  translate: -50% 0;
+  width: 8px;
+  cursor: col-resize;
+}
+.d .split-divider[aria-orientation="vertical"]::after { inset: 0 auto 0 50%; width: 1px; translate: -50% 0; }
+.d .split-divider[aria-orientation="horizontal"] {
+  left: 0;
+  right: 0;
+  translate: 0 -50%;
+  height: 8px;
+  cursor: row-resize;
+}
+.d .split-divider[aria-orientation="horizontal"]::after { inset: 50% 0 auto 0; height: 1px; translate: 0 -50%; }
+.mn .mi[aria-current="true"] { color: var(--run); }
+.mn .mi[data-disabled] { opacity: .45; }
+/* Every session on screen is highlighted in the list, like the focused one. */
+.d #side .ri[data-open] > .rw { background: var(--fill2); }
+.d #side .ri[data-open] > .rw b { color: var(--run); font-weight: 600; }
+.split-row-marker {
+  width: 9px;
+  height: 7px;
+  flex: none;
+  border: 1px solid var(--dim);
+  border-inline-start-width: 3px;
+  border-radius: 2px;
+  opacity: .55;
+}
+.split-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: color-mix(in srgb, var(--run) 5%, transparent);
+}
+.split-drop-preview {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--run);
+  background: color-mix(in srgb, var(--run) 13%, var(--bg));
+  color: var(--run);
+  font-weight: 600;
+  pointer-events: none;
+}
+.split-drop[data-zone="left"] .split-drop-preview { right: 80%; }
+.split-drop[data-zone="right"] .split-drop-preview { left: 80%; }
+.split-drop[data-zone="top"] .split-drop-preview { bottom: 80%; }
+.split-drop[data-zone="bottom"] .split-drop-preview { top: 80%; }

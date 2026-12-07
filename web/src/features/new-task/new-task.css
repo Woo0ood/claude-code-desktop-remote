@@ -1,0 +1,97 @@
+.start-page {
+  position: absolute;
+  z-index: 3;
+  inset: calc(var(--t) + 56px) 0 0;
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
+  justify-items: center;
+  padding-inline: 24px;
+  padding-block-end: var(--b);
+  overflow: auto;
+}
+.cell > .start-page { padding-inline: 14px; }
+/* Wide page: the same space below as the header takes above, so the composer sits at the middle of the window. */
+.start-page:not([data-compact]) { padding-block-end: calc(var(--t) + 56px); }
+.start-intro {
+  align-self: end;
+  width: 100%;
+  max-width: 640px;
+  padding-bottom: 18px;
+  text-align: center;
+}
+.start-intro h2 { margin: 0 0 6px; font-size: 30px; line-height: 38px; font-weight: 600; }
+.start-intro p { margin: 0; color: var(--dim); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.start-stack {
+  width: 100%;
+  max-width: 640px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.start-page .dk.start-dock { position: relative; inset: auto; width: 100%; max-height: none; min-height: 0; margin: 0; }
+.start-recents { width: 100%; max-width: 640px; padding: 14px 0 4px; text-align: center; }
+.start-recents-label { display: block; margin-bottom: 8px; color: var(--dim); font-size: 12px; line-height: 16px; }
+.start-recent-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.start-recent-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--cell);
+  font-size: 13px;
+}
+/* Fixed caps: a percentage of the chip would let a long branch stretch the chip itself. */
+.start-recent-chip > span { max-width: 22ch; }
+.start-recent-chip small { max-width: 16ch; color: var(--dim); font-size: 11px; }
+.start-recent-chip[aria-pressed=true] {
+  border-color: var(--run);
+  color: var(--run);
+  background: color-mix(in srgb, var(--run) 8%, var(--bg));
+}
+.start-recent-chip:disabled { opacity: .5; }
+@media (hover: hover) {
+  .start-recent-chip[aria-pressed=false]:hover:enabled { background: var(--fill); }
+}
+.start-page[data-compact] { display: flex; flex-direction: column; align-items: center; padding-inline: 10px; overflow: hidden; }
+.cell > .start-page[data-compact] { padding-inline: 14px; }
+.start-page[data-compact] .start-intro {
+  flex: 1 0 0;
+  align-self: center;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  padding: 0 12px;
+  overflow: auto;
+}
+.start-page[data-compact] .start-intro h2 { font-size: 26px; line-height: 32px; }
+.start-page[data-compact] .start-recents { padding-top: 16px; }
+.start-page[data-compact] .start-recents-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.start-page[data-compact] .start-recent-chip { min-height: 44px; font-size: 15px; }
+.cell > .start-page[data-compact] .start-intro { container: start-intro / size; }
+.cell > .start-page[data-compact] .start-recent-chips { flex-wrap: nowrap; }
+/* A compact cell's intro gets the space left over after the picker and draft. */
+@container start-intro (height < 124px) {
+  .start-recents { display: none; }
+}
+.start-project-chip { max-width: 45%; }
+.start-project-row { display: flex; padding: 0 4px 5px; min-width: 0; }
+.start-project-row .start-project-chip { max-width: 100%; background: var(--cell); }
+.start-project-row .start-project-chip:is([data-state=open], :active) { background: var(--fill); }
+.start-project-options input { margin: 5px 0; position: sticky; top: -12px; z-index: 1; box-shadow: 0 -12px 0 var(--cell); }
+.start-project-options .pk small { overflow-wrap: anywhere; }
+.start-project-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  color: var(--run);
+  margin-bottom: 4px;
+}
+.m .start-project-back { min-height: 44px; }
+.start-feedback { flex: 0 0 100%; margin: 0; padding: 4px 10px; }

@@ -1,0 +1,26 @@
+.sqi.usage { background: #087d77; }
+.usage h3 { margin: 0; font-size: inherit; font-weight: 650; }
+.usage .ln { min-height: 44px; }
+.usage-values, .usage-switch { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.usage-values > span:first-child, .usage-switch > span { min-width: 0; overflow-wrap: anywhere; }
+.usage-values .num { flex: none; color: var(--dim); }
+.usage-meter { height: 7px; border-radius: 4px; overflow: hidden; margin-top: 7px; background: var(--fill2); }
+.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--run); }
+.usage .fd > .usage-hint { margin: 8px 0 0; }
+.usage-list { list-style: none; }
+.usage-list > li + li { border-top: .5px solid var(--hair); }
+.usage-read { margin: 0 0 12px; }
+.usage-quota { --quota-color: var(--run); }
+.usage-quota[data-level=high] { --quota-color: var(--wait); }
+.usage-quota[data-level=full] { --quota-color: var(--stop); }
+.usage-quota-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.usage-quota-head h3 { min-width: 0; overflow-wrap: anywhere; }
+.usage-quota-percent { color: var(--quota-color); font-size: 26px; font-weight: 650; line-height: 1.2; }
+.usage-quota .usage-meter > span { background: var(--quota-color); }
+.usage-resume { padding: 8px 16px 10px; background: var(--cell); font-size: 14px; line-height: 19px; }
+.usage-resume p { margin: 0; }
+.usage-resume .hint, .usage-resume .err { margin-top: 4px; }
+.usage-switch { min-height: 44px; }
+.d .usage .ln, .d .usage-switch { min-height: 28px; }
+.d :is(.usage, .usage-resume) { font-size: 13px; }
+.d .usage-resume { padding: 6px 12px 8px; }

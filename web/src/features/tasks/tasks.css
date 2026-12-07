@@ -1,0 +1,52 @@
+.tasks-list {
+  list-style: none;
+}
+
+.tasks-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: 12px;
+}
+
+.tasks-row .ln {
+  width: auto;
+}
+
+.tasks-row .ln:focus-visible {
+  outline-offset: -2px;
+}
+
+.tasks-command {
+  display: block;
+}
+
+.tasks-detail {
+  padding: 0 16px 10px;
+  overflow-wrap: anywhere;
+}
+
+.tasks-detail:empty {
+  display: none;
+}
+
+.tasks-detail > p {
+  margin-block: 4px;
+}
+
+.tasks-detail .ac {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.tasks-detail .so {
+  max-height: min(44vh, 280px);
+  overscroll-behavior: contain;
+}
+
+.tasks-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}

@@ -1,0 +1,4 @@
+{
+ "zh-CN": { "awaiting": "在等你处理", "done": "做完了", "approval": "在等你授权", "update": "有新消息", "test": "这是一条测试通知" },
+ "en": { "awaiting": "Needs you", "done": "Finished", "approval": "Waiting for your approval", "update": "Something new", "test": "Test notification" }
+}

@@ -1,0 +1,143 @@
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.composer-space { flex: 1 1 0; }
+.composer-chip, .composer-ring {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 10px;
+  color: var(--dim);
+}
+.composer-chip {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.composer-chip .i { width: 16px; height: 16px; flex: none; }
+.composer-chip .i.s { width: 12px; height: 12px; }
+.composer-chip[data-warning], .composer-model .i { color: var(--wait); }
+.composer-model { flex-shrink: 0; max-width: 48%; }
+.composer-effort-label { flex: none; }
+.composer-ring { flex: 0 0 36px; }
+.composer-ring svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.composer-ring-track { opacity: .35; }
+.d .composer-chip, .d .composer-ring { height: 32px; }
+.d .composer-ring { flex-basis: 32px; }
+.composer-row [data-state=open]:is(.composer-chip, .composer-ring) { background: var(--fill); }
+@media (hover: hover) {
+  .composer-row :is(.composer-chip, .composer-ring):hover { background: var(--fill); }
+}
+
+.composer-popover {
+  width: min(352px, var(--radix-popover-content-available-width));
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  background: var(--cell);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  box-shadow: var(--gsh);
+  font-size: 13px;
+}
+.m .composer-popover { width: calc(100dvw - 16px); max-height: min(var(--radix-popover-content-available-height), 55dvh); }
+.composer-popover:focus { outline: none; }
+.composer-popover h3 { margin: 0 0 5px; font-size: inherit; font-weight: 650; }
+.composer-popover p { margin: 5px 0; }
+.composer-popover > section + section {
+  border-top: 1px solid var(--hair);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.composer-popover .pk button {
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  text-align: start;
+}
+.composer-popover .pk button > svg { flex: none; }
+.composer-popover .pk button[aria-checked=true] { background: var(--fill); }
+@media (hover: hover) {
+  .composer-popover .pk button:hover:not(:disabled) { background: var(--fill); }
+}
+.composer-permissions .pk small { display: block; color: var(--dim); }
+.m .composer-confirm .bt { min-height: 44px; }
+.composer-confirm { padding: 8px; margin-top: 8px; border-radius: 8px; background: var(--waitbg); }
+.composer-all-models { min-height: 36px; padding: 0 8px; color: var(--run); }
+.d .composer-all-models { min-height: 28px; }
+.composer-effort .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; border-radius: 12px; }
+.composer-effort .seg button { padding: 0 4px; font-size: inherit; }
+.composer-fast { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.composer-fast p { margin-bottom: 0; }
+.composer-popover .usage { border-radius: 0; margin-bottom: 0; background: none; }
+.composer-popover .usage .fd { padding: 0; }
+.composer-popover .usage .ln { min-height: 26px; padding: 0; }
+.composer-popover .usage-list {
+  margin: 6px 0 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+.composer-popover .usage-quota { margin-top: 8px; }
+.composer-popover .usage-quota-percent { font-size: inherit; }
+.composer-popover .usage-quota-head h3 { margin: 0; }
+
+/* Room between the words and the row under them, and round buttons that sit in the box's corners the way its
+   corners curve: the box's radius is the button's radius plus the space around it. */
+.in .composer-row { margin-top: 6px; }
+.m .in { padding: 10px; }
+.m form.in textarea { min-height: 46px; padding-top: 12px; padding-bottom: 12px; }
+.d .in { padding: 7px; }
+.d form.in textarea { min-height: 46px; padding-top: 12px; padding-bottom: 12px; }
+/* Queue actions line up with the composer's action button. */
+.m .dk .qd { padding-right: 8px; }
+.d .dk .qd { padding-right: 8px; }
+
+.composer-row .go[data-key-for=stop] { background: var(--stopf); color: white; }
+.composer-row .go[data-key-for=stop]:disabled { opacity: .5; }
+.composer-row .go > * {
+  grid-area: 1 / 1;
+  transition: opacity .16s ease-out, transform .16s ease-out;
+}
+.composer-row .stop-glyph {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0;
+  transform: scale(.65);
+}
+.d .composer-row .stop-glyph { width: 9px; height: 9px; border-radius: 2px; }
+.composer-row .go[data-key-for=stop] > svg { opacity: 0; transform: scale(.65); }
+.composer-row .go[data-key-for=stop] > .stop-glyph { opacity: 1; transform: scale(1); }
+
+.running-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 19px;
+}
+.running-line .spk { width: 14px; font-size: 13px; }
+.running-step { min-width: 0; }
+.running-metrics { flex: none; font-size: 12px; }
+.running-stop {
+  flex: none;
+  margin-inline-start: auto;
+  min-height: 44px;
+  padding: 0 6px;
+  color: var(--stop);
+  font-weight: 600;
+}
+.running-stop:disabled { opacity: .5; }

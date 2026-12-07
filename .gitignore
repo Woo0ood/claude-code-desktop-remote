@@ -1,0 +1,10 @@
+/.superpowers/
+node_modules/
+dist/
+.DS_Store
+/wt/
+/.gocache/
+/bin/
+test/harness/node_modules
+web/node_modules
+*.tsbuildinfo

@@ -1,0 +1,6 @@
+.sqi.notify { background: var(--stopf); }
+.notifications .gl { margin: 0 0 12px; }
+.notifications .ln { overflow-wrap: anywhere; }
+.notifications .ln small { margin-top: 3px; }
+.notifications .ac { display: flex; flex-wrap: wrap; gap: 8px; }
+.notifications .hint { margin: 8px 0 12px; }

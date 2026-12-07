@@ -1,0 +1,5 @@
+.bl { margin: 0 0 8px; padding: 14px 16px; background: var(--waitbg); border-radius: 20px; font-size: 15px; line-height: 20px; }
+.bl p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.bl .o2 { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.bl .bt { max-width: 100%; overflow-wrap: anywhere; }
+.d .bl { padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 18px; }

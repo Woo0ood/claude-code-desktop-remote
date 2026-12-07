@@ -1,0 +1,50 @@
+.pr-pane {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pr-header {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 4px;
+  border-radius: 18px;
+  background: var(--cell);
+}
+
+.pr-meta, .pr-thread-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pr-header h2 { margin: 0; font-size: 21px; line-height: 1.2; }
+.pr-pane h3 { margin: 0 0 5px; font-size: 16px; font-weight: 600; }
+.pr-summary { margin: 0 0 8px; color: var(--dim); }
+.pr-badge { padding: 2px 8px; border-radius: 12px; background: var(--fill); color: var(--dim); font-size: .83em; font-weight: 600; }
+.pr-badge.open, .pr-added, .pr-check-state.passed { color: var(--ok); }
+.pr-badge.draft, .pr-check-state.pending { color: var(--wait); }
+.pr-badge.closed, .pr-removed, .pr-check-state.failed { color: var(--stop); }
+.pr-badge.merged { color: var(--run); }
+.pr-check-state.skipped, .pr-check-state.unknown { color: var(--dim); }
+.pr-check-state { flex-shrink: 0; font-size: .86em; }
+.pr-out { display: inline-flex; justify-self: start; align-items: center; min-height: 44px; color: var(--run); }
+.ov .pr-pane .pr-list.gl { list-style: none; margin: 10px 0 0; background: var(--cell); }
+.pr-pane .pr-list a:focus-visible { outline-offset: -3px; }
+.pr-thread { padding: 12px 16px; }
+.pr-thread-top { margin-bottom: 8px; color: var(--dim); }
+.pr-comments { list-style: none; }
+.pr-comments > li + li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.pr-comments .tx { margin: 4px 0 0; min-width: 0; }
+.pr-thread form { margin-top: 12px; }
+.pr-thread label { display: block; margin-bottom: 6px; font-size: .9em; }
+.pr-thread textarea { min-height: 64px; }
+.pr-thread .ac, .pr-actions .ac, .pr-confirm .ac { flex-wrap: wrap; }
+.pr-actions .ac { margin-top: 0; }
+.pr-confirm { overflow-wrap: anywhere; }
+.pr-confirm p { margin: 4px 0 12px; }
+.pr-load-error { margin-bottom: 12px; }
+.d .pr-pane { gap: 16px; }
+.d .pr-header { border-radius: 12px; }
+.d .pr-header h2 { font-size: 17px; }
+.d .pr-pane h3 { font-size: 13px; }
+.d .pr-out { min-height: 28px; }
+@media (hover: hover) {
+  .d .pr-list a:hover { background: var(--fill2); }
+}

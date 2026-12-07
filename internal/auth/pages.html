@@ -1,0 +1,49 @@
+{{define "page" -}}
+<!doctype html><html lang="{{.Language}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Claude Code Desktop Remote</title><style>
+:root{--bg:#fff;--up:#f6f6f7;--hair:rgba(0,0,0,.14);--ink:#18181b;--dim:#67676f;--pri:#18181b;--onp:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d0f;--up:#17171a;--hair:rgba(255,255,255,.16);--ink:#ededf0;--dim:#95959f;--pri:#f1f1f3;--onp:#0d0d0f}}
+html[lang=en] .zh,html[lang=zh-CN] .en{display:none}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif}
+main{width:100%;max-width:420px;box-sizing:border-box;padding:32px 24px}h1{font-size:26px;line-height:1.3;margin:0 0 12px;letter-spacing:-.01em}p,ol{color:var(--dim);margin:0 0 22px}ol{padding-left:20px}li{margin:6px 0}
+label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--up);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+button{width:100%;min-height:52px;border:0;border-radius:12px;background:var(--pri);color:var(--onp);font:inherit;font-weight:600;cursor:pointer}a{color:inherit}
+:focus-visible{outline:2px solid #d9683c;outline-offset:2px}</style></head><body><main>
+{{if eq .Kind "unpaired"}}{{template "unpaired" .}}
+{{else if or (eq .Kind "confirm") (eq .Kind "password") (eq .Kind "password-failed")}}{{template "confirm" .}}
+{{else if or (eq .Kind "locked") (eq .Kind "password-locked")}}{{template "locked" .}}
+{{else}}{{template "failed" .}}{{end}}
+</main></body></html>
+{{- end}}
+
+{{define "unpaired" -}}
+<h1><span class="zh" lang="zh-CN">把这台手机连到你的电脑</span><span class="en" lang="en">Connect this phone to your computer</span></h1>
+<ol>
+<li><span class="zh" lang="zh-CN">在已经连上的设备上打开 Claude Code Desktop Remote</span><span class="en" lang="en">Open Claude Code Desktop Remote on a device that is already connected</span></li>
+<li><span class="zh" lang="zh-CN">进入「设置」里的「设备」，点「添加设备」</span><span class="en" lang="en">Go to Settings, then Devices, and choose Add a device</span></li>
+<li><span class="zh" lang="zh-CN">用这台手机的相机扫屏幕上的二维码</span><span class="en" lang="en">Scan the code on screen with this phone’s camera</span></li>
+</ol>
+<form method="get" action="/p"><label for="c"><span class="zh" lang="zh-CN">或者粘贴配对链接或配对码</span><span class="en" lang="en">Or paste the pairing link or code</span></label><input id="c" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required><button><span class="zh" lang="zh-CN">继续</span><span class="en" lang="en">Continue</span></button></form>
+{{- end}}
+
+{{define "confirm" -}}
+<h1><span class="zh" lang="zh-CN">连接这台设备</span><span class="en" lang="en">Connect this device</span></h1>
+<p><span class="zh" lang="zh-CN">连接后，这台设备可以查看和控制你电脑上的 Claude。只在你自己的设备上继续。</span><span class="en" lang="en">This device will be able to see and control Claude on your computer. Continue only on a device of your own.</span></p>
+{{if eq .Kind "password-failed"}}<p role="alert"><span class="zh" lang="zh-CN">配对密码不正确，请重试。</span><span class="en" lang="en">Incorrect pairing password. Try again.</span></p>{{end}}
+<form method="post" action="{{if eq .Kind "confirm"}}/p/{{.Code}}{{else}}/pair{{end}}">
+{{if ne .Kind "confirm"}}<label for="password"><span class="zh" lang="zh-CN">配对密码</span><span class="en" lang="en">Pairing password</span></label><input id="password" name="password" type="password" autocomplete="current-password" required>{{end}}
+<label for="n"><span class="zh" lang="zh-CN">设备名称</span><span class="en" lang="en">Device name</span></label><input id="n" name="name" maxlength="60" value="{{.Name}}"><button><span class="zh" lang="zh-CN">连接</span><span class="en" lang="en">Connect</span></button></form>
+{{- end}}
+
+{{define "failed" -}}
+<h1><span class="zh" lang="zh-CN">这个链接不能用了</span><span class="en" lang="en">This link no longer works</span></h1>
+<p><span class="zh" lang="zh-CN">配对链接 10 分钟内有效，只能用一次。请在电脑上重新生成一个。</span><span class="en" lang="en">A pairing link lasts 10 minutes and works once. Make a new one on the computer.</span></p>
+{{- end}}
+
+{{define "locked" -}}
+<h1><span class="zh" lang="zh-CN">试错次数太多</span><span class="en" lang="en">Too many wrong tries</span></h1>
+{{if eq .Kind "password-locked"}}
+<p><span class="zh" lang="zh-CN">5 分钟后再试。</span><span class="en" lang="en">Try again in 5 minutes.</span></p>
+{{else}}
+<p><span class="zh" lang="zh-CN">5 分钟后再试，并重新生成一个链接。</span><span class="en" lang="en">Wait 5 minutes, then make a new link.</span></p>
+{{end}}
+{{- end}}

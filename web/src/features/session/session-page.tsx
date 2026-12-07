@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { asFailure, failureText } from '../../api/errors';
+import { call } from '../../api/http';
+import { outbox, useOutgoing } from '../../api/outgoing';
+import { named, patchSession, useLive, useSessions } from '../../api/sessions';
+import { useTranscript } from '../../api/transcript';
+import type { LiveRow, Message, SlimSession } from '../../api/types';
+import type { Block } from '../../domain/blocks';
+import { asking } from '../../domain/groups';
+import { nextBox } from '../../domain/next-box';
+import { drafts } from '../../domain/drafts';
+import { tokens } from '../../domain/format';
+import { language } from '../../domain/prefs';
+import { useT } from '../../i18n';
+import { starting } from '../../domain/panel';
+import { useCurrent } from '../../shell';
+import { Button, IconButton } from '../../ui/button';
+import { keepDock, morph } from '../../ui/dock';
+import { forward } from '../../ui/go';
+import { PageHead } from '../../ui/page';
+import { useWide } from '../../ui/wide';
+import { SuggestionChip, useSuggestion } from '../suggest/suggest';
+import { copyText } from '../../ui/copy';
+import { Elapsed } from '../../ui/elapsed';
+import { Spark } from '../../ui/spark';
+import { toast } from '../../ui/toast';
+import { modeSubtitle } from '../commands/permission-mode';
+import { useStop } from '../controls/stop';
+import { useExtras } from '../../api/extras';
+import { Chips } from './chips';
+import { Banner } from '../connection/banner';
+import { ReadAloud } from '../read-aloud/read-aloud';
+import { LimitResume } from '../usage/usage';
+import { PromptHistory } from '../rewind/rewind';
+import { usePaneKey } from '../side/pane-key';
+import { CellWidth, useCellWidth } from '../side/cell-width';
+import { SidePane } from '../side/side-pane';
+import { useCell } from '../split/cell';
+import { DropOverlay } from '../split/drop-overlay';
+import { Composer } from './composer';
+import { FileSheet } from './file-sheet';
+import { Log } from './log';
+import { FileLinkSessionContext } from './markdown';
+import { NextBox } from './next-box';
+import { toolName } from './log-blocks';
+import { Outgoing } from './outgoing';
+import { PlanBar } from './plan-bar';
+import { Queue, useQueue } from './queue';
+
+function RunningLine({ live, action }: { live: LiveRow | null; action?: ReturnType<typeof useStop> }) {
+  const t = useT(), since = live?.startedAt, count = live?.outTokens;
+  return (
+    <div className="running-line">
+      <Spark />
+      <span className="running-step one">{live?.step ? <>{toolName(live.step.tool, t, true)} <span className="mono">{live.step.meta}</span></> : t('live.thinking')}</span>
+      {(since != null || !!count) && <span className="running-metrics">
+        {since != null && <Elapsed since={since} />}
+        {since != null && !!count && ' · '}
+        {!!count && <span className="num">{t('live.tokens', { n: count.toLocaleString(language()) })}</span>}
+      </span>}
+      {action && <button type="button" className="running-stop" onClick={action.stop} disabled={action.busy} aria-busy={action.busy || undefined}>{t('stop.label')}</button>}
+    </div>
+  );
+}
+/** Opening a finished session clears its dot here. Never while something waits for an answer: that would hide it. */
+function useSeen(s: SlimSession | null, live: LiveRow | null, liveKnown: boolean) {
+  const q = useQueryClient(), id = s?.id, open = !!(live?.approval || live?.question), due = !!s && !s.running && (s.unread || (s.awaiting && liveKnown)) && !open;
+  useEffect(() => {
+    if (!due || !id) return;
+    const i = setTimeout(() => { if (!document.hidden) call(`/api/seen?id=${encodeURIComponent(id)}`).then(() => patchSession(q, id, { unread: false, awaiting: false })).catch(() => {}); }, 1500);
+    return () => clearTimeout(i);
+  }, [due, id, q]);
+}
+const NONE: Message[] = [];
+export type DeckProps = { session: SlimSession; live: LiveRow; pcIdle: boolean; focusInput: () => void };
+
+type SessionProps = { id: string; aside?: (s: SlimSession) => ReactNode; deck?: (p: DeckProps) => ReactNode; head?: (s: SlimSession) => ReactNode; tools?: (s: SlimSession) => ReactNode };
+
+export type SessionPageProps = Omit<SessionProps, 'id'>;
+type HeaderSlots = { headStart?: ReactNode; headEnd?: (title: string) => ReactNode; titleId?: string; showSide?: boolean };
+
+function permission(meta: SlimSession | null, mode: SlimSession['permissionMode']): SlimSession | null {
+  return meta && mode !== undefined ? { ...meta, permissionMode: mode } : meta;
+}
+
+function Session({ id, deck, head, tools, aside, single, mainRef, headStart, headEnd, titleId, showSide }: SessionProps & HeaderSlots & { single?: boolean; mainRef?: Ref<HTMLElement> }) {
+  const cell = useCell(), focused = cell?.focused ?? true;
+  const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
+  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
+  const messages = log.data?.messages ?? NONE, going = useOutgoing(id).length, [answered, setAnswered] = useState('');
+  const tail = messages.at(-1), extras = useExtras(id, !!meta?.running, `${messages.length}|${tail?.ts ?? ''}`);
+  const s = permission(meta, extras.permissionMode);
+  const asked = useMemo(() => nextBox(messages), [messages]), box = asked && asked.id !== answered && !going && !s?.running && !asking(live) ? asked : null;
+  const suggestion = useSuggestion(s ?? null), [spent, setSpent] = useState<string | null>(null), wide = useWide();
+  const paneKey = usePaneKey(id), { width, measure } = useCellWidth();
+  const stop = useStop(id), [hasComposerContent, setHasComposerContent] = useState(false);
+  const onSent = () => { setSent(n => n + 1); if (asked) setAnswered(asked.id); setSpent(suggestion); };
+  const onWidgetPrompt = useCallback((text: string) => {
+    const current = drafts.get(id);
+    drafts.set(id, current ? `${current}\n${text}` : text);
+    input.current?.focus();
+  }, [id]);
+  useSeen(s, live, !!live && !asked);
+  const dock = useRef<HTMLDivElement>(null), tall = useRef(0), shape = live?.question?.id ?? live?.approval?.toolId ?? (s?.running ? 'run' : 'idle');
+  const dockRef = useCallback((el: HTMLDivElement | null) => { dock.current = el; return keepDock(el); }, []);
+  useLayoutEffect(() => { morph(dock.current, tall.current); }, [shape]);
+  useEffect(() => { tall.current = dock.current?.offsetHeight ?? 0; });
+  useEffect(() => { if (log.data) outbox.seen(id, log.data.messages); }, [id, log.data]);
+
+  const coming = log.isError && !log.data && (starting.get(id) ?? 0) > Date.now();
+  useEffect(() => { if (!coming) return; const i = setInterval(() => void log.refetch(), 1000); return () => clearInterval(i); }, [coming, log]);
+  const wrap = (content: ReactNode, pane?: ReactNode) => {
+    const body = wide ? <CellWidth.Provider value={width}><div className="session-layout" ref={measure}>
+      <div className="conversation">{content}</div>
+      {pane}
+    </div></CellWidth.Provider> : content;
+    return single ? <main id="main" className={wide ? 'session-main' : undefined} ref={mainRef}>{body}{wide && <DropOverlay target={{ id }} />}</main> : body;
+  };
+  const header = (title: string, sub?: string, actions?: ReactNode, subtitleLink?: ReactNode) =>
+    <PageHead title={title || (titleId ? t('log.loading') : '')} sub={sub} subtitleLink={subtitleLink} leading={headStart} titleId={titleId} showSide={showSide}>
+      {headEnd ? <>{actions}{headEnd(title)}</> : actions}
+    </PageHead>;
+  if (coming) return wrap(<>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
+  if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
+  const last = messages.findLast(m => m.role === 'assistant' && !!m.text?.trim()), running = !!s?.running && !asking(live);
+  const waiting = new Set(queue.map(i => i.text.replace(/\s+/g, ' ').trim().slice(0, 60)));
+  const hide = (b: Block) => b.k === 'prompt' && b.queued && waiting.has(b.text.replace(/\s+/g, ' ').trim().slice(0, 60));   // it is in the queue below
+  const focusInput = () => setTimeout(() => {
+    const field = input.current;
+    // An approval can finish after the user has moved to another cell.
+    if (field && (!cell || field.closest('.cell[aria-current]'))) field.focus();
+  }, 0);
+  const card = s && live && !running && deck?.({ session: s, live, pcIdle: lives.pcIdle, focusInput });
+  const next = suggestion && suggestion !== spent && !card && !box && !going && !quote && !running ? suggestion : null;
+  const sub = [s?.folder, live?.ctxTokens ? t('live.context', { n: tokens(live.ctxTokens, language()) }) : null, modeSubtitle(s?.permissionMode, t)].filter(Boolean).join(' · ');
+  const parentTitle = s?.parentTitle === '(untitled)' ? t('new.title') : s?.parentTitle;
+  const parentLink = s?.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
+    {t('lineage.from', { title: parentTitle ?? t('lineage.unknownParent') })}
+  </Link>;
+  return (
+    <PromptHistory id={id} running={!!s?.running || !!going || (live != null && live.phase !== 'waiting')} onRewind={() => { setQuote(null); setSent(n => n + 1); }}>
+    {wrap(<>
+      {header(s?.title ?? '', sub, s && head?.(s), parentLink)}
+      <Banner inSession />
+      {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div> : (
+        <Log id={id} state={running ? 'run' : live?.approval ? 'wait' : 'idle'} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt}>
+          {!running && !card && last && <div className="mb"><IconButton icon="copy" label={t('copy.label')} onClick={() => void copyText(last.text!).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }))} /><IconButton icon="reply" label={t('quote.label')} onClick={() => setQuote(last.text!)} /><ReadAloud reply={last.text!} /></div>}
+          {box && <NextBox id={id} box={box} onSent={onSent} />}
+          {!running && <Chips id={id} chips={extras.chips} />}
+          <Outgoing id={id} />
+          {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
+        </Log>
+      )}
+      <div className="dk" ref={dockRef}>
+        <LimitResume id={id} />
+        {card || <>
+          {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
+          <PlanBar plan={extras.plan} />
+          <Queue id={id} items={queue} running={running} />
+          <Composer id={id} session={s} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
+            tools={s && tools?.(s)} onSent={onSent} suggestion={wide ? next : null} onContentChange={!wide && running ? setHasComposerContent : undefined} />
+        </>}
+      </div>
+      {!wide && next && <SuggestionChip id={id} text={next} onPick={v => { drafts.set(id, v); input.current?.focus(); }} />}
+    </>, paneKey !== null && s && <SidePane s={s} paneKey={paneKey} />)}
+    {!wide && focused && s && aside?.(s)}
+    {!wide && focused && <FileSheet id={id} />}
+    </PromptHistory>
+  );
+}
+
+export function SessionView(p: Omit<SessionProps, 'aside'> & HeaderSlots) {
+  return <FileLinkSessionContext.Provider value={p.id}><Session key={p.id} {...p} /></FileLinkSessionContext.Provider>;
+}
+
+export function SessionPage(p: SessionPageProps & { mainRef?: Ref<HTMLElement> }) {
+  const id = useCurrent(), t = useT();
+  return id ? <Session key={id} id={id} {...p} single /> : <main id="main" ref={p.mainRef}><div className="empty">{t('list.none')}</div></main>;
+}

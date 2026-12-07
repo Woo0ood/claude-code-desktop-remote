@@ -1,0 +1,145 @@
+:root {
+  --font-sans: system-ui, -apple-system, "PingFang SC", sans-serif;
+  --font-voice: Georgia, "Songti SC", serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+  --radius: 8px;
+  --pad-sm: 4px;
+  --pad-md: 8px;
+  --pad-lg: 12px;
+  --pad-xl: 16px;
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 12px;
+  --gap-lg: 16px;
+  --gap-xl: 24px;
+  --h-control: 36px;
+
+  --border-radius-md: 8px;
+  --border-radius-lg: 12px;
+}
+
+/* Zero specificity lets a widget's own classes and inline styles take priority. */
+:where(body) {
+  margin: 0;
+  padding: 8px;
+  font: 16px/1.7 var(--font-sans);
+  color: var(--text-primary);
+  background: var(--surface-1);
+}
+
+:where(h1, h2, h3) {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+:where(h1) { font-size: 22px; }
+:where(h2) { font-size: 18px; }
+:where(h3) { font-size: 16px; }
+
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(button, select, textarea, input:is(:not([type]), [type="text"], [type="search"],
+  [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])) {
+  box-sizing: border-box;
+  height: var(--h-control);
+  padding: 0 var(--pad-md);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+:where(textarea) {
+  height: auto;
+  min-height: var(--h-control);
+  padding-block: var(--pad-sm);
+}
+
+:where(select:hover, textarea:hover, input:hover) {
+  border-color: var(--border-stronger);
+}
+
+:where(button:focus-visible, input:focus, select:focus, textarea:focus) {
+  border-color: var(--fill-accent);
+  outline: 2px solid var(--fill-accent);
+  outline-offset: 1px;
+}
+
+:where(button) { background: transparent; }
+:where(button:not(:disabled):hover) { background: var(--fill-ghost-hover); }
+:where(button:not(:disabled):active) { transform: scale(.98); }
+
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--fill-accent); }
+
+:where(input[type="range"]) {
+  appearance: none;
+  height: 18px;
+  background: transparent;
+}
+
+:where(input[type="range"])::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius);
+  background: var(--fill-secondary);
+}
+
+:where(input[type="range"])::-moz-range-track {
+  height: 4px;
+  border-radius: var(--radius);
+  background: var(--fill-secondary);
+}
+
+:where(input[type="range"])::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill-accent);
+}
+
+:where(input[type="range"])::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill-accent);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:where(svg) { max-width: 100%; height: auto; }
+
+:where(svg :is(.c-purple, .c-teal, .c-coral, .c-pink, .c-gray, .c-blue, .c-green, .c-amber, .c-red)
+  :is(rect, circle, ellipse, polygon)),
+:where(svg :is(rect, circle, ellipse, polygon, path, polyline, line):is(
+  .c-purple, .c-teal, .c-coral, .c-pink, .c-gray, .c-blue, .c-green, .c-amber, .c-red)) {
+  fill: var(--ramp-fill);
+  stroke: var(--ramp-stroke);
+}
+
+:where(svg :is(.c-purple, .c-teal, .c-coral, .c-pink, .c-gray, .c-blue, .c-green, .c-amber, .c-red) text),
+:where(svg text.t, svg text.th) {
+  fill: var(--ramp-text, var(--text-primary));
+  font-size: 14px;
+}
+
+:where(svg text.ts) {
+  fill: var(--ramp-stroke, var(--text-secondary));
+  font-size: 12px;
+}
+
+:where(svg text.th) { font-weight: 500; }
