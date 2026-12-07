@@ -19,6 +19,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	showProbe := flag.Bool("probe", false, "report the Claude chat window ID and sidebar row count")
 	cdpPort := flag.Int("cdp-port", 0, "override the local Claude debugger port for --probe")
+	clientPort := flag.Int("client-port", 0, "port for the client (default from settings, 8790)")
+	adminPort := flag.Int("admin-port", 0, "port for the control page, always on 127.0.0.1 (default from settings, 8791)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -31,7 +33,7 @@ func main() {
 		}
 		return
 	}
-	if err := run(); err != nil {
+	if err := run(*clientPort, *adminPort); err != nil {
 		fmt.Fprintln(os.Stderr, "ccdr:", err)
 		os.Exit(1)
 	}

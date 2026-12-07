@@ -27,7 +27,7 @@ import (
 	"ccdr/internal/webui"
 )
 
-func run() error {
+func run(clientPort, adminPort int) error {
 	ctx, stop := platform.ShutdownContext()
 	defer stop()
 	started := time.Now()
@@ -38,6 +38,9 @@ func run() error {
 
 	cfg, err := config.Load()
 	if err != nil {
+		return err
+	}
+	if err := applyPorts(cfg, clientPort, adminPort); err != nil {
 		return err
 	}
 	proxies, err := auth.ParseTrustedProxies(cfg.TrustedProxies)
