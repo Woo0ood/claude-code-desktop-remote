@@ -141,6 +141,8 @@ export function DeviceList({ actions, queryKey, refreshEvery }: {
   </>;
 }
 
+const loopbackLink = (url: string) => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url);
+
 export function PairCode({ issue, showLocal = false }: { issue: () => Promise<PairCodeData>; showLocal?: boolean }) {
   const t = useT();
   const { busy, run } = useAct();
@@ -169,9 +171,19 @@ export function PairCode({ issue, showLocal = false }: { issue: () => Promise<Pa
   const generate = <div className="fd"><div className="h add-row"><div>{t('devices.add')}<small>{t('devices.addHint')}</small></div><Button small kind="primary" busy={busy} onClick={make}>{t('devices.make')}</Button></div></div>;
   if (!pair || (showLocal && left <= 0)) return generate;
 
-  const links = showLocal ? pair.links : pair.links.filter(link => link.kind !== 'local');
+  // A loopback link opens only on the computer itself; a "local" link on a LAN address works for other devices.
+  const links = showLocal ? pair.links : pair.links.filter(link => !loopbackLink(link.url));
   const link = links.find(item => item.kind === kind) ?? links[0];
-  if (!link) return <div className="cd"><p>{t('devices.onlyHere')}</p><div className="fr">{t('devices.onlyHereHint')}</div></div>;
+  const copyCode = () => pair.code && void copyText(pair.code).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
+  if (!link) return (
+    <div className="fd">
+      <p className="hint">{t('devices.onlyHere')}</p>
+      {pair.code && <p className="pair-code-value mono">{pair.code}</p>}
+      <p className="hint">{t('devices.left', { time: elapsed(left) })}</p>
+      {pair.code && <div className="ac one1"><Button onClick={copyCode}>{t('devices.copyCode')}</Button></div>}
+      <p className="hint">{t('devices.onlyHereHint')}</p>
+    </div>
+  );
 
   return (
     <div className="fd">
@@ -181,7 +193,7 @@ export function PairCode({ issue, showLocal = false }: { issue: () => Promise<Pa
           ? t(item.kind === 'public' ? 'devices.publicLink' : 'devices.localLink', { host: item.label })
           : item.label }))} />}
       {link.qr && <div className="qr"><img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} /></div>}
-      {showLocal && pair.code && <p className="pair-code-value mono">{pair.code}</p>}
+      {pair.code && <p className="pair-code-value mono">{pair.code}</p>}
       <p className="mono scr">{showLocal ? <a href={link.url}>{link.url}</a> : link.url}</p>
       <p className="hint">{t('devices.left', { time: elapsed(left) })}</p>
       <div className="ac one1">

@@ -105,7 +105,8 @@ func (a *DeviceAPI) issue(w http.ResponseWriter, r *http.Request) {
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK        bool            `json:"ok"`
+		Code      string          `json:"code"`
 		ExpiresAt int64           `json:"expiresAt"`
 		Links     []auth.PairLink `json:"links"`
-	}{true, expiresAt, links})
+	}{true, code, expiresAt, links})
 }

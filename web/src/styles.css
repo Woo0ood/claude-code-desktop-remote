@@ -187,3 +187,4 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .dev-list .ln .bt{flex:none}
 .pg>.fd+.gh{margin-top:22px}
 .m .add-row{flex-direction:column;align-items:stretch;gap:14px}.m .add-row .bt{width:100%}
+.pair-code-value{margin:8px 0 4px;font-size:22px;line-height:28px;font-weight:600;letter-spacing:.14em;color:var(--t);user-select:all}

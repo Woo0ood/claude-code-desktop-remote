@@ -37,6 +37,7 @@ function General() {
       <div className="fd"><div className="h">{t('look.lang')}</div><Options label={t('look.lang')} value={p.lang} onPick={lang => p.set({ lang })} options={[{ id: 'auto', name: t('look.auto') }, { id: 'zh-CN', name: t('lang.zh') }, { id: 'en', name: t('lang.en') }]} /></div>
       <div className="fd"><div className="h">{t('look.theme')}</div><Options label={t('look.theme')} value={p.theme} onPick={theme => p.set({ theme })} options={[{ id: 'auto', name: t('look.auto') }, { id: 'light', name: t('look.light') }, { id: 'dark', name: t('look.dark') }]} /></div>
     </Group>
+    <section className="sg"><h3 className="gh">{t('notify.title')}</h3><Notify /></section>
     <Group title={t('install.title')}><div className="fd install"><Install /></div></Group>
     <Group title={t('version.about')}><About /></Group>
   </>;
@@ -73,11 +74,10 @@ type Page = { id: string; icon: IconName; title: Key; hint: Key; body: () => Rea
 const PAGES: Page[] = [
   { id: 'general', icon: 'sun', title: 'general.title', hint: 'general.hint', body: () => <General /> },
   { id: 'devices', icon: 'phone', title: 'devices.title', hint: 'devices.hint', body: () => <Devices /> },
-  { id: 'notify', icon: 'bell', title: 'notify.title', hint: 'notify.hint', body: () => <Notify /> },
 ];
 const SHORTCUTS: Page = { id: 'shortcuts', icon: 'ctl', title: 'shortcuts.title', hint: 'shortcuts.hint', body: () => <Shortcuts /> };
 /** Addresses of pages that were merged or moved, so old links still land somewhere sensible. */
-const MOVED: Record<string, string> = { look: '/settings/general', install: '/settings/general', usage: '/settings/general', schedule: '/schedule' };
+const MOVED: Record<string, string> = { notify: '/settings/general', look: '/settings/general', install: '/settings/general', usage: '/settings/general', schedule: '/schedule' };
 
 export function Settings() {
   const t = useT(), wide = useWide(), asked = useParams().page;

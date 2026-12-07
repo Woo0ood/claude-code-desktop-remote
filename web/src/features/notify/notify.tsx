@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import { call } from '../../api/http';
 import { useT } from '../../i18n';
 import { useBoot } from '../../shell';
@@ -51,7 +50,6 @@ export function Notify() {
           </div>
         </div>
       </div>
-      {reason === 'install' && <div className="ac one1"><Link className="bt" to="/settings/general">{t('install.title')}</Link></div>}
       {!cannotManage && (
         <div className="ac">
           {push.on ? <>
