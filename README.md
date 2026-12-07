@@ -36,47 +36,10 @@ only outside service it talks to is your browser's push service, for notificatio
 ## Why ccdr
 
 - **Keep Claude Code Desktop going over lunch, or from the toilet.** Approve a command, answer a question or send the next instruction from your phone, then pick up at your desk exactly where it is.
-- **It is your real Claude Code Desktop session.** The work runs in the Claude app on your Mac, with your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions. Nothing is re-run through `claude -p` or the Agent SDK, so nothing drifts away from how your Claude Code is set up.
-- **It does not proxy Claude Code.** ccdr only relays what the desktop app shows and lets you act in it. It does not reverse-proxy Claude Code or share your account, and it is meant to stay within Anthropic’s terms as far as possible. Check what applies to you.
-- **For when the official Remote Control is not an option.** For example, your company does not allow Remote Control, or does not allow signing in to Claude Code Desktop on your own phone or devices. A paired device never signs in to Claude; it only talks to your Mac. With your company’s permission, you can use it on the internal network. You can also set a public address, but keeping that route and your data safe is up to you.
-- **Close to the desktop app.** The client follows Claude Code Desktop’s own ways of working: the message types, approvals and questions, task lists, suggested next steps, and split view on a computer.
-- **It does not fight you at your desk.** ccdr types into Claude only after the Mac’s keyboard and mouse have been idle for a while (you choose how long), so a tap on your phone never lands in the middle of what you are doing.
-- **No app to install, just a web page.** Any device with a browser can use it: open the client’s address and pair. No dedicated app or app store is involved. To go a step further, install it as a PWA and it opens full screen from the home screen or desktop like any other app.
-- **Nothing in the cloud.** ccdr is one small program on your Mac with its pages built in. The only outside service involved is your browser’s push service, for notifications.
-- **You decide who gets in.** Devices pair with a one-time code or a password you set, any of them can be removed at once, and the control page opens only on the Mac itself.
-
-## Who it suits best
-
-The official [Remote Control](https://code.claude.com/docs/en/remote-control) only works when Claude Code signs in with a Claude subscription
-through claude.ai. It does not support API keys, and it is unavailable through Amazon Bedrock, Microsoft Foundry,
-or an `ANTHROPIC_BASE_URL` that points anywhere other than Anthropic’s API. ccdr does not care how Claude Code
-reaches its model: if Claude Code Desktop on your Mac works with your setup, ccdr works with it too. That makes it a
-good fit if you use:
-
-- a third-party API service, such as Vercel, OpenRouter or Azure;
-- your company’s own LLM gateway;
-- open models through compatible APIs, such as DeepSeek, GLM or Kimi;
-- models you run locally.
-
-## Why not SSH in and use the CLI?
-
-You could SSH into your Mac and run `claude` in tmux. ccdr is for when you would rather not:
-
-- **You chose Claude Code Desktop for a reason.** It has things the CLI does not: a diff view you can comment on line by line, a built-in browser preview, chat, diff, browser and terminal panes side by side, your claude.ai connectors, pull requests that fix failing CI and merge when ready, computer use, scheduled tasks. ccdr works alongside it, so people who work this way can step away and keep the same sessions going, then find everything where they left it back at the desk.
-- **The running session, not a copy.** Over SSH, `claude --resume` can reopen a conversation, but it starts a new Claude Code process from the saved transcript. It cannot answer an approval or a question the desktop app is waiting on, or follow a run that is still going. ccdr works on the live session in the desktop app itself, so you can approve, answer and stop it, and watch its progress.
-- **Tap instead of type.** Approving, answering, stopping and switching models are buttons, and Markdown, tables, charts and changes are rendered. A terminal on a phone makes Esc, Shift+Tab and the arrow keys hard to reach, and the text is small.
-- **No SSH to open up.** No SSH key on the phone, no port or VPN to set up. A paired device works with Claude sessions; it does not get a shell on your Mac.
-- **It tells you when it needs you.** Push notifications when Claude is waiting or done; a terminal stays quiet.
-- **Everything at a glance.** Every project’s sessions and their status in one list, instead of switching between tmux windows.
-
-## Why not a tool that starts its own Claude Code?
-
-Some remote tools start their own Claude Code, running it in a terminal or driving it through `claude -p` or the
-Agent SDK. ccdr does not start another Claude Code. It drives the Claude Code Desktop you already use:
-
-- The sessions are the ones in the desktop app, not a separate set. What you do on your phone shows up in the app, and the other way round.
-- Everything the desktop app offers stays as it is, and ccdr follows its way of working: approvals, questions, task lists, suggested next steps and split view.
-- No extra account or relay service, and no app on the phone: one small program on the Mac and a browser.
+- **It is the live session in the desktop app.** ccdr does not start another Claude Code or go through `claude -p` or the Agent SDK: your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, and approvals and questions it is waiting on can be handled directly.
+- **Works where the official Remote Control does not.** For example, your company does not allow Remote Control, or you use an API key, a company gateway, or third-party or local models. See the [FAQ](#faq).
+- **Just a web page.** No dedicated app to install, and you can add it as a PWA if you like. Nothing goes through a cloud service.
+- **Stays out of your way, and keeps others out.** It does not type into Claude while you are at the Mac, and a device needs a pairing code or a password you set to get in; you can remove any device at any time.
 
 ## How it works
 
@@ -269,6 +232,44 @@ Treat pairing like handing over your keyboard.
 - **A device can't connect from outside:** confirm the public address opens the client from that
   network, and that it is entered exactly in Settings.
 - **Nothing useful in the terminal:** the control page's **Logs** shows the last 500 lines.
+
+## FAQ
+
+**Who is it for?**
+
+The official [Remote Control](https://code.claude.com/docs/en/remote-control) only works when Claude Code signs in with a Claude subscription through
+claude.ai. It does not support API keys, and it is unavailable through Amazon Bedrock, Microsoft Foundry, or an
+`ANTHROPIC_BASE_URL` that points anywhere other than Anthropic’s API. ccdr does not care how Claude Code reaches its
+model, as long as Claude Code Desktop on your Mac works. That makes it a good fit if you use:
+
+- a third-party API service, such as Vercel, OpenRouter or Azure;
+- your company’s own LLM gateway;
+- open models through compatible APIs, such as DeepSeek, GLM or Kimi;
+- models you run locally.
+
+**What if my company does not allow Remote Control, or signing in to Claude on my own devices?**
+
+A paired device never signs in to Claude; it only talks to your Mac. With your company’s permission, you can use it
+on the internal network. ccdr can also be given a public address, but keeping that route and your data safe is up to
+you.
+
+**Why not SSH in and use the Claude Code CLI?**
+
+- **The running session, not a copy.** `claude --resume` can reopen a conversation, but it starts a new process from the saved transcript: it cannot answer an approval or a question the desktop app is waiting on, or follow a run that is still going.
+- **Keep what made you choose Claude Code Desktop.** The CLI has no diff view you can comment on line by line, browser preview, side-by-side panes, connectors, or pull requests that fix CI and merge themselves. ccdr works alongside the desktop app, so everything is where you left it when you are back at the desk.
+- **Tap instead of type.** A terminal on a phone makes Esc, Shift+Tab and the arrow keys hard to reach, and the text is small.
+- **No SSH to open up, and it tells you when it needs you.** A paired device works with Claude sessions; it does not get a shell on your Mac. You get a push notification when Claude is waiting or done.
+
+**Why not a remote tool that starts its own Claude Code?**
+
+Such tools run Claude Code in a terminal or drive it through `claude -p` or the Agent SDK, as a separate set of
+sessions. ccdr drives the Claude Code Desktop you already use, so what you do on your phone shows up in the app and
+the other way round, with no extra account or relay service.
+
+**Does it break Anthropic’s terms?**
+
+ccdr only relays what the desktop app shows and lets you act in it. It does not reverse-proxy Claude Code or share
+your account, and it is meant to stay within Anthropic’s terms as far as possible. Check what applies to you.
 
 ## Development
 

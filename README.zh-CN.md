@@ -34,42 +34,10 @@
 ## 为什么用 ccdr
 
 - **吃饭和蹲坑的时候也能继续操作 Claude Code Desktop。** 在手机上批准命令、回答问题、发下一条指令，回到电脑前直接接着干。
-- **用的就是你 Claude Code Desktop 里的真实对话。** 工作都在你 Mac 上的 Claude 应用里进行，项目、设置、`CLAUDE.md`、技能、MCP 服务器和权限都是原来那一套。不走 `claude -p` 或 Agent SDK 另起炉灶，所以不会脱离你给 Claude Code 做的配置。
-- **不反代 Claude Code。** ccdr 只是把桌面应用里显示的内容转过来、让你在里面操作，不反向代理 Claude Code，也不共享你的账号，尽量不违反 Anthropic 的用户协议。具体适用哪些条款，请自行确认。
-- **官方 Remote Control 用不了的时候也能用。** 比如公司不允许使用 Remote Control，或者不允许在自己的手机、设备上登录 Claude Code Desktop。配对的设备从不登录 Claude，只和你的 Mac 通信。获得公司许可后，可以在内网里控制。我们也提供配置外部访问地址的能力，但这条路和其中的数据安全需要你自己保证。
-- **尽量还原 Claude Code Desktop 的操作。** 客户端沿用桌面应用的用法：各种消息类型、审批和提问、任务清单、下一步建议，以及电脑上的分屏。
-- **你在电脑前时不跟你抢。** 只有当 Mac 的键盘和鼠标闲置一段时间后（时长可以设置），ccdr 才会往 Claude 里输入，手机上的操作不会插进你正在做的事情里。
-- **不用安装专门的客户端，打开网页就能用。** 任何有浏览器的设备都可以：打开客户端地址、完成配对即可，不需要专门的应用，也不用去应用商店。想更进一步，可以把它安装成 PWA 应用，像普通应用一样从主屏幕或桌面全屏打开。
-- **不经过任何云服务。** ccdr 是 Mac 上的一个小程序，网页就打包在里面。唯一涉及的外部服务是浏览器的推送服务，用来发通知。
-- **谁能连进来由你决定。** 设备用一次性配对码或你设置的密码配对，每台设备都可以随时移除，控制页只能在这台 Mac 上打开。
-
-## 最适合谁
-
-官方的 [Remote Control](https://code.claude.com/docs/en/remote-control) 只能在 Claude Code 通过 claude.ai 登录 Claude 订阅账号时使用：不支持 API Key，也不支持 Amazon Bedrock、Microsoft Foundry，以及把 `ANTHROPIC_BASE_URL` 指向 Anthropic 官方 API 以外地址的情况。ccdr 不关心 Claude Code 用什么方式连到模型：只要你 Mac 上的 Claude Code Desktop 能在你的配置下正常工作，ccdr 就能用。所以下面这些用户尤其适合用 ccdr：
-
-- 使用第三方 API 服务（比如 Vercel、OpenRouter、Azure）的用户；
-- 使用企业自建 LLM Gateway 的用户；
-- 通过兼容接口使用 DeepSeek、GLM、Kimi 等开源模型的用户；
-- 使用本地部署模型的用户。
-
-## 为什么不直接 SSH 回去用 Claude Code CLI？
-
-你当然可以 SSH 回 Mac，在 tmux 里跑 `claude`。ccdr 适合不想这么做的情况：
-
-- **你选 Claude Code Desktop 是有原因的。** 它有 CLI 没有的东西：可以逐行评论的改动对比视图、自带浏览器预览、聊天/改动对比/浏览器/终端并排的面板、claude.ai 连接器、PR 自动修 CI 和就绪后合并、computer use、定时任务。ccdr 配合 Claude Code Desktop 使用，让这样工作的人离开电脑后也能方便地远程接着推进同一批会话，回到电脑前一切都还在原处。
-- **接管正在运行的会话，而不是另开一份。** 通过 SSH 用 `claude --resume` 可以恢复对话，但那是从保存的记录另起一个新的 Claude Code 进程：桌面应用里正在等的审批和提问，它回答不了，还在进行的那一轮，它也跟不上。ccdr 操作的就是桌面应用里那个正在运行的会话，可以直接批准、回答、停止，也能看到实时进度。
-- **在手机上点按钮，而不是敲终端。** 批准、回答、停止、换模型都是按钮；Markdown、表格、图表和改动都渲染好了。手机上的终端很难按 Esc、Shift+Tab 和方向键，字也小。
-- **不用开放 SSH。** 不用在手机上存 SSH 密钥，也不用开放端口或配 VPN。配对的设备只能操作 Claude 会话，拿不到 Mac 的 shell。
-- **会主动提醒你。** Claude 需要你或者干完活时推送通知；终端里没人提醒。
-- **一眼看全。** 所有项目的会话和状态都在一个列表里，不用在 tmux 窗口之间来回切。
-
-## 为什么不用自己启动 Claude Code 的远程工具？
-
-有些远程工具会自己启动 Claude Code：在终端里运行它，或者通过 `claude -p`、Agent SDK 驱动它。ccdr 不另起 Claude Code，而是直接操作你已经在用的 Claude Code Desktop：
-
-- 会话就是桌面应用里那些会话，不是另一套；手机上做的事，回到桌面应用里都看得到，反过来也一样。
-- 桌面应用提供的一切都原样保留，ccdr 还沿用了它的操作方式：审批、提问、任务清单、下一步建议和分屏。
-- 不需要另外注册账号或使用中继服务，手机上也不用装 App，只要 Mac 上的一个小程序加浏览器。
+- **用的就是桌面应用里正在运行的会话。** 不另起 Claude Code，也不走 `claude -p` 或 Agent SDK：项目、设置、`CLAUDE.md`、技能、MCP 和权限都是原来那一套，正在等的审批和提问也能直接处理。
+- **官方 Remote Control 用不了时也能用。** 比如公司不允许使用 Remote Control，或者你用的是 API Key、企业网关、第三方或本地部署的模型。详见[常见问题](#常见问题)。
+- **打开网页就能用。** 不用装专门的客户端，想要的话可以安装成 PWA 应用；不经过任何云服务。
+- **不打扰，也不乱放人进来。** 你在电脑前时，它不会往 Claude 里输入；设备要用配对码或你设置的密码才能连进来，随时可以移除。
 
 ## 工作原理
 
@@ -233,6 +201,36 @@ ccdr
 - **`address already in use`：** 8790 或 8791 被别的程序占用了。停掉它，或者换端口启动，比如 `./bin/ccdr --client-port 8794 --admin-port 8795`。
 - **设备在外网连不上：** 确认公网地址在那个网络下能打开客户端，并且和设置里填的完全一致。
 - **终端里看不出问题：** 控制页的 **日志** 里有最近 500 行输出。
+
+## 常见问题
+
+**适合哪些人？**
+
+官方的 [Remote Control](https://code.claude.com/docs/en/remote-control) 只能在 Claude Code 通过 claude.ai 登录 Claude 订阅账号时使用：不支持 API Key，也不支持 Amazon Bedrock、Microsoft Foundry，以及把 `ANTHROPIC_BASE_URL` 指向 Anthropic 官方 API 以外地址的情况。ccdr 不关心 Claude Code 用什么方式连到模型，只要你 Mac 上的 Claude Code Desktop 能正常工作就行。所以下面这些用户尤其适合：
+
+- 使用第三方 API 服务（比如 Vercel、OpenRouter、Azure）的用户；
+- 使用企业自建 LLM Gateway 的用户；
+- 通过兼容接口使用 DeepSeek、GLM、Kimi 等开源模型的用户；
+- 使用本地部署模型的用户。
+
+**公司不允许用 Remote Control，或者不允许在自己的设备上登录 Claude，能用吗？**
+
+配对的设备从不登录 Claude，只和你的 Mac 通信。获得公司许可后，可以在内网里使用。ccdr 也能配置外部访问地址，但这条路和其中的数据安全需要你自己保证。
+
+**为什么不直接 SSH 回去用 Claude Code CLI？**
+
+- **接管正在运行的会话，而不是另开一份。** 用 `claude --resume` 可以恢复对话，但那是从保存的记录另起一个新进程：桌面应用里正在等的审批和提问，它回答不了，还在进行的那一轮，它也跟不上。
+- **保留你用 Claude Code Desktop 的理由。** 可以逐行评论的改动对比、浏览器预览、并排面板、连接器、PR 自动修复和合并这些，CLI 里没有。ccdr 配合桌面应用使用，回到电脑前一切都还在原处。
+- **在手机上点按钮，而不是敲终端。** 手机上的终端很难按 Esc、Shift+Tab 和方向键，字也小。
+- **不用开放 SSH，还会主动提醒你。** 配对的设备只能操作 Claude 会话，拿不到 Mac 的 shell；Claude 需要你或干完活时会推送通知。
+
+**为什么不用自己启动 Claude Code 的远程工具？**
+
+这类工具在终端里运行 Claude Code，或者通过 `claude -p`、Agent SDK 驱动它，会话是另起的一套。ccdr 直接操作你已经在用的 Claude Code Desktop，手机上做的事回到桌面应用里都看得到，反过来也一样，也不需要另外的账号或中继服务。
+
+**会违反 Anthropic 的用户协议吗？**
+
+ccdr 只是把桌面应用里显示的内容转过来、让你在里面操作，不反向代理 Claude Code，也不共享你的账号，尽量不违反 Anthropic 的用户协议。具体适用哪些条款，请自行确认。
 
 ## 开发
 
