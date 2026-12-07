@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { call } from '../api/http';
 import { ago, elapsed } from '../domain/format';
 import { language } from '../domain/prefs';
-import { DeviceTime, type PairCodeData } from '../features/settings/devices';
+import { DeviceTime, groupCode, type PairCodeData } from '../features/settings/devices';
 import { useT } from '../i18n';
 import { useAct } from '../ui/act';
 import { copyText } from '../ui/copy';
@@ -14,7 +14,6 @@ import { Ic, PageHead, Problem, Section, Skeleton } from './ui';
 
 type PasswordStatus = { enabled: boolean; updatedAt: number | null };
 const lifetime = 10 * 60 * 1000;
-const groupCode = (code: string) => code.length === 8 ? code.slice(0, 4) + '·' + code.slice(4) : code;
 
 function PairNow() {
   const t = useT();

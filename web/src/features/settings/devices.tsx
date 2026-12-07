@@ -8,6 +8,7 @@ import { useAct } from '../../ui/act';
 import { Button } from '../../ui/button';
 import { Options } from '../../ui/controls';
 import { copyText } from '../../ui/copy';
+import { Icon } from '../../ui/icon';
 import { toast } from '../../ui/toast';
 
 type Device = {
@@ -141,9 +142,13 @@ export function DeviceList({ actions, queryKey, refreshEvery }: {
   </>;
 }
 
+const lifetime = 10 * 60 * 1000;
 const loopbackLink = (url: string) => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url);
+/** Eight-character codes read and type more easily as two groups of four. */
+export const groupCode = (code: string) => code.length === 8 ? code.slice(0, 4) + '·' + code.slice(4) : code;
 
-export function PairCode({ issue, showLocal = false }: { issue: () => Promise<PairCodeData>; showLocal?: boolean }) {
+/** The same card as the control page: QR on the side, then the code, its countdown, the link and what to do with it. */
+export function PairCode({ issue }: { issue: () => Promise<PairCodeData> }) {
   const t = useT();
   const { busy, run } = useAct();
   const [pair, setPair] = useState<PairCodeData | null>(null);
@@ -160,45 +165,35 @@ export function PairCode({ issue, showLocal = false }: { issue: () => Promise<Pa
     const timer = setInterval(() => {
       const remaining = pair.expiresAt - Date.now();
       setLeft(remaining);
-      if (remaining <= 0 && !document.hidden) {
-        clearInterval(timer);
-        make();
-      }
+      if (remaining <= 0) { clearInterval(timer); if (!document.hidden) make(); else setPair(null); }
     }, 1000);
     return () => clearInterval(timer);
   }, [pair]); // A new code starts a new countdown.
 
-  const generate = <div className="fd"><div className="h add-row"><div>{t('devices.add')}<small>{t('devices.addHint')}</small></div><Button small kind="primary" busy={busy} onClick={make}>{t('devices.make')}</Button></div></div>;
-  if (!pair || (showLocal && left <= 0)) return generate;
+  const link = pair && (pair.links.find(l => l.kind === kind) ?? pair.links.find(l => l.kind === 'public') ?? pair.links[0]);
+  if (!pair || !link) return <div className="fd"><div className="h add-row"><div>{t('devices.add')}<small>{t('devices.addHint')}</small></div>
+    <Button small kind="primary" busy={busy} onClick={make}>{t('devices.make')}</Button></div></div>;
 
-  // A loopback link opens only on the computer itself; a "local" link on a LAN address works for other devices.
-  const links = showLocal ? pair.links : pair.links.filter(link => !loopbackLink(link.url));
-  const link = links.find(item => item.kind === kind) ?? links[0];
-  const copyCode = () => pair.code && void copyText(pair.code).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
-  // The code and its countdown sit in one row with the copy button, like every other settings row; the guidance goes under the card.
-  const codeRow = (copy: string, onCopy: () => void) => (
-    <div className="h">
-      <div>{pair.code && <span className="pair-code-value mono">{pair.code}</span>}<small>{t('devices.left', { time: elapsed(left) })}</small></div>
-      <Button small onClick={onCopy}>{copy}</Button>
-    </div>
-  );
-  if (!link) return <>
-    <div className="fd">{codeRow(t('devices.copyCode'), copyCode)}</div>
-    <p className="hint foot">{t('devices.onlyHere')}</p>
-  </>;
-
-  const copyLink = () => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
+  const copy = () => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
   return <>
-    <div className="fd pair">
-      {links.length > 1 && <Options label={t('devices.address')} value={link.kind} onPick={setKind}
-        options={links.map(item => ({ id: item.kind, name: showLocal
-          ? t(item.kind === 'public' ? 'devices.publicLink' : 'devices.localLink', { host: item.label })
-          : item.label }))} />}
-      {link.qr && <div className="qr"><img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} /></div>}
-      <p className="pair-url mono">{showLocal ? <a href={link.url}>{link.url}</a> : link.url}</p>
-      {codeRow(t('devices.copy'), copyLink)}
+    <div className="fd pairc">
+      <div className="qr">{link.qr && <img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
+      <div className="pair-info">
+        <div className="cap">{t('admin.pair.scan')}</div>
+        {pair.code && <div className="pair-code-value mono" aria-label={pair.code}>{groupCode(pair.code)}</div>}
+        <div className="pair-timer"><span className="pair-bar"><i style={{ width: `${Math.max(0, Math.min(100, left / lifetime * 100))}%` }} /></span>
+          {t('admin.pair.left', { time: elapsed(Math.max(left, 0)) })}</div>
+        {pair.links.length > 1 && <Options label={t('devices.address')} value={link.kind} onPick={setKind}
+          options={pair.links.map(l => ({ id: l.kind, name: t(l.kind === 'public' ? 'admin.pair.public' : 'admin.pair.local') }))} />}
+        <div className="pair-url mono">{link.url}</div>
+        <div className="pair-acts">
+          <Button small onClick={copy}><Icon name="copy" small />{t('devices.copy')}</Button>
+          <Button small disabled={busy} onClick={make}>{t('admin.pair.another')}</Button>
+        </div>
+        <p className="pair-warn">{t('devices.warn')}</p>
+      </div>
     </div>
-    <p className="hint foot">{t('devices.scanWarn')}</p>
+    {pair.links.every(l => loopbackLink(l.url)) && <p className="hint foot">{t('devices.onlyHere')}</p>}
   </>;
 }
 
