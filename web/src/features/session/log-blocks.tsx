@@ -48,14 +48,14 @@ function Note({ b }: { b: Extract<Block, { k: 'note' }> }) {
   const t = useT(), title = b.kind === 'peer' && b.title ? t('log.note.peerNamed', { name: b.title }) : t(`log.note.${b.kind}`);
   if (b.kind === 'attachment') return <div className="nt">{title} <span className="mono">{b.text}</span></div>;
   if (b.kind === 'retry') return <div className="nt" role="status">{title}{': '}{b.text}</div>;
-  return <details className="nt"><summary>{title}</summary><pre>{b.text}</pre></details>;
+  return <details className="nt"><summary><Icon name="cv" />{title}</summary><pre>{b.text}</pre></details>;
 }
 const One = memo(({ b }: { b: Block }) => {
   const t = useT(), id = useContext(Session), onWidgetPrompt = useContext(WidgetPrompt);
   switch (b.k) {
     case 'prompt': {
       const { paths, text } = splitAttachments(b.text);
-      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <details key={i} className="ps"><summary>{t('log.pasted', { n: p.split('\n').length })}</summary><pre tabIndex={0}>{p}</pre></details>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
+      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <details key={i} className="ps"><summary><Icon name="cv" />{t('log.pasted', { n: p.split('\n').length })}</summary><pre tabIndex={0}>{p}</pre></details>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
     }
     case 'text': return <div className="tx"><Markdown text={b.md} /></div>;
     case 'steps': return <StepGroup b={b} />;
