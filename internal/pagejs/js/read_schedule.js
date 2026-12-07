@@ -1,10 +1,20 @@
-return (async (id) => {
-  const { CoworkScheduledTasks: api, LocalSessions: sessions } = window['claude.web'];
-  const tasks = await api.getAllScheduledTasks();
-  if (id !== undefined) {
-    const task = tasks.find(task => task.id === id);
+return (async (key) => {
+  const web = window['claude.web'];
+  const sessions = web?.LocalSessions;
+  // The Code tab and Cowork keep separate lists whose task IDs are unique only within the list,
+  // so every task travels as "<list>:<id>". A bare ID is an older Cowork ID.
+  const lists = [['code', web?.CCDScheduledTasks], ['cowork', web?.CoworkScheduledTasks]]
+    .filter(([, api]) => typeof api?.getAllScheduledTasks === 'function');
+  const read = await Promise.allSettled(lists.map(async ([source, api]) => ({ source, api, tasks: await api.getAllScheduledTasks() })));
+  const ready = read.filter(item => item.status === 'fulfilled').map(item => item.value);
+  if (!ready.length && read.length) throw read[0].reason;
+  if (key !== undefined) {
+    const at = key.indexOf(':');
+    const [source, id] = at > 0 ? [key.slice(0, at), key.slice(at + 1)] : ['cowork', key];
+    const task = ready.find(list => list.source === source)?.tasks.find(task => task.id === id);
     return task ? { enabled: task.enabled, canChange: !task.migratedToRemote && !task.migratedToRemoteAt } : null;
   }
+  const tasks = ready.flatMap(({ source, api, tasks }) => tasks.map(task => ({ source, api, task })));
   if (!tasks.length) return [];
   const date = value => {
     const ms = typeof value === 'string' ? Date.parse(value) : value;
@@ -35,7 +45,7 @@ return (async (id) => {
   }
 
   // The task snapshot carries lastRunAt, while scheduled Code sessions carry the task ID.
-  const snapshot = tasks.some(task => date(task.lastRunAt) !== null)
+  const snapshot = tasks.some(({ task }) => date(task.lastRunAt) !== null)
     ? await sessions?.getSessionList?.().catch(() => null)
     : null;
   const byTask = new Map();
@@ -52,9 +62,9 @@ return (async (id) => {
     byTask.set(session.scheduledTaskId, runs);
   }
 
-  return Promise.all(tasks.map(async task => {
+  return Promise.all(tasks.map(async ({ source, api, task }) => {
     const lastAt = date(task.lastRunAt);
-    const runs = byTask.get(task.id) ?? [];
+    const runs = [...(byTask.get(task.id) ?? [])];
     const history = task.watcherDescription !== undefined || task.watcherMcpTools !== undefined
       ? (await api.getWatcherHistory?.(task.id).catch(() => null)) ?? null
       : [];
@@ -71,7 +81,8 @@ return (async (id) => {
     if (lastAt !== null) addRun(runs, { at: lastAt, result: 'unknown', sessionId: null, summary: null });
     runs.sort((a, b) => b.at - a.at);
     return {
-      id: task.id, name: task.displayName || task.id, prompt: task.prompt ?? null,
+      id: source + ':' + task.id, source, name: task.displayName || task.id, prompt: task.prompt ?? null,
+      description: task.description || null, cwd: task.cwd || null,
       schedule: task.cronHumanReadable ?? null, fireAt: date(task.fireAt), nextAt: date(task.nextRunAt),
       enabled: task.enabled, canChange: !task.migratedToRemote && !task.migratedToRemoteAt,
       historyUnavailable: history === null || (lastAt !== null && (!snapshot || snapshot.archivedPending === true)),

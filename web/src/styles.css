@@ -201,3 +201,4 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .pair-warn{margin-top:10px!important;color:var(--faint);font-size:12px;line-height:17px}
 .m .pairc{grid-template-columns:1fr;justify-items:center;gap:16px;text-align:center}.m .pairc .qr{width:188px;height:188px;padding:12px;border-radius:16px}.m .pair-timer,.m .pair-acts{justify-content:center}.m .pair-info{width:100%}.m .pair-acts .bt{flex:1}
 .m .pair-warn,.m .pair-info .cap{text-wrap:balance}
+.err-text{color:var(--stop)}

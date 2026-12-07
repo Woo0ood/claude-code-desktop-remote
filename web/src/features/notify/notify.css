@@ -1,4 +1,3 @@
 .sqi.notify { background: var(--stopf); }
 .notifications .h { overflow-wrap: anywhere; }
 .row-acts { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.err-text { color: var(--stop); }

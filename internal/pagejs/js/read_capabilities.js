@@ -1,5 +1,5 @@
 const sessions = window['claude.web']?.LocalSessions;
-const schedule = window['claude.web']?.CoworkScheduledTasks;
+const schedules = [window['claude.web']?.CCDScheduledTasks, window['claude.web']?.CoworkScheduledTasks];
 const resume = window['claude.web']?.LimitAutoResume;
 const getContextUsageSummary = typeof sessions?.getContextUsageSummary === 'function';
 const getContextUsage = typeof sessions?.getContextUsage === 'function';
@@ -30,8 +30,8 @@ return {
   forkSession: typeof sessions?.forkSession === 'function',
   getTaskOutput: typeof sessions?.getTaskOutput === 'function',
   stopTask: typeof sessions?.stopTask === 'function',
-  getAllScheduledTasks: typeof schedule?.getAllScheduledTasks === 'function',
-  updateScheduledTaskStatus: typeof schedule?.updateScheduledTaskStatus === 'function',
+  getAllScheduledTasks: schedules.some(api => typeof api?.getAllScheduledTasks === 'function'),
+  updateScheduledTaskStatus: schedules.some(api => typeof api?.updateScheduledTaskStatus === 'function'),
   getSessionCliMcpServers: typeof sessions?.getSessionCliMcpServers === 'function',
   mcpReconnect: typeof sessions?.mcpReconnect === 'function',
   mcpEnableServer: typeof sessions?.mcpEnableServer === 'function',

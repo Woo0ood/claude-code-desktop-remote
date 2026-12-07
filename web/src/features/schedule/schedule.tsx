@@ -10,16 +10,15 @@ import { Icon } from '../../ui/icon';
 import { SheetPage } from '../../ui/page';
 import './schedule.css';
 
-type Run = {
-  at: number;
-  sessionId: string | null;
-  summary: string | null;
-  result: 'running' | 'failed' | 'stopped' | 'waiting' | 'skipped' | 'missed' | 'unknown';
-};
+type Result = 'running' | 'failed' | 'stopped' | 'waiting' | 'skipped' | 'missed' | 'unknown';
+type Run = { at: number; sessionId: string | null; summary: string | null; result: Result };
 type Task = {
   id: string;
+  source?: 'code' | 'cowork';
   name: string;
+  description?: string | null;
   prompt: string | null;
+  cwd?: string | null;
   schedule: string | null;
   fireAt: number | null;
   nextAt: number | null;
@@ -31,20 +30,32 @@ type Task = {
 type Schedule = { tasks: Task[] };
 const PATH = '/api/ext/schedule';
 const KEY = ['schedule'] as const;
-const RESULT: Record<Run['result'], Key> = {
+const RESULT: Record<Exclude<Result, 'unknown'>, Key> = {
   running: 'schedule.result.running', failed: 'schedule.result.failed', stopped: 'schedule.result.stopped',
   waiting: 'schedule.result.waiting', skipped: 'schedule.result.skipped', missed: 'schedule.result.missed',
-  unknown: 'schedule.result.unknown',
 };
 
-function RunTime({ at }: { at: number }) {
-  const date = new Date(at);
-  return <time dateTime={date.toISOString()}>{date.toLocaleString(language(), { dateStyle: 'medium', timeStyle: 'short' })}</time>;
+/** "Today 03:01", "Tomorrow 03:01", or a short date with the time. */
+function When({ at }: { at: number }) {
+  const t = useT(), date = new Date(at), lang = language();
+  const time = date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toDateString(); };
+  const text = date.toDateString() === day(0) ? t('schedule.today', { time })
+    : date.toDateString() === day(1) ? t('schedule.tomorrow', { time })
+    : date.toDateString() === day(-1) ? t('schedule.yesterday', { time })
+    : date.toLocaleString(lang, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return <time dateTime={date.toISOString()}>{text}</time>;
+}
+
+function Status({ result }: { result: Result }) {
+  const t = useT();
+  return result === 'unknown' ? null : <span className={'sched-chip ' + result}>{t(RESULT[result])}</span>;
 }
 
 function TaskRow({ task }: { task: Task }) {
   const t = useT(), client = useQueryClient(), details = useId();
-  const [open, setOpen] = useState(false), last = task.runs[0];
+  const [open, setOpen] = useState(false);
+  const last = task.runs[0];
   const change = useMutation({
     networkMode: 'always',
     mutationFn: (enabled: boolean) => call<{ id: string; enabled: boolean }>(PATH + '/status', { body: { id: task.id, enabled } }),
@@ -56,39 +67,49 @@ function TaskRow({ task }: { task: Task }) {
     },
     onSettled: () => client.invalidateQueries({ queryKey: KEY }),
   });
-  const action = t(task.enabled ? 'schedule.pause' : 'schedule.resume', { name: task.name });
+
   return (
-    <li className="schedule-task">
-      <div className="schedule-row">
-        <button className="ln schedule-summary" type="button" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>
-          <span className="grow">
+    <li className={task.enabled ? 'sched-task' : 'sched-task off'}>
+      <div className="sched-row">
+        <button className="sched-sum" type="button" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>
+          <span className="sched-name">
             <b>{task.name}</b>
-            {task.prompt && !open && <small className="one">{task.prompt}</small>}
-            <small>{task.enabled && task.nextAt !== null ? <>{t('schedule.next')} <RunTime at={task.nextAt} /></>
-              : t(task.enabled ? 'schedule.noNext' : 'schedule.paused')}</small>
-            <small className="one">{last ? <>{t('schedule.last')} <RunTime at={last.at} /> · {last.result === 'unknown' && last.summary ? last.summary : t(RESULT[last.result])}</>
-              : t(task.historyUnavailable ? 'schedule.historyError' : 'schedule.noRuns')}</small>
+            {task.source === 'cowork' && <span className="sched-tag">Cowork</span>}
           </span>
-          <Icon name={open ? 'dn' : 'cv'} small />
+          <span className="sched-meta">
+            {task.enabled
+              ? task.nextAt !== null ? <>{t('schedule.next')} <When at={task.nextAt} /></> : t('schedule.noNext')
+              : <span className="sched-tag">{t('schedule.paused')}</span>}
+            {last && <>
+              {task.enabled && <span className="sched-dot" aria-hidden="true">·</span>}
+              {t('schedule.last')} <When at={last.at} /> <Status result={last.result} />
+            </>}
+          </span>
         </button>
-        {task.canChange && <div className="schedule-switch">
-          <Switch on={task.enabled} label={action} disabled={change.isPending} onChange={enabled => change.mutate(enabled)} />
-          <span aria-hidden="true">{t(task.enabled ? 'schedule.pauseShort' : 'schedule.resumeShort')}</span>
-        </div>}
+        <Icon name={open ? 'dn' : 'cv'} small />
+        {task.canChange && <Switch on={task.enabled} label={t(task.enabled ? 'schedule.pause' : 'schedule.resume', { name: task.name })}
+          disabled={change.isPending} onChange={enabled => change.mutate(enabled)} />}
       </div>
-      {change.isError && <p className="err schedule-error" role="alert">{t('schedule.changeError')}</p>}
-      <div className="schedule-detail" id={details} hidden={!open}>
+      {change.isError && <p className="err sched-err" role="alert">{t('schedule.changeError')}</p>}
+      <div className="sched-detail" id={details} hidden={!open}>
+        {task.description && <p className="sched-desc">{task.description}</p>}
         {!task.canChange && <p className="hint">{t('schedule.manageOnComputer')}</p>}
+        <dl className="sched-facts">
+          <dt>{t('schedule.timing')}</dt>
+          <dd>{task.schedule || (task.fireAt !== null ? <When at={task.fireAt} /> : t('schedule.noTiming'))}</dd>
+          {task.cwd && <><dt>{t('schedule.cwd')}</dt><dd className="mono path" title={task.cwd}><span dir="ltr">{task.cwd}</span></dd></>}
+        </dl>
         <h3>{t('schedule.prompt')}</h3>
-        <p className="scr">{task.prompt ?? t('schedule.noPrompt')}</p>
-        <h3>{t('schedule.timing')}</h3>
-        <p>{task.schedule || (task.fireAt !== null ? <RunTime at={task.fireAt} /> : t('schedule.noTiming'))}</p>
+        {task.prompt ? <pre className="sched-prompt">{task.prompt}</pre> : <p className="hint">{t('schedule.noPrompt')}</p>}
         <h3>{t('schedule.recent')}</h3>
-        {task.runs.length > 0 && <ul role="list">
+        {task.runs.length > 0 && <ul className="sched-runs" role="list">
           {task.runs.map((run, i) => <li key={i}>
-            <RunTime at={run.at} /> {(run.result !== 'unknown' || !run.summary) && <span className="dim">{t(RESULT[run.result])}</span>}
-            {run.sessionId && <Link className="bt sm" aria-label={t('schedule.openRunAt', { at: new Date(run.at).toLocaleString(language()) })} to={`/s/${encodeURIComponent(run.sessionId)}`}>{t('schedule.openRun')}</Link>}
-            {run.summary && <span className="schedule-result dim">{run.summary}</span>}
+            <span className="sched-run-main">
+              <span className="sched-run-head"><When at={run.at} /><Status result={run.result} /></span>
+              {run.summary && <span className="sched-run-sum">{run.summary}</span>}
+            </span>
+            {run.sessionId && <Link className="bt sm" to={`/s/${encodeURIComponent(run.sessionId)}`}
+              aria-label={t('schedule.openRunAt', { at: new Date(run.at).toLocaleString(language()) })}>{t('schedule.openRun')}</Link>}
           </li>)}
         </ul>}
         {task.historyUnavailable && <p className="hint">{t('schedule.historyError')}</p>}
@@ -101,19 +122,25 @@ function TaskRow({ task }: { task: Task }) {
 export function SchedulePage() {
   const t = useT();
   const query = useQuery({ queryKey: KEY, queryFn: ({ signal }) => call<Schedule>(PATH, { signal }), retry: false });
-  if (query.isPending) return <p className="hint" role="status">{t('schedule.loading')}</p>;
-  return (
-    <>
-      {query.isError && <div className="fd">
-        <p className="err" role="status">{t('schedule.readError')}</p>
-        <Button small onClick={() => void query.refetch()} disabled={query.isFetching}>{t('ui.retry')}</Button>
-      </div>}
-      {!!query.data?.tasks?.length && <ul className="gl schedule-list" role="list" aria-label={t('schedule.title')}>
-        {query.data.tasks.map(task => <TaskRow key={task.id} task={task} />)}
-      </ul>}
-      {!query.isError && !query.data?.tasks?.length && <p className="hint">{t('schedule.empty')}</p>}
-    </>
-  );
+  const tasks = [...(query.data?.tasks ?? [])].sort((a, b) =>
+    Number(b.enabled) - Number(a.enabled) || (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
+
+  if (query.isPending) return <div className="fd"><div className="h"><span className="dim" role="status">{t('schedule.loading')}</span></div></div>;
+  if (query.isError) return <div className="fd"><div className="h">
+    <div className="err-text" role="alert">{t('schedule.readError')}</div>
+    <Button small busy={query.isFetching} onClick={() => void query.refetch()}>{t('ui.retry')}</Button>
+  </div></div>;
+  if (!tasks.length) return <div className="sched-empty">
+    <span className="sched-empty-icon"><Icon name="clock" /></span>
+    <b>{t('schedule.emptyTitle')}</b>
+    <p>{t('schedule.empty')}</p>
+  </div>;
+  return <>
+    <ul className="gl sched-list" role="list" aria-label={t('schedule.title')}>
+      {tasks.map(task => <TaskRow key={task.id} task={task} />)}
+    </ul>
+    <p className="hint foot">{t('schedule.foot')}</p>
+  </>;
 }
 
 /** Scheduled tasks as a page of their own, opened from the session list. */
