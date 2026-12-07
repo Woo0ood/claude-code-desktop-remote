@@ -210,6 +210,10 @@ web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
 
 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，只写一行英文，比如 `feat(admin): add log filters`。每次提交前运行 `node scripts/leak-check.js --staged`，这个仓库是公开的。
 
+## 许可证
+
+ccdr 以 [MIT 许可证](LICENSE)发布。来自 Relaymote 的部分同样是 MIT 许可证，保留它自己的版权声明，见[致谢](#致谢)。
+
 ## 致谢
 
 ccdr 的灵感来自 [Relaymote](https://github.com/ashwarsadh/relaymote)（一个用手机和电脑操作 Claude 桌面应用 Code 标签页的客户端），部分 JavaScript 代码也来自这个项目，感谢 Relaymote 的贡献者们。Relaymote 以 MIT 许可证发布，它的许可证原文保存在 [`licenses/relaymote/LICENSE`](licenses/relaymote/LICENSE)。

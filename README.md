@@ -239,6 +239,11 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 line, for example `feat(admin): add log filters`. Run `node scripts/leak-check.js --staged` before each
 commit; this repository is public.
 
+## License
+
+ccdr is released under the [MIT License](LICENSE). The parts that come from Relaymote are also under the MIT
+License, with their own copyright notice; see [Acknowledgments](#acknowledgments).
+
 ## Acknowledgments
 
 ccdr is inspired by [Relaymote](https://github.com/ashwarsadh/relaymote), a phone and desktop client for the
