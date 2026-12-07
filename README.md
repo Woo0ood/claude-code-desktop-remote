@@ -45,6 +45,19 @@ only outside service it talks to is your browser's push service, for notificatio
 - **Nothing in the cloud.** ccdr is one small program on your Mac with its pages built in. The only outside service involved is your browser’s push service, for notifications.
 - **You decide who gets in.** Devices pair with a one-time code or a password you set, any of them can be removed at once, and the control page opens only on the Mac itself.
 
+## Who it suits best
+
+The official [Remote Control](https://code.claude.com/docs/en/remote-control) only works when Claude Code signs in with a Claude subscription
+through claude.ai. It does not support API keys, and it is unavailable through Amazon Bedrock, Microsoft Foundry,
+or an `ANTHROPIC_BASE_URL` that points anywhere other than Anthropic’s API. ccdr does not care how Claude Code
+reaches its model: if Claude Code Desktop on your Mac works with your setup, ccdr works with it too. That makes it a
+good fit if you use:
+
+- a third-party API service, such as Vercel, OpenRouter or Azure;
+- your company’s own LLM gateway;
+- open models through compatible APIs, such as DeepSeek, GLM or Kimi;
+- models you run locally.
+
 ## How it works
 
 ```

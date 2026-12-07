@@ -43,6 +43,15 @@
 - **不经过任何云服务。** ccdr 是 Mac 上的一个小程序，网页就打包在里面。唯一涉及的外部服务是浏览器的推送服务，用来发通知。
 - **谁能连进来由你决定。** 设备用一次性配对码或你设置的密码配对，每台设备都可以随时移除，控制页只能在这台 Mac 上打开。
 
+## 最适合谁
+
+官方的 [Remote Control](https://code.claude.com/docs/en/remote-control) 只能在 Claude Code 通过 claude.ai 登录 Claude 订阅账号时使用：不支持 API Key，也不支持 Amazon Bedrock、Microsoft Foundry，以及把 `ANTHROPIC_BASE_URL` 指向 Anthropic 官方 API 以外地址的情况。ccdr 不关心 Claude Code 用什么方式连到模型：只要你 Mac 上的 Claude Code Desktop 能在你的配置下正常工作，ccdr 就能用。所以下面这些用户尤其适合用 ccdr：
+
+- 使用第三方 API 服务（比如 Vercel、OpenRouter、Azure）的用户；
+- 使用企业自建 LLM Gateway 的用户；
+- 通过兼容接口使用 DeepSeek、GLM、Kimi 等开源模型的用户；
+- 使用本地部署模型的用户。
+
 ## 工作原理
 
 ```
