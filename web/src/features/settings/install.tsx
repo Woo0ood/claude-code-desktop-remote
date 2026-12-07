@@ -15,5 +15,5 @@ export function Install() {
     <ol className="install-steps"><li>{t('install.ios1')}</li><li>{t('install.ios2')}</li><li>{t('install.ios3')}</li></ol>
     <p className="install-note">{t('install.iosAgain')} <Link to="/settings/devices">{t('install.code')}</Link></p>
   </>;
-  return <div className="h"><div>{t('install.lead')}<small>{t('install.why')} {t('install.menu')}</small></div></div>;
+  return <div className="h"><div>{t('install.lead')}<small>{t('install.whyMenu')}</small></div></div>;
 }

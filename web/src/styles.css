@@ -187,4 +187,8 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .dev-list .ln .bt{flex:none}
 .pg>.fd+.gh{margin-top:22px}
 .m .add-row{flex-direction:column;align-items:stretch;gap:14px}.m .add-row .bt{width:100%}
-.pair-code-value{margin:8px 0 4px;font-size:22px;line-height:28px;font-weight:600;letter-spacing:.14em;color:var(--t);user-select:all}
+.pair-code-value{display:block;font-size:20px;line-height:26px;font-weight:600;letter-spacing:.08em;color:var(--ink);user-select:all}.d .pair-code-value{font-size:16px;line-height:22px}
+.foot{padding:0 16px;margin:-10px 0 18px}.d .foot{padding:0 11px;margin:-6px 0 12px}
+.pair .qr{margin:4px auto 10px}.fd>.pair-url{margin:0 0 12px;text-align:center;color:var(--dim);font-size:12px;line-height:17px;overflow-wrap:anywhere}.pair-url a{color:inherit}.pair>.seg{margin-bottom:12px}
+.m .notifications .h:has(.row-acts){flex-wrap:wrap}.m .notifications .row-acts{width:100%;justify-content:stretch}.m .notifications .row-acts .bt{flex:1}
+.pg>.foot+.gh{margin-top:22px}.sg .foot:last-child{margin-bottom:0}

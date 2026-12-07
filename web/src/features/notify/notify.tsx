@@ -40,36 +40,30 @@ export function Notify() {
   }, () => { setFeedback('notify.testFailed'); return true; });
   const sent = feedback === 'notify.testSent';
 
+  const title = t(cannotManage ? 'notify.unavailable' : push.busy && !push.on ? 'notify.checking' : push.on ? 'notify.on' : 'notify.off');
+  const detail = reason ? t(reasons[reason]) : push.on ? t('notify.testAll') : !cannotManage ? t('notify.why') : undefined;
+  const turnOn = () => { if (boot.isError) void boot.refetch(); else void updatePush('on', boot.data?.vapid); };
+
+  // One row like the other settings: what the state is, why, and the one action on the right.
   return (
     <div className="notifications">
-      <div className="gl">
-        <div className="ln">
-          <div className="grow" role="status">
-            <strong>{t(cannotManage ? 'notify.unavailable' : push.busy && !push.on ? 'notify.checking' : push.on ? 'notify.on' : 'notify.off')}</strong>
-            {reason && <small>{t(reasons[reason])}</small>}
-          </div>
-        </div>
-      </div>
-      {!cannotManage && (
-        <div className="ac">
-          {push.on ? <>
-            <Button disabled={busy || push.busy} onClick={test}>{t('notify.test')}</Button>
-            <Button disabled={busy || push.busy} onClick={() => { setFeedback(undefined); void updatePush('off'); }}>{t('notify.turnOff')}</Button>
-          </> : <Button kind="primary" busy={push.busy} disabled={boot.isPending} onClick={() => {
-            if (boot.isError) void boot.refetch();
-            else void updatePush('on', boot.data?.vapid);
-          }}>{t(boot.isError ? 'ui.retry' : 'notify.turnOn')}</Button>}
-        </div>
-      )}
-      {!reason && boot.isError && <p className="err" role="alert">{t('notify.key')}</p>}
-      {!reason && push.error && <p className="err" role="alert">{t(errors[push.error])}</p>}
+      <div className="fd"><div className="h" role="status">
+        <div>{title}{detail && <small>{detail}</small>}</div>
+        {!cannotManage && (push.on
+          ? <div className="row-acts">
+              <Button small disabled={busy || push.busy} onClick={test}>{t('notify.test')}</Button>
+              <Button small disabled={busy || push.busy} onClick={() => { setFeedback(undefined); void updatePush('off'); }}>{t('notify.turnOff')}</Button>
+            </div>
+          : <Button small kind="primary" busy={push.busy} disabled={boot.isPending} onClick={turnOn}>{t(boot.isError ? 'ui.retry' : 'notify.turnOn')}</Button>)}
+      </div></div>
+      {!reason && boot.isError && <p className="err foot" role="alert">{t('notify.key')}</p>}
+      {!reason && push.error && <p className="err foot" role="alert">{t(errors[push.error])}</p>}
+      {!reason && push.on && feedback && <p className={sent ? 'hint foot' : 'err foot'} role={sent ? 'status' : 'alert'}>{t(feedback)}</p>}
       {!reason && push.on && <>
-        {feedback && <p className={sent ? 'hint' : 'err'} role={sent ? 'status' : 'alert'}>{t(feedback)}</p>}
-        <p className="hint">{t('notify.testAll')}</p>
-        {config.isPending && <p className="hint" role="status">{t('notify.reading')}</p>}
-        {config.isError && <><p className="err" role="alert">{t('notify.readFailed')}</p><Button small busy={config.isFetching} onClick={() => void config.refetch()}>{t('ui.retry')}</Button></>}
+        {config.isPending && <p className="hint foot" role="status">{t('notify.reading')}</p>}
+        {config.isError && <div className="fd"><div className="h"><div className="err-text">{t('notify.readFailed')}</div>
+          <Button small busy={config.isFetching} onClick={() => void config.refetch()}>{t('ui.retry')}</Button></div></div>}
         {config.data && <>
-          <p className="hint">{t('notify.shared')}</p>
           <div className="gl" role="group" aria-label={t('notify.events')}>
             {(Object.keys(choices) as Event[]).map(event => (
               <div className="ln" key={event}>
@@ -78,6 +72,7 @@ export function Notify() {
               </div>
             ))}
           </div>
+          <p className="hint foot">{t('notify.shared')}</p>
         </>}
       </>}
     </div>

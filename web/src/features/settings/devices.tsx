@@ -175,35 +175,31 @@ export function PairCode({ issue, showLocal = false }: { issue: () => Promise<Pa
   const links = showLocal ? pair.links : pair.links.filter(link => !loopbackLink(link.url));
   const link = links.find(item => item.kind === kind) ?? links[0];
   const copyCode = () => pair.code && void copyText(pair.code).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
-  if (!link) return (
-    <div className="fd">
-      <p className="hint">{t('devices.onlyHere')}</p>
-      {pair.code && <p className="pair-code-value mono">{pair.code}</p>}
-      <p className="hint">{t('devices.left', { time: elapsed(left) })}</p>
-      {pair.code && <div className="ac one1"><Button onClick={copyCode}>{t('devices.copyCode')}</Button></div>}
-      <p className="hint">{t('devices.onlyHereHint')}</p>
+  // The code and its countdown sit in one row with the copy button, like every other settings row; the guidance goes under the card.
+  const codeRow = (copy: string, onCopy: () => void) => (
+    <div className="h">
+      <div>{pair.code && <span className="pair-code-value mono">{pair.code}</span>}<small>{t('devices.left', { time: elapsed(left) })}</small></div>
+      <Button small onClick={onCopy}>{copy}</Button>
     </div>
   );
+  if (!link) return <>
+    <div className="fd">{codeRow(t('devices.copyCode'), copyCode)}</div>
+    <p className="hint foot">{t('devices.onlyHere')}</p>
+  </>;
 
-  return (
-    <div className="fd">
-      <p className="hint">{t('devices.scan')}</p>
+  const copyLink = () => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
+  return <>
+    <div className="fd pair">
       {links.length > 1 && <Options label={t('devices.address')} value={link.kind} onPick={setKind}
         options={links.map(item => ({ id: item.kind, name: showLocal
           ? t(item.kind === 'public' ? 'devices.publicLink' : 'devices.localLink', { host: item.label })
           : item.label }))} />}
       {link.qr && <div className="qr"><img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} /></div>}
-      {pair.code && <p className="pair-code-value mono">{pair.code}</p>}
-      <p className="mono scr">{showLocal ? <a href={link.url}>{link.url}</a> : link.url}</p>
-      <p className="hint">{t('devices.left', { time: elapsed(left) })}</p>
-      <div className="ac one1">
-        <Button onClick={() => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }))}>
-          {t('devices.copy')}
-        </Button>
-      </div>
-      <p className="hint">{t('devices.warn')}</p>
+      <p className="pair-url mono">{showLocal ? <a href={link.url}>{link.url}</a> : link.url}</p>
+      {codeRow(t('devices.copy'), copyLink)}
     </div>
-  );
+    <p className="hint foot">{t('devices.scanWarn')}</p>
+  </>;
 }
 
 const phoneDevices: DeviceActions = {
