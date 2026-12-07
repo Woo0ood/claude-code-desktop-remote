@@ -1,0 +1,166 @@
+<p align="center">
+  <img src="web/public/icon.svg" width="88" height="88" alt="">
+</p>
+
+<h1 align="center">Claude Code Desktop Remote</h1>
+
+<p align="center">
+  在任何设备上继续使用 Mac 上的 Claude 桌面应用：<br>
+  离开电脑时也能看会话、批准请求、发起新任务。
+</p>
+
+<p align="center"><a href="README.md">English</a> · 简体中文</p>
+
+---
+
+`ccdr` 是一个跑在 Claude 桌面应用旁边的小服务。它通过 Claude 自带的主进程调试器读取和操作这个应用，并提供两个网页：
+
+- **客户端**：在手机、平板或另一台电脑上配对使用的网页应用，可以安装成 PWA；
+- **控制页**：只在这台 Mac 上打开的本地页面，用来配对设备、修改设置、查看日志。
+
+你的会话始终留在 Mac 上的 Claude 应用里，`ccdr` 只是把你在那里看到和做的事转过来。它唯一对接的外部服务是浏览器的推送服务，用来发通知。
+
+> Claude Code Desktop Remote 是独立项目，并非 Anthropic 出品，也不受其认可或支持。
+
+## 工作原理
+
+```
+  phone / laptop                     your Mac
+ ┌──────────────┐   HTTPS / LAN   ┌──────────────────────────────┐
+ │   client     │ ──────────────▶ │  ccdr  :8790  client          │
+ │  (browser)   │                 │        :8791  control page    │──▶ Claude desktop app
+ └──────────────┘                 │               (this Mac only) │    (debugger :6665)
+                                  └──────────────────────────────┘
+```
+
+- `ccdr` 只连接 `127.0.0.1` 上的 Claude 调试器，会话文件从 `~/Library/Application Support/Claude` 和 `~/.claude` 读取。
+- 往 Claude 窗口里输入之前，它会等你离开键盘鼠标一段时间（默认 120 秒），不会跟你抢着操作。
+- 推送通知走各家浏览器的标准 Web Push 服务。
+
+## 功能
+
+**客户端**
+
+- 按项目分组的会话列表，实时显示状态：运行中、等你处理、已完成
+- 完整的对话记录、工具输出、文件改动和 Pull Request
+- 批准或拒绝权限请求、回答问题、停止运行
+- 在任意项目里发起新任务，可选模型、思考强度和权限模式
+- 任务、定时任务、MCP 服务器、回退、搜索和用量
+- Claude 需要你或任务完成时推送通知，可以安装成应用
+
+**控制页**（`http://127.0.0.1:8791`，只能在这台 Mac 上打开）
+
+- 概览：Claude 连接状态、客户端地址和会话动态
+- 用一次性配对码和二维码，或永久配对密码来配对设备；可以重命名、发测试通知、移除设备
+- 保存后立即生效的设置：公网地址、调试端口、操作前等待空闲时间、通知、新建任务的默认值
+- 最近的日志，支持筛选和搜索
+
+## 环境要求
+
+- macOS，并装有 Claude 桌面应用
+- 从源码编译需要 Go 1.26.3 或更高版本，以及 Node.js 22
+
+## 快速开始
+
+**1. 编译**
+
+```bash
+cd web && npm ci && cd ..
+```
+
+```bash
+make build
+```
+
+这一步会先构建网页，再把它们打包进同一个可执行文件 `bin/ccdr`。
+
+**2. 打开 Claude 的调试器**
+
+**Developer** 菜单只在开发者模式下才会出现。第一次使用时，先在 Claude 桌面应用里选择 **Help › Troubleshooting › Enable Developer Mode** 打开开发者模式。
+
+然后选择 **Developer › Enable Main Process Debugger**，菜单项上会显示它打开的端口（默认 `localhost:6665`）。每次重启 Claude 后都要再做一次这一步。
+
+**3. 运行**
+
+```bash
+./bin/ccdr
+```
+
+可以用 `./bin/ccdr --probe` 检查连接，它会打印找到的 Claude 窗口 ID。
+
+**4. 配对设备**
+
+在 Mac 上打开 `http://127.0.0.1:8791`，进入 **设备与配对**，点 **生成配对码**。用新设备扫二维码，或在新设备上打开客户端地址后输入配对码。配对码只能用一次，10 分钟后失效。
+
+## 在其他设备上使用
+
+客户端默认监听 `127.0.0.1:8790`，只有这台 Mac 自己能打开。
+
+- **在局域网内：** 在 `~/.ccdr/settings.json` 里把 `appAddr` 设成 Mac 的局域网地址，比如 `192.168.1.20:8790`，然后重启 `ccdr`。配对链接会随之使用这个地址。
+- **在任何网络下：** 先自行让客户端端口可以从外网访问，比如通过你自己的域名、反向代理或 VPN，再把这个地址填进控制页设置里的 **公网地址**。`ccdr` 不提供外网访问，只用这个地址生成配对链接和二维码，并接受这个域名的请求。凡是离开本地网络的访问，都请使用 HTTPS。
+
+如果 `ccdr` 前面有反向代理，把代理的地址写进 `trustedProxies`，这样限流和设备记录才会用到真实的客户端 IP。
+
+## 配置
+
+设置保存在 `~/.ccdr/settings.json`。大部分项可以在控制页里修改，控制页会写入这个文件，并且不用重启就生效。
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `appAddr` | `127.0.0.1:8790` | 客户端监听的地址 |
+| `adminAddr` | `127.0.0.1:8791` | 控制页地址，必须在 `127.0.0.1` 上 |
+| `cdpPort` | `6665` | Claude 主进程调试器的端口 |
+| `idleGateSeconds` | `120` | 往 Claude 输入前需要的空闲时间，`0` 表示不等 |
+| `remote.publicUrl` | 无 | 客户端的公网地址，比如 `https://ccdr.example.com` |
+| `newSession` | 跟随 Claude | 新任务默认的 `model`、`effort` 和 `instructions` |
+| `notifications.pushSubject` | 公网地址 | 发给推送服务的联系方式（`mailto:` 或 `https://`） |
+| `trustedProxies` | 无 | 客户端前面的反向代理的 IP 或 CIDR |
+
+环境变量会覆盖配置文件：`CCDR_HOME`（数据目录，默认 `~/.ccdr`）、`CCDR_APP_ADDR`、`CCDR_ADMIN_ADDR`、`CCDR_WEB_DIST`、`CCDR_CLAUDE_APP_DIR` 和 `CLAUDE_CONFIG_DIR`。
+
+## 命令行
+
+| 参数 | 作用 |
+| --- | --- |
+| `--client-port N` | 客户端改用端口 `N`，不用配置里的端口 |
+| `--admin-port N` | 控制页改用端口 `N`（仍然只监听 `127.0.0.1`） |
+| `--probe` | 检查和 Claude 的连接后退出；加上 `--cdp-port N` 可以换一个调试端口试 |
+| `--version` | 打印版本号后退出 |
+
+优先级：命令行参数 > 环境变量 > `settings.json`。
+
+## 安全
+
+已配对的设备能做你在 Claude 应用里能做的一切，包括在你的 Mac 上运行命令。配对一台设备，就相当于把键盘交给它。
+
+- 控制页只接受发往它自己端口上 `127.0.0.1` 或 `localhost` 的请求，所有修改都必须是带 CSRF 令牌的同源请求。
+- 客户端只接受发往已配置主机（`appAddr`、本机地址和公网地址）的请求，所有接口都要求已配对的设备。
+- 配对码只能用一次，10 分钟后失效，并有频率限制。移除设备后它会立即退出。
+- `ccdr` 的数据保存在 `~/.ccdr`，除了本机的 Claude 调试器和浏览器推送服务，不会对外发起任何连接。
+
+## 排障
+
+- **“连不上 Claude”：** 重新打开调试器（第 2 步），并确认设置里的端口和 Claude 菜单上显示的一致。
+- **`address already in use`：** 8790 或 8791 被别的程序占用了。停掉它，或者换端口启动，比如 `./bin/ccdr --client-port 8794 --admin-port 8795`。
+- **设备在外网连不上：** 确认公网地址在那个网络下能打开客户端，并且和设置里填的完全一致。
+- **终端里看不出问题：** 控制页的 **日志** 里有最近 500 行输出。
+
+## 开发
+
+```
+cmd/ccdr          入口和服务装配
+internal/admin    控制页接口
+internal/httpapi  客户端接口
+internal/desktop  通过调试器读取和操作 Claude 应用
+internal/auth     配对、设备和请求校验
+web/src           客户端（app.tsx）和控制页（admin.tsx、admin/）
+```
+
+| 命令 | 作用 |
+| --- | --- |
+| `make build` | 构建网页和可执行文件 |
+| `make test` | 运行 Go 测试 |
+| `make web` | 只构建网页 |
+| `make leak` | 扫描受版本管理的文件里有没有密钥和个人信息 |
+
+提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，只写一行英文，比如 `feat(admin): add log filters`。每次提交前运行 `node scripts/leak-check.js --staged`，这个仓库是公开的。
