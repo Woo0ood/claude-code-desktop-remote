@@ -107,6 +107,12 @@ only outside service it talks to is your browser's push service, for notificatio
 - macOS with the Claude desktop app
 - Go 1.26.3 or newer and Node.js 22 to build from source
 
+> **Only macOS for now.** ccdr has been built and tested on macOS only. Most of it is plain Go and web code, but the few
+> pieces that touch the operating system (where Claude keeps its data, how long the keyboard and mouse have been idle,
+> safe file access) live in `internal/platform` and exist only for macOS, so it does not yet build for Windows or Linux.
+> Porting means adding those pieces for the other system, and it needs the Claude desktop app to run there.
+> Contributions are welcome; please test on your own machine.
+
 ## Quick start
 
 **1. Build**
