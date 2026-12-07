@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { useAllSessions, useFolders, useFound, useLive, useSessions } from '../../api/sessions';
+import { useAllSessions, useFound, useLive, useSessions } from '../../api/sessions';
 import { byActivity, byProject, groupSessions, needsYou, projectPreview, sessionBranches, type Row, type SessionBranch } from '../../domain/groups';
 import { local } from '../../domain/local';
 import { panel } from '../../domain/panel';
@@ -9,11 +9,9 @@ import { isSplit, split } from '../../domain/split-store';
 import { stars } from '../../domain/stars';
 import { useT } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
-import { Options, Switch } from '../../ui/controls';
 import { forward, rise } from '../../ui/go';
 import { Icon } from '../../ui/icon';
 import { Menu, MenuLine } from '../../ui/menu';
-import { Sheet } from '../../ui/sheet';
 import { useWide } from '../../ui/wide';
 import { SessionItems } from '../controls/session-menu';
 import { ConversationSearch } from '../search/conversation-search';
@@ -27,15 +25,13 @@ const plain = { folder: '', starred: false, archived: false };
 type Order = 'state' | 'recent' | 'project';
 const COLLAPSED = 'ccdr.projects.collapsed';
 const FOLDED_FORKS = 'ccdr.forks.collapsed';
-const SIDE_CHATS = 'ccdr.showSideChats';
 const storedIds = (key: string): ReadonlySet<string> => {
   const value = local.get<unknown>(key, []);
   return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
 };
-const savedOrder = (): Order => {
-  const stored = local.get<unknown>('ccdr.order', null);
-  return stored === 'state' || stored === 'recent' ? stored : 'project';
-};
+// The filter sheet is hidden, so arranging and side chats stay at their defaults rather than at a choice
+// that could no longer be changed.
+const ORDER: Order = 'project';
 
 function SessionGroup({ name, rows, collapsed, onToggle, showingResults, limited, keep, newTo, branches, renderRow }: {
   name: string; rows: Row[]; collapsed: boolean; onToggle: () => void; limited?: boolean;
@@ -68,19 +64,17 @@ function SessionGroup({ name, rows, collapsed, onToggle, showingResults, limited
 export function Overview({ current, host, off, notices, quick }: { current: string | null; host: string; off: boolean; notices?: ReactNode; quick?: (s: Row) => ReactNode }) {
   const t = useT(), list = useSessions(), live = useLive(), starred = stars(s => s.ids);
   const [q, setQ] = useState(''), [late, setLate] = useState(''), [f, setF] = useState(plain);
-  const [order, setOrderNow] = useState(savedOrder), [sheet, setSheet] = useState(false);
+  const order = ORDER;
   const [shown, setShown] = useState(START), [more, setMore] = useState(false);
   const [collapsed, setCollapsed] = useState(() => storedIds(COLLAPSED));
   const [foldedForks, setFoldedForks] = useState(() => storedIds(FOLDED_FORKS));
-  const [showSideChats, setShowSideChats] = useState(() => local.get<unknown>(SIDE_CHATS, false) === true);
-  const setSideChats = (value: boolean) => { local.set(SIDE_CHATS, value); setShowSideChats(value); };
+  const showSideChats = false;
   const toggleForks = (id: string) => {
     const next = new Set(foldedForks);
     if (!next.delete(id)) next.add(id);
     local.set(FOLDED_FORKS, [...next]);
     setFoldedForks(next);
   };
-  const setOrder = (value: Order) => { local.set('ccdr.order', value); setOrderNow(value); };
   const toggleGroup = (key: string) => {
     const next = new Set(collapsed);
     if (!next.delete(key)) next.add(key);
@@ -91,7 +85,6 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
   const wide = useWide(), status = order === 'state';
   const complete = useAllSessions(f.archived, !status || starred.size > 0);
   const found = useFound({ q: late, folder: f.folder, archived: f.archived }, status);
-  const folders = useFolders(sheet || !!f.folder);
   const narrowed = !!(f.folder || f.starred || f.archived), filtered = !!(q.trim() || narrowed);
   const source = status ? list : complete;
 
@@ -186,16 +179,17 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     const id = wide ? (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id : undefined, s = id && byID.get(id);
     if (s) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, s }); }
   };
-  const filter = <IconButton icon="flt" label={t('filter.title')} on={narrowed} onClick={() => setSheet(true)} />;
   const gear = <Link className="ib" to="/settings" onClick={rise} aria-label={t('settings.title')} title={t('settings.title')}><Icon name="gear" /></Link>;
   const find = <label className="sf"><Icon name="search" /><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('find.sessions')} aria-label={t('find.sessions')} enterKeyHint="search" autoComplete="off" />{wide && <kbd aria-hidden="true">{'⌘ K'}</kbd>}</label>;
-  const computer = <Link className={off ? 'cn off' : 'cn'} to="/settings" onClick={rise}><i /><span className="one">{host}</span></Link>;
+  const computer = <span className={off ? 'cn off' : 'cn'} role="status"><i /><span className="one">{off ? t('list.hostOff', { host }) : host}</span></span>;
+  const schedule = <Link className="sched-link" to="/schedule" onClick={rise}><Icon name="clock" small />{t('schedule.title')}</Link>;
+  const newTask = <Link className="new-task-btn" to="/new-task" title={`${t('new.title')} (⌥ N)`}><Icon name="plus" small />{t('new.title')}<kbd aria-hidden="true">⌥N</kbd></Link>;
   return (
     <>
-      {wide ? <><header className="lh"><IconButton icon="list" label={t('side.hide')} onClick={() => panel.getState().setSide(false)} /><span className="grow" />{filter}{gear}<Link className="ib" to="/new-task" aria-label={t('new.title')} title={`${t('new.title')} (⌥ N)`}><Icon name="new" /></Link></header>{find}</>
-        : <header className="hd" ref={top}><span className="m1 late" aria-hidden="true">{t('list.title')}</span><span className="caps">{filter}{gear}</span></header>}
+      {wide ? <><header className="lh"><IconButton icon="list" label={t('side.hide')} onClick={() => panel.getState().setSide(false)} /><span className="grow" />{gear}{newTask}</header>{find}</>
+        : <header className="hd" ref={top}><span className="m1 late" aria-hidden="true">{t('list.title')}</span><span className="caps">{gear}</span></header>}
       <div className="sc list" ref={box} onContextMenu={onMenu} onScroll={e => { const b = e.currentTarget; if (b.clientHeight) at.current = b.scrollTop; top.current?.classList.toggle('on', b.scrollTop > 36); }}>
-        {!wide && <div className="lt"><h1>{t('list.title')}</h1>{computer}</div>}
+        {!wide && <div className="lt"><h1>{t('list.title')}</h1><div className="lt-host">{computer}{schedule}</div></div>}
         {notices}
         {source.isPending && <div className="empty" role="status">{t('list.loading')}</div>}
         {source.isError && !source.data && <div className="empty"><p>{t('list.failed')}</p><Button small onClick={() => void source.refetch()}>{t('ui.retry')}</Button></div>}
@@ -215,20 +209,12 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
         <ConversationSearch query={q} folder={f.folder} archived={f.archived} starred={f.starred ? starred : null} current={current} showSideChats={showSideChats} />
         {canMore && <button type="button" className="more" disabled={more} onClick={() => void showMore()}>{t('list.more')}</button>}
       </div>
-      {wide ? <footer className="ft">{computer}</footer> : <div className="nw">{find}<Link className="ib" to="/new-task" onClick={forward} viewTransition aria-label={t('new.prompt')} title={t('new.title')}><Icon name="new" /></Link></div>}
+      {wide ? <footer className="ft">{computer}{schedule}</footer> : <div className="nw">{find}<Link className="ib" to="/new-task" onClick={forward} viewTransition aria-label={t('new.prompt')} title={t('new.title')}><Icon name="new" /></Link></div>}
       {menu && <Menu key={menu.s.id + menu.x + menu.y} label={menu.s.title} at={menu} onClose={() => setMenu(null)}>
         <SessionItems s={menu.s} />
         {canSplit && menu.s.id !== current && !openIds.has(menu.s.id) &&
           <><MenuLine /><OpenSplitItems onOpen={where => openRow(menu.s.id, where)} /></>}
       </Menu>}
-      <Sheet open={sheet} onClose={() => setSheet(false)} title={t('filter.title')}>
-        <div className="fd"><div className="h">{t('filter.order')}</div><Options<Order> label={t('filter.order')} value={order} onPick={setOrder} options={[{ id: 'project', name: t('filter.byProject') }, { id: 'state', name: t('filter.state') }, { id: 'recent', name: t('filter.recent') }]} /></div>
-        <div className="gl"><div className="fd"><div className="h">{t('filter.starred')}<Switch label={t('filter.starred')} on={f.starred} onChange={v => setF({ ...f, starred: v })} /></div></div>
-          <div className="fd"><div className="h">{t('filter.archived')}<Switch label={t('filter.archived')} on={f.archived} onChange={v => setF({ ...f, archived: v })} /></div></div>
-          <div className="fd"><div className="h">{t('lineage.showSideChats')}<Switch label={t('lineage.showSideChats')} on={showSideChats} onChange={setSideChats} /></div></div></div>
-        <div className="gh">{t('filter.project')}</div><div className="gl"><Options list label={t('filter.project')} value={f.folder} onPick={v => setF({ ...f, folder: v })}
-          options={[{ id: '', name: t('filter.all') }, ...(folders.data?.folders ?? []).slice(0, 40).map(x => ({ id: x.cwd, name: x.ambiguous ? x.cwd : x.name }))]} /></div>
-      </Sheet>
     </>
   );
 }

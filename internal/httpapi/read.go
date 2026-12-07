@@ -35,6 +35,7 @@ type ReadAPI struct {
 	ctx        context.Context
 	cfg        *config.Config
 	runtime    *config.Runtime // settings that change while ccdr runs; nil means cfg as loaded
+	version    string          // the ccdr binary version, shown in the client's settings
 	sessions   *sessions.Store
 	reader     *desktop.Reader
 	snapshots  *desktop.Snapshots
@@ -112,6 +113,9 @@ type SlimSession struct {
 	BgWhat         *string                 `json:"bgWhat,omitempty"`
 	PermissionMode *string                 `json:"permissionMode,omitempty"`
 }
+
+// SetVersion is the ccdr version the client shows under General › About.
+func (a *ReadAPI) SetVersion(version string) { a.version = version }
 
 // SetRuntime makes the phone read live settings saved from the admin page.
 func (a *ReadAPI) SetRuntime(runtime *config.Runtime) { a.runtime = runtime }
@@ -664,7 +668,8 @@ func (a *ReadAPI) bootstrap(w http.ResponseWriter, r *http.Request) {
 		MoreModels    []string             `json:"moreModels"`
 		StartDefaults *startDefaults       `json:"startDefaults"`
 		VAPID         string               `json:"vapid,omitempty"`
-	}{true, a.host, build, cdp, state, models.Models, models.More, a.startOptions(r.Context()), a.pushPublicKey})
+		Version       string               `json:"version,omitempty"`
+	}{true, a.host, build, cdp, state, models.Models, models.More, a.startOptions(r.Context()), a.pushPublicKey, a.version})
 }
 
 func (a *ReadAPI) clientLog(w http.ResponseWriter, r *http.Request) {

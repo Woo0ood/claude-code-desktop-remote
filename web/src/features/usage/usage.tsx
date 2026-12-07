@@ -66,10 +66,6 @@ export function ContextSection({ context, ratio, percentUsed: n, isError, isPend
   );
 }
 
-export function UsagePage() {
-  return <PlanUsage />;
-}
-
 export function PlanUsage({ summary }: { summary?: boolean }) {
   const t = useT(), lang = language(), query = useUsage<Plan>('/api/ext/usage/plan'), plan = query.data;
   const unavailable = plan?.unavailable;

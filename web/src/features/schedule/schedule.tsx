@@ -7,6 +7,7 @@ import { useT, type Key } from '../../i18n';
 import { Button } from '../../ui/button';
 import { Switch } from '../../ui/controls';
 import { Icon } from '../../ui/icon';
+import { SheetPage } from '../../ui/page';
 import './schedule.css';
 
 type Run = {
@@ -113,4 +114,10 @@ export function SchedulePage() {
       {!query.isError && !query.data?.tasks?.length && <p className="hint">{t('schedule.empty')}</p>}
     </>
   );
+}
+
+/** Scheduled tasks as a page of their own, opened from the session list. */
+export function ScheduledTasks() {
+  const t = useT();
+  return <SheetPage title={t('schedule.title')}><div className="sc"><div className="pg"><SchedulePage /></div></div></SheetPage>;
 }

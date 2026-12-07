@@ -73,6 +73,7 @@ func run(clientPort, adminPort int) error {
 	runtime := config.NewRuntime(cfg)
 	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
 	read.SetRuntime(runtime)
+	read.SetVersion(version)
 	files := httpapi.NewFileAPI(sessionStore, sessionDirectories{reader}, filepath.Join(cfg.Home, "uploads"), cfg.ClaudeConfigDir)
 	if err := files.SetWidgetScriptSources(cfg.WidgetScriptSources); err != nil {
 		return fmt.Errorf("configure widget script sources: %w", err)
@@ -141,6 +142,7 @@ func run(clientPort, adminPort int) error {
 	}
 	links := auth.NewPairLinks(appListener.Addr().String(), cfg.PublicURL, codes)
 	deviceAPI := httpapi.NewDeviceAPI(devices, links)
+	deviceAPI.SetPushCount(push.DevicePushCount)
 	pairing := auth.Pairing(devices, codes, proxies, passwords, push.DevicePaired)
 	phone := newPhoneMux(pairing, require, pages, logger, read, files, devices.Active,
 		discovery.Routes(), send.Routes(), prompts.Routes(),

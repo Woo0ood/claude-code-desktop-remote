@@ -12,6 +12,11 @@ const CookieName = "ccdr_device"
 
 type deviceContextKey struct{}
 
+// WithDevice records the authenticated device on a request context.
+func WithDevice(ctx context.Context, device Device) context.Context {
+	return context.WithValue(ctx, deviceContextKey{}, device)
+}
+
 func DeviceFromContext(ctx context.Context) (Device, bool) {
 	device, ok := ctx.Value(deviceContextKey{}).(Device)
 	return device, ok
@@ -25,7 +30,7 @@ func (d *Devices) Require(proxies TrustedProxies, next http.Handler) http.Handle
 				if renew {
 					setDeviceCookie(w, value, proxies.secure(r))
 				}
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceContextKey{}, device)))
+				next.ServeHTTP(w, r.WithContext(WithDevice(r.Context(), device)))
 				return
 			}
 		}

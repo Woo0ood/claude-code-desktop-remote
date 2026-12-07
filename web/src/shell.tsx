@@ -23,7 +23,7 @@ import { leave } from './ui/leave';
 import { Toaster } from './ui/toast';
 import { useWide } from './ui/wide';
 
-export type Boot = { host: string; build: string; cdp: boolean; desktop: DesktopState; models: string[]; moreModels: string[] | null; startDefaults: { model?: string; effort?: string } | null; vapid?: string };
+export type Boot = { host: string; build: string; cdp: boolean; desktop: DesktopState; models: string[]; moreModels: string[] | null; startDefaults: { model?: string; effort?: string } | null; vapid?: string; version?: string };
 export const useBoot = () => useQuery({ queryKey: ['boot'], staleTime: 5 * 60000, queryFn: ({ signal }) => call<Boot>('/api/bootstrap', { signal }) });
 
 /** The session on screen: the one in the address, or on a desktop the one that needs you most when the app opens. */
@@ -176,7 +176,7 @@ function useShortcuts(wide: boolean, splitEnabled: boolean, splitSession: string
 }
 
 export function Shell({ quick, notices }: { quick?: React.ComponentProps<typeof Overview>['quick']; notices?: ReactNode }) {
-  const t = useT(), side = panel(s => s.side), wide = useWide(), path = useLocation().pathname, home = path === '/', over = !wide && /^\/settings/.test(path), [params] = useSearchParams(), nav = useNavigate(), plainCurrent = useCurrent(), boot = useBoot().data, list = useSessions().data;
+  const t = useT(), side = panel(s => s.side), wide = useWide(), path = useLocation().pathname, home = path === '/', over = !wide && /^\/(settings|schedule)/.test(path), [params] = useSearchParams(), nav = useNavigate(), plainCurrent = useCurrent(), boot = useBoot().data, list = useSessions().data;
   const sessionRoute = useMatch('/s/:id/:pane?'), layout = split(s => s.layout), cols = split(s => s.cols);
   const splitEnabled = wide && (home || !!sessionRoute);
   const hasNewTask = layout?.cols[0]?.cells[0]?.kind === 'new';

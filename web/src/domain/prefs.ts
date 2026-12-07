@@ -7,8 +7,9 @@ const DEFAULTS: Prefs = { lang: 'en', theme: 'auto', size: 'm', dense: false };
 const KEY = 'ccdr.prefs';
 
 function read(): Prefs {
-  const raw = local.get<Record<string, unknown>>(KEY, {}), out: Record<string, unknown> = { ...DEFAULTS, dense: raw.dense === true };
-  for (const k of ['lang', 'theme', 'size'] as const) if ((ALLOWED[k] as readonly unknown[]).includes(raw[k])) out[k] = raw[k];
+  // Text size and the compact list left the settings page, so stored values for them no longer apply.
+  const raw = local.get<Record<string, unknown>>(KEY, {}), out: Record<string, unknown> = { ...DEFAULTS };
+  for (const k of ['lang', 'theme'] as const) if ((ALLOWED[k] as readonly unknown[]).includes(raw[k])) out[k] = raw[k];
   return out as Prefs;
 }
 /** Settings of this device only. */

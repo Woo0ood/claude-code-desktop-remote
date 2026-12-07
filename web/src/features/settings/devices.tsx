@@ -17,6 +17,8 @@ type Device = {
   lastSeenAt: number;
   online?: boolean;
   via?: string;
+  from?: string;
+  push?: number;
 };
 type DeviceListData = { current?: string | null; devices: Device[] };
 export type DeviceActions = {
@@ -35,6 +37,15 @@ export function DeviceTime({ at }: { at: number }) {
   return <time dateTime={date.toISOString()}>{new Intl.DateTimeFormat(language(), {
     dateStyle: 'medium', timeStyle: 'medium',
   }).format(date)}</time>;
+}
+
+/** How a device was paired, when, from where, whether it gets notifications and when it was last used. */
+function facts(d: Device, me: boolean, t: ReturnType<typeof useT>): string {
+  const via = d.via === 'password' ? t('devices.viaPassword') : d.via === 'code' ? t('devices.viaCode') : null;
+  const paired = new Intl.DateTimeFormat(language(), { month: 'short', day: 'numeric' }).format(d.createdAt);
+  return [via, t('devices.pairedOn', { date: paired }), d.from && t('devices.from', { ip: d.from }),
+    d.push === undefined ? null : t(d.push > 0 ? 'devices.pushOn' : 'devices.pushOff'),
+    me ? null : t('devices.seen', { when: ago(d.lastSeenAt, t) })].filter(Boolean).join(' · ');
 }
 
 function DeviceRow({ d, me, revoke, rename, refresh }: {
@@ -65,7 +76,10 @@ function DeviceRow({ d, me, revoke, rename, refresh }: {
           <small>{t('devices.pairedAt')} <DeviceTime at={d.createdAt} /></small>
           <small>{t('devices.lastUsed')} <DeviceTime at={d.lastSeenAt} /></small>
           <small className={d.online ? 'device-online' : undefined}>{t(d.online ? 'devices.online' : 'devices.offline')}</small>
-        </> : <small>{me ? t('devices.this') : t('devices.seen', { when: ago(d.lastSeenAt, t) })}</small>}
+        </> : <>
+          {me && <span className="device-this">{t('devices.this')}</span>}
+          <small>{facts(d, me, t)}</small>
+        </>}
         {action === 'revoke' && <small>{me ? t('devices.sureThis') : t('devices.sure')}</small>}
       </div>
 

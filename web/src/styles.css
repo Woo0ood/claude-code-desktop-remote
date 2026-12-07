@@ -146,3 +146,31 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .m #side .hd:not(.on) .late{opacity:1;transform:none;text-align:left;padding-left:4px;font-size:30px;line-height:36px;font-weight:700}.m #side .lt h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .gp>.group-toggle{flex:1;min-width:0}.group-new{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-4px -6px -4px 4px;border-radius:50%;color:var(--dim)}.d .group-new{width:22px;height:22px;margin:-3px -2px -3px 4px;border-radius:6px}@media(hover:hover){.group-new:hover{background:var(--fill);color:var(--ink)}}
 @media(hover:hover){.d .group-new{opacity:0;transition:opacity .15s}.d h2.gp:hover .group-new,.d .group-new:focus-visible{opacity:1}}
+
+/* settings: a single centred column with tabs on a desktop; a short list with plain icons on a phone */
+.sg{margin-bottom:22px}
+.sg>.gh{margin:0}
+.fd .h small,.fd small.state{display:block;color:var(--dim);font-size:13px;line-height:18px;font-weight:400;margin-top:2px}
+.fd.install p{margin:0 0 8px}.fd.install p:last-child{margin-bottom:0}.fd.install .ac{margin-top:10px}
+.si-icon{width:28px;display:grid;place-items:center;color:var(--dim);flex:none}
+.si-icon svg.i{width:20px;height:20px}
+.settings-wide{padding:calc(var(--desktop-header-top,0px) + var(--desktop-header-height,48px) + 8px) 28px 40px}
+.settings-wide .stabs{max-width:680px;margin:0 auto 22px;display:flex;gap:22px;border-bottom:.5px solid var(--hair)}
+.settings-wide .stabs a{padding:0 0 10px;margin-bottom:-.5px;color:var(--dim);text-decoration:none;font-size:13px;border-bottom:2px solid transparent}
+.settings-wide .stabs a.on{color:var(--ink);font-weight:600;border-color:var(--ink)}
+.settings-wide .pg{max-width:680px;margin:0 auto}
+.device-this{display:inline-block;margin-left:6px;font-size:11px;line-height:17px;padding:0 6px;border-radius:5px;background:color-mix(in oklch,var(--okdot) 16%,transparent);color:var(--ok);vertical-align:1px}
+
+/* session list: a labelled New task button, connection status and scheduled tasks */
+.new-task-btn{display:inline-flex;align-items:center;gap:5px;height:28px;margin-left:4px;padding:0 10px;border-radius:8px;background:var(--tf);color:var(--onp);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+.new-task-btn svg.i{width:14px;height:14px}
+.new-task-btn kbd{font-family:inherit;font-size:11px;font-weight:500;opacity:.75}
+.new-task-btn:active{filter:brightness(.92)}
+.ft{display:flex;align-items:center;gap:8px}
+.ft .cn{flex:1;min-width:0}
+.sched-link{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--dim);text-decoration:none;font-size:12px;padding:3px 8px;border-radius:6px}
+.sched-link svg.i{width:13px;height:13px}
+@media (hover:hover){.sched-link:hover{background:var(--fill);color:var(--ink)}}
+.lt-host{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.m .lt-host .sched-link{font-size:15px;padding:0;color:var(--run)}
+.m .lt-host .sched-link svg.i{width:15px;height:15px}

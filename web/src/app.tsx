@@ -13,6 +13,7 @@ import { NewTask } from './features/new-task/new-task';
 import type { DeckProps } from './features/session/session-page';
 import { SplitPage } from './features/split/split-view';
 import { Settings } from './features/settings/settings';
+import { ScheduledTasks } from './features/schedule/schedule';
 import { applyPrefs } from './domain/prefs';
 import { useT } from './i18n';
 import { Shell } from './shell';
@@ -37,7 +38,7 @@ const routes = () => createBrowserRouter([{
   element: <Shell quick={s => <Quick s={s} />} notices={<Banner />} />,
   errorElement: <Broken />,
   children: [
-    { path: '/', element: session, errorElement: <Broken /> }, { path: '/s/:id/:pane?', element: session, errorElement: <Broken /> }, { path: '/new-task', element: <NewTask />, errorElement: <Broken /> }, { path: '/settings/:page?', element: <Settings />, errorElement: <Broken /> },
+    { path: '/', element: session, errorElement: <Broken /> }, { path: '/s/:id/:pane?', element: session, errorElement: <Broken /> }, { path: '/new-task', element: <NewTask />, errorElement: <Broken /> }, { path: '/settings/:page?', element: <Settings />, errorElement: <Broken /> }, { path: '/schedule', element: <ScheduledTasks />, errorElement: <Broken /> },
     { path: '*', element: <Navigate to="/" replace /> },
   ],
 }]);

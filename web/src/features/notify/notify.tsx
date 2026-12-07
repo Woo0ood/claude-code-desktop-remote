@@ -51,7 +51,7 @@ export function Notify() {
           </div>
         </div>
       </div>
-      {reason === 'install' && <div className="ac one1"><Link className="bt" to="/settings/install">{t('install.title')}</Link></div>}
+      {reason === 'install' && <div className="ac one1"><Link className="bt" to="/settings/general">{t('install.title')}</Link></div>}
       {!cannotManage && (
         <div className="ac">
           {push.on ? <>

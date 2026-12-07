@@ -8,9 +8,13 @@ import (
 )
 
 type DeviceAPI struct {
-	devices *auth.Devices
-	links   *auth.PairLinks
+	devices   *auth.Devices
+	links     *auth.PairLinks
+	pushCount func(deviceID string) int
 }
+
+// SetPushCount lets the device list say which devices have notifications on.
+func (a *DeviceAPI) SetPushCount(count func(deviceID string) int) { a.pushCount = count }
 
 func NewDeviceAPI(devices *auth.Devices, links *auth.PairLinks) *DeviceAPI {
 	return &DeviceAPI{devices: devices, links: links}
@@ -30,6 +34,9 @@ type phoneDeviceStatus struct {
 	CreatedAt  int64  `json:"createdAt"`
 	LastSeenAt int64  `json:"lastSeenAt"`
 	Online     bool   `json:"online"`
+	Via        string `json:"via"`
+	From       string `json:"from"`
+	Push       int    `json:"push"`
 }
 
 func (a *DeviceAPI) list(w http.ResponseWriter, r *http.Request) {
@@ -41,9 +48,14 @@ func (a *DeviceAPI) list(w http.ResponseWriter, r *http.Request) {
 	status := a.devices.ListStatus()
 	devices := make([]phoneDeviceStatus, 0, len(status))
 	for _, d := range status {
-		devices = append(devices, phoneDeviceStatus{
-			d.ID, d.Name, d.CreatedAt.UnixMilli(), d.LastSeenAt.UnixMilli(), d.Online,
-		})
+		row := phoneDeviceStatus{
+			ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt.UnixMilli(), LastSeenAt: d.LastSeenAt.UnixMilli(),
+			Online: d.Online, Via: d.Via, From: d.From,
+		}
+		if a.pushCount != nil {
+			row.Push = a.pushCount(d.ID)
+		}
+		devices = append(devices, row)
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK      bool                `json:"ok"`
