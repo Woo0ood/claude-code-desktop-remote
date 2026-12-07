@@ -63,7 +63,7 @@ good fit if you use:
 You could SSH into your Mac and run `claude` in tmux. ccdr is for when you would rather not:
 
 - **You chose Claude Code Desktop for a reason.** It has things the CLI does not: a diff view you can comment on line by line, a built-in browser preview, chat, diff, browser and terminal panes side by side, your claude.ai connectors, pull requests that fix failing CI and merge when ready, computer use, scheduled tasks. ccdr works alongside it, so people who work this way can step away and keep the same sessions going, then find everything where they left it back at the desk.
-- **One session, two places.** A session you started in the desktop app carries on from your phone, and back again. With SSH, it has to live in tmux from the start.
+- **The running session, not a copy.** Over SSH, `claude --resume` can reopen a conversation, but it starts a new Claude Code process from the saved transcript. It cannot answer an approval or a question the desktop app is waiting on, or follow a run that is still going. ccdr works on the live session in the desktop app itself, so you can approve, answer and stop it, and watch its progress.
 - **Tap instead of type.** Approving, answering, stopping and switching models are buttons, and Markdown, tables, charts and changes are rendered. A terminal on a phone makes Esc, Shift+Tab and the arrow keys hard to reach, and the text is small.
 - **No SSH to open up.** No SSH key on the phone, no port or VPN to set up. A paired device works with Claude sessions; it does not get a shell on your Mac.
 - **It tells you when it needs you.** Push notifications when Claude is waiting or done; a terminal stays quiet.
