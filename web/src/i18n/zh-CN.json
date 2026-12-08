@@ -518,6 +518,8 @@
  "lineage.from": "分叉自「{{title}}」",
  "lineage.showSideChats": "显示 Side chat",
  "lineage.unknownParent": "未知会话",
+ "list.collapseAll": "收起全部项目",
+ "list.expandAll": "展开全部项目",
  "list.failed": "会话列表没有加载出来",
  "list.hostOff": "{{host}} · 未连接",
  "list.loading": "正在加载会话",

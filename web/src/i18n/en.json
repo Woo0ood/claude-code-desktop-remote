@@ -518,6 +518,8 @@
  "lineage.from": "Forked from {{title}}",
  "lineage.showSideChats": "Show side chats",
  "lineage.unknownParent": "Unknown session",
+ "list.collapseAll": "Collapse all projects",
+ "list.expandAll": "Expand all projects",
  "list.failed": "The sessions could not be loaded",
  "list.hostOff": "{{host}} · not connected",
  "list.loading": "Loading sessions",

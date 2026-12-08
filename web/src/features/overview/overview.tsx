@@ -185,10 +185,20 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
   const find = <label className="sf"><Icon name="search" /><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('find.sessions')} aria-label={t('find.sessions')} enterKeyHint="search" autoComplete="off" />{wide && <kbd aria-hidden="true">{shortcut({ primary: true, key: 'K' })}</kbd>}</label>;
   const computer = <span className={off ? 'cn off' : 'cn'} role="status"><i /><span className="one">{off ? t('list.hostOff', { host }) : host}</span></span>;
   const schedule = <Link className="sched-link" to="/schedule" onClick={rise}><Icon name="clock" small />{t('schedule.title')}</Link>;
+  const projectGroups = projects?.filter(p => p.rows.length > 0).map(p => p.key ? 'project:' + p.key : 'scratch') ?? [];
+  const allFolded = projectGroups.length > 0 && projectGroups.every(key => collapsed.has(key));
+  const foldAll = () => {
+    const next = new Set(collapsed);
+    for (const key of projectGroups) if (allFolded) next.delete(key); else next.add(key);
+    local.set(COLLAPSED, [...next]);
+    setCollapsed(next);
+  };
+  const folder = projectGroups.length > 0 && !q.trim() && <IconButton icon={allFolded ? 'unfold' : 'fold'} label={t(allFolded ? 'list.expandAll' : 'list.collapseAll')} onClick={foldAll} />;
+  const scheduleIcon = <Link className="ib" to="/schedule" onClick={rise} aria-label={t('schedule.title')} title={t('schedule.title')}><Icon name="clock" /></Link>;
   const newTask = <Link className="new-task-btn" to="/new-task" title={`${t('new.title')} (${shortcut({ alt: true, key: 'N' })})`}><Icon name="plus" small />{t('new.title')}<kbd aria-hidden="true">{shortcut({ alt: true, key: 'N' })}</kbd></Link>;
   return (
     <>
-      {wide ? <><header className="lh"><IconButton icon="list" label={t('side.hide')} onClick={() => panel.getState().setSide(false)} /><span className="grow" />{gear}{newTask}</header>{find}</>
+      {wide ? <><header className="lh"><IconButton icon="list" label={t('side.hide')} onClick={() => panel.getState().setSide(false)} /><span className="grow" />{folder}{newTask}</header>{find}</>
         : <header className="hd" ref={top}><span className="m1 late" aria-hidden="true">{t('list.title')}</span><span className="caps">{gear}</span></header>}
       <div className="sc list" ref={box} onContextMenu={onMenu} onScroll={e => { const b = e.currentTarget; if (b.clientHeight) at.current = b.scrollTop; top.current?.classList.toggle('on', b.scrollTop > 36); }}>
         {!wide && <div className="lt"><h1>{t('list.title')}</h1><div className="lt-host">{computer}{schedule}</div></div>}
@@ -211,7 +221,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
         <ConversationSearch query={q} folder={f.folder} archived={f.archived} starred={f.starred ? starred : null} current={current} showSideChats={showSideChats} />
         {canMore && <button type="button" className="more" disabled={more} onClick={() => void showMore()}>{t('list.more')}</button>}
       </div>
-      {wide ? <footer className="ft">{computer}{schedule}</footer> : <div className="nw">{find}<Link className="ib" to="/new-task" onClick={forward} viewTransition aria-label={t('new.prompt')} title={t('new.title')}><Icon name="new" /></Link></div>}
+      {wide ? <footer className="ft">{computer}{scheduleIcon}{gear}</footer> : <div className="nw">{find}<Link className="ib" to="/new-task" onClick={forward} viewTransition aria-label={t('new.prompt')} title={t('new.title')}><Icon name="new" /></Link></div>}
       {menu && <Menu key={menu.s.id + menu.x + menu.y} label={menu.s.title} at={menu} onClose={() => setMenu(null)}>
         <SessionItems s={menu.s} />
         {canSplit && menu.s.id !== current && !openIds.has(menu.s.id) &&
