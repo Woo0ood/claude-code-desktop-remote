@@ -140,7 +140,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 - **CLI 模式：** Linux 或 macOS，装好并登录了 [Claude Code](https://code.claude.com/docs/en/setup)。Claude Code 用什么方式连模型都可以，只要在终端里 `claude` 能正常用
 - 只有从源码编译时才需要 Go 1.26.3 或更高版本，以及 Node.js 22
 
-发布的安装包和 Homebrew 只有 macOS 版本，Linux 上请从源码编译。不支持 Windows。
+发布的安装包有 macOS（Apple 芯片和 Intel 通用）和 Linux（x86-64 和 arm64）版本，Homebrew 只支持 macOS。不支持 Windows。
 
 ## 快速开始
 
@@ -158,7 +158,15 @@ brew install Woo0ood/tap/ccdr
 curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-macos.tar.gz | tar -xz
 ```
 
-程序会放在 `ccdr/ccdr`。发布的版本没有经过 Apple 公证：用 Homebrew 或 `curl` 安装不会有任何提示；如果是在浏览器里下载的压缩包，macOS 会拦住它，需要对解压出来的目录运行 `xattr -dr com.apple.quarantine ccdr` 后才能打开。
+在 Linux 上下载对应架构的版本（x86-64 或 arm64）：
+
+```bash
+curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz | tar -xz
+```
+
+Linux 版是静态链接的单个程序，glibc 和 musl（比如 Alpine）的发行版都能直接运行。
+
+程序会放在 `ccdr/ccdr`。macOS 的发布版本没有经过 Apple 公证：用 Homebrew 或 `curl` 安装不会有任何提示；如果是在浏览器里下载的压缩包，macOS 会拦住它，需要对解压出来的目录运行 `xattr -dr com.apple.quarantine ccdr` 后才能打开。
 
 或者在 macOS 或 Linux 上从源码编译：
 

@@ -152,7 +152,8 @@ mode is available.
   However Claude Code reaches its model works, as long as `claude` works in a terminal.
 - Go 1.26.3 or newer and Node.js 22, only to build from source
 
-Releases and Homebrew are for macOS. On Linux, build from source. Windows is not supported.
+Releases come for macOS (one universal program for Apple silicon and Intel) and Linux (x86-64 and arm64). Homebrew is
+for macOS only. Windows is not supported.
 
 ## Quick start
 
@@ -170,7 +171,15 @@ Or download the latest release, a single program for both Apple silicon and Inte
 curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-macos.tar.gz | tar -xz
 ```
 
-This puts the program at `ccdr/ccdr`. The release is not notarized by Apple. Homebrew and `curl` install it without
+On Linux, download the build for your architecture (x86-64 or arm64):
+
+```bash
+curl -fsSL https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest/download/ccdr-linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz | tar -xz
+```
+
+The Linux build is a single static program, so it runs on glibc and musl distributions (such as Alpine) alike.
+
+This puts the program at `ccdr/ccdr`. The macOS release is not notarized by Apple. Homebrew and `curl` install it without
 a warning; if you download the archive in a browser instead, macOS blocks it until you run
 `xattr -dr com.apple.quarantine ccdr` on the unpacked folder.
 
