@@ -17,7 +17,7 @@ import { useWide } from '../../ui/wide';
 import { SessionItems } from '../controls/session-menu';
 import { ConversationSearch } from '../search/conversation-search';
 import { OpenSplitItems, openSplit } from '../split/actions';
-import { SessionRow } from './row';
+import { SessionRow, type ForkFold } from './row';
 import { useSwipe } from './swipe';
 import './lineage.css';
 
@@ -49,9 +49,9 @@ function SessionGroup({ name, rows, collapsed, onToggle, showingResults, limited
     <section className="pj" aria-label={name}>
       <h2 className="gp pj">
         <button type="button" className="group-toggle" aria-expanded={!folded} aria-controls={id} onClick={onToggle} disabled={showingResults}>
-          <Icon name={folded ? 'cv' : 'dn'} small />
           <span className="one" title={name}>{name}</span>
           <span className="num">{total}</span>
+          <Icon name={folded ? 'cv' : 'dn'} small />
           {hiddenAttention && <span className="group-attention"><span className="vh">{t('group.hiddenAttention')}</span></span>}
         </button>
         {newTo && <Link className="group-new" to={newTo} onClick={forward} viewTransition aria-label={t('group.newIn', { name })} title={t('group.newIn', { name })}><Icon name="plus" small /></Link>}
@@ -145,7 +145,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     for (const [id, root] of roots) if (onScreen(root)) visibleRoots.add(id);
   }
   const keep = wide ? (r: Row) => visibleRoots.has(r.id) : undefined;
-  const renderRow = (s: Row, inProject: boolean, depth: number, fold?: ReactNode) => (
+  const renderRow = (s: Row, inProject: boolean, depth: number, fold?: ForkFold) => (
     <SessionRow key={s.id} s={s} current={s.id === current} openElsewhere={s.id !== current && openIds.has(s.id)}
       onSplit={canSplit ? openRow : undefined} pulled={s.id === pulled} onPulled={unpull} inProject={inProject}
       depth={depth} fold={fold} parentTitle={s.parentTitle ?? (s.parent ? byID.get(s.parent.id)?.title : undefined)}>
@@ -157,17 +157,18 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     const collapseLabel = forks === 1 ? 'lineage.collapseOne' : 'lineage.collapseMany';
     const expandLabel = forks === 1 ? 'lineage.expandOne' : 'lineage.expandMany';
     const label = t(expanded ? collapseLabel : expandLabel, { n: forks });
-    const fold = forks > 0 && (
+    const fold: ForkFold | false = forks > 0 && { expanded, label, attention: !expanded && forkAttention, disabled: !!q.trim(), toggle: () => toggleForks(row.id) };
+    const foot = fold && (
       <button type="button" className="fork-toggle" aria-expanded={expanded} aria-label={label} title={label}
-        disabled={!!q.trim()} onClick={() => toggleForks(row.id)}>
-        <Icon name={expanded ? 'dn' : 'cv'} small />{!wide && label}
-        {!expanded && forkAttention && <span className="group-attention" title={t('group.hiddenAttention')} />}
+        disabled={fold.disabled} onClick={fold.toggle}>
+        <Icon name={expanded ? 'dn' : 'cv'} small />{label}
+        {fold.attention && <span className="group-attention" title={t('group.hiddenAttention')} />}
       </button>
     );
     return <Fragment key={row.id}>
-      {renderRow(row, inProject, depth, wide ? fold : undefined)}
+      {renderRow(row, inProject, depth, wide && fold ? fold : undefined)}
       {expanded && children.map(child => renderBranch(child, inProject, Math.min(depth + 1, 2)))}
-      {!wide && fold && <li className="fork-foot" data-depth={Math.min(depth + 1, 2)}>{fold}</li>}
+      {!wide && foot && <li className="fork-foot" data-depth={Math.min(depth + 1, 2)}>{foot}</li>}
     </Fragment>;
   };
   const renderRoot = (row: Row, project = false) => renderBranch(roots.get(row.id)!, project, 0);

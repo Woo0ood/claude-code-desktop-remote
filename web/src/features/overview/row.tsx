@@ -23,12 +23,24 @@ function Now({ s, here }: { s: Row; here?: boolean }) {
   if (s.awaiting || l?.onComputer) return <>{l?.onComputer ? t('onComputer.short') : l?.ask ?? t('live.waiting')}</>;
   return <>{!here && s.folder ? `${s.folder} · ` : ''}{ago(s.at, t)}{s.bgJobs ? ` · ${t('live.background', { n: s.bgJobs })}` : ''}</>;
 }
+/** The switch that folds a session's forks away, drawn after its name on a computer. */
+export type ForkFold = { expanded: boolean; label: string; attention: boolean; disabled: boolean; toggle: () => void };
+/** Sits inside the row's link, so it keeps the click and the keys to itself. */
+function FoldSwitch({ fold }: { fold: ForkFold }) {
+  const t = useT();
+  const act = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); if (!fold.disabled) fold.toggle(); };
+  return <span role="button" tabIndex={fold.disabled ? -1 : 0} className="fork-toggle" aria-expanded={fold.expanded} aria-label={fold.label} title={fold.label}
+    aria-disabled={fold.disabled || undefined} draggable={false} onClick={act} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') act(e); }}>
+    <Icon name={fold.expanded ? 'dn' : 'cv'} small />
+    {fold.attention && <span className="group-attention" title={t('group.hiddenAttention')} />}
+  </span>;
+}
 /** What a row uncovers when it is pulled to the left. */
 function Actions({ s, onDone }: { s: Row; onDone: () => void }) {
   const t = useT(), ask = useAsk();
   return <div className="swa"><button type="button" onClick={() => { stars.getState().toggle(s.id); onDone(); }}><Icon name="star" />{s.starred ? t('star.remove') : t('star.add')}</button>{!s.archived && <button type="button" onClick={() => { onDone(); ask(s.id, 'archive'); }}><Icon name="box" />{t('archive.title')}</button>}</div>;
 }
-export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, onPulled, inProject, depth, parentTitle, fold, children }: { s: Row; current: boolean; openElsewhere?: boolean; onSplit?: (id: string) => void; pulled?: boolean; onPulled?: () => void; inProject?: boolean; depth: number; parentTitle?: string; fold?: ReactNode; children?: ReactNode }) => {
+export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, onPulled, inProject, depth, parentTitle, fold, children }: { s: Row; current: boolean; openElsewhere?: boolean; onSplit?: (id: string) => void; pulled?: boolean; onPulled?: () => void; inProject?: boolean; depth: number; parentTitle?: string; fold?: ForkFold; children?: ReactNode }) => {
   const t = useT(), needs = needsYou(s, s.live), running = s.running && !needs;
   const parent = s.parent && !depth ? t('lineage.from', { title: parentTitle === '(untitled)' ? t('new.title') : parentTitle ?? t('lineage.unknownParent') }) : null;
   const active = running || needs || s.live?.onComputer;
@@ -36,7 +48,6 @@ export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, on
     <li className="ri" data-id={s.id} data-swipe={needs ? undefined : s.id} data-depth={depth || undefined} data-open={openElsewhere ? '' : undefined}>
       {pulled && onPulled && <Actions s={s} onDone={onPulled} />}
       <div className={current ? 'rw cur' : 'rw'}>
-        {fold}
         <Link className="go1" to={`/s/${encodeURIComponent(s.id)}`} viewTransition
           onDragStart={onSplit ? e => dragSession(e, s.id) : undefined}
           onClick={onSplit ? e => {
@@ -46,7 +57,7 @@ export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, on
           } : forward}
           aria-current={current ? 'page' : undefined}>
           {depth > 0 && <span className="fork-glyph"><Icon name="fork" small /></span>}
-          <span className="m1"><b className="one">{s.title}</b>
+          <span className="m1"><span className="tl"><b className="one">{s.title}</b>{fold && <FoldSwitch fold={fold} />}</span>
             <span className={s.live?.approval ? 'l wrap' : 'l one'}>{parent && !active ? parent : <Now s={s} here={inProject} />}</span>
             {parent && active && <span className="l one">{parent}</span>}
           </span>

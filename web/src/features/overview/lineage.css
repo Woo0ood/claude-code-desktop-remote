@@ -4,9 +4,12 @@
 .d .ri[data-depth] > .rw > .go1 { padding-inline-start: calc(8px + var(--fork-indent)); gap: 5px; }
 .fork-glyph { display: inline-flex; flex: none; color: var(--dim); }
 .fork-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); border-radius: 7px; }
-.d .fork-toggle { flex: none; min-width: 24px; min-height: 28px; justify-content: center; margin-inline-start: 4px; }
-.d .ri[data-depth] > .rw > .fork-toggle { margin-inline-start: var(--fork-indent); }
-.d .ri[data-depth] > .rw > .fork-toggle + .go1 { padding-inline-start: 0; }
+/* On a computer the switch follows the session's name. */
+.tl { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tl > b { flex: 0 1 auto; }
+.tl > .fork-toggle { position: relative; flex: none; justify-content: center; min-width: 20px; min-height: 20px; margin-block: -2px; cursor: pointer; }
+.tl > .fork-toggle[aria-disabled] { cursor: default; opacity: .5; }
+.tl > .fork-toggle > .group-attention { position: absolute; top: 1px; right: 0; }
 .fork-foot { padding-inline: calc(16px + var(--fork-indent)) 16px; list-style: none; }
 .fork-foot > .fork-toggle { min-height: 44px; padding-inline-end: 8px; font-size: 13px; }
 .fork-toggle:focus-visible { outline-offset: -3px; }
