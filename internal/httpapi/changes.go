@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -111,6 +112,7 @@ func repositoryString(s string) bool { return s != "" && !strings.ContainsRune(s
 type ChangesAPI struct {
 	sessions repositorySessions
 	writes   platform.RepositoryWriteLocks
+	readFile worktreeFileReader
 }
 
 func NewChangesAPI(store *sessions.Store, reader DesktopPageReader, system platform.Platform, configDir string) *ChangesAPI {
@@ -186,7 +188,11 @@ func (a *ChangesAPI) read(action string) http.HandlerFunc {
 		if repo == nil {
 			return
 		}
-		data, err := readChanges(ctx, repo, action, name, previous, sha)
+		reader := a.readFile
+		if reader == nil {
+			reader = (*platform.Repository).ReadWorktreeFile
+		}
+		data, err := readChanges(ctx, repo, action, name, previous, sha, reader)
 		switch {
 		case err == nil:
 			repositoryOK(w, data)
@@ -217,9 +223,21 @@ type worktreeChange struct {
 
 var errChangeFile = errors.New("file is no longer listed in the changes")
 
-const changePatchLimit = 512 << 10
+const (
+	changePatchLimit = 512 << 10
+	changeFileLimit  = 1000
+)
 
-func readChanges(ctx context.Context, repo *platform.Repository, action, name, previous, sha string) (map[string]any, error) {
+type worktreeFileReader func(*platform.Repository, string, int64) ([]byte, error)
+
+type changeTotals struct {
+	Files     int  `json:"files"`
+	Additions int  `json:"additions"`
+	Deletions int  `json:"deletions"`
+	Partial   bool `json:"partial,omitempty"`
+}
+
+func readChanges(ctx context.Context, repo *platform.Repository, action, name, previous, sha string, reader worktreeFileReader) (map[string]any, error) {
 	switch action {
 	case "branches":
 		branches, tips, err := repositoryBranchTips(ctx, repo)
@@ -234,35 +252,21 @@ func readChanges(ctx context.Context, repo *platform.Repository, action, name, p
 	if action == "commits" {
 		return changeCommits(ctx, repo, base, label != nil)
 	}
-	status, err := changeStatus(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	files, err := workingChanges(ctx, repo, base, status)
-	if err != nil {
-		return nil, err
-	}
 	if action == "file" {
-		for _, file := range files {
-			if file.Path == name && (previous == "" || file.Previous == previous) {
-				return changeFilePatch(ctx, repo, base, file)
-			}
-		}
-		return nil, errChangeFile
+		return readWorkingFile(ctx, repo, base, name, previous, reader)
 	}
 	branch, err := repo.Run(ctx, "git", "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil && !platform.RepositoryExitCode(err, 1) {
 		return nil, err
 	}
-	additions, deletions := 0, 0
-	for _, file := range files {
-		additions += file.Additions
-		deletions += file.Deletions
+	files, totals, uncommitted, err := workingChanges(ctx, repo, base, reader)
+	if err != nil {
+		return nil, err
 	}
 	return map[string]any{
 		"repo": true, "branch": strings.TrimSuffix(string(branch), "\n"), "base": label,
-		"uncommitted": len(status), "files": files,
-		"totals": map[string]int{"files": len(files), "additions": additions, "deletions": deletions},
+		"uncommitted": uncommitted, "files": files,
+		"truncated": totals.Files - len(files), "totals": totals,
 	}, nil
 }
 
@@ -333,29 +337,95 @@ func defaultBranchRef(ctx context.Context, repo *platform.Repository) string {
 	return ""
 }
 
-func changeStatus(ctx context.Context, repo *platform.Repository) ([]worktreeChange, error) {
-	out, err := repo.Run(ctx, "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--renames")
+func changeStatusArgs(untracked string, paths ...string) []string {
+	args := []string{"--porcelain=v1", "-z", "--untracked-files=" + untracked, "--ignore-submodules=dirty", "--renames", "--"}
+	for _, path := range paths {
+		args = append(args, ":(top,literal)"+path)
+	}
+	return args
+}
+
+func changeStatus(ctx context.Context, repo *platform.Repository, untracked string, paths ...string) ([]worktreeChange, error) {
+	out, err := repo.Run(ctx, "git", append([]string{"status"}, changeStatusArgs(untracked, paths...)...)...)
 	if err != nil {
 		return nil, err
 	}
 	var status []worktreeChange
-	rows := nulFields(out)
-	for i := 0; i < len(rows); i++ {
-		row := rows[i]
-		if len(row) < 4 || row[2] != ' ' {
-			return nil, errors.New("malformed Git status")
-		}
-		item := worktreeChange{path: row[3:], status: row[:2]}
-		if strings.ContainsAny(item.status, "RC") {
-			i++
-			if i >= len(rows) {
-				return nil, errors.New("missing previous Git status path")
-			}
-			item.previous = rows[i]
-		}
-		status = append(status, item)
+	records := statusRecords{ctx: ctx, visit: func(item worktreeChange) { status = append(status, item) }}
+	if _, err := records.Write(out); err != nil {
+		return nil, err
 	}
-	return status, nil
+	return status, records.finish()
+}
+
+type statusRecords struct {
+	ctx      context.Context
+	visit    func(worktreeChange)
+	fragment []byte
+	rename   worktreeChange
+}
+
+func (s *statusRecords) Write(data []byte) (int, error) {
+	size := len(data)
+	for len(data) > 0 {
+		if err := s.ctx.Err(); err != nil {
+			return size - len(data), err
+		}
+		field, rest, complete := bytes.Cut(data, []byte{0})
+		if len(s.fragment)+len(field) > 64<<10 {
+			return size - len(data), errors.New("Git status path exceeds limit")
+		}
+		if !complete {
+			s.fragment = append(s.fragment, field...)
+			break
+		}
+		if len(s.fragment) > 0 {
+			field = append(s.fragment, field...)
+			s.fragment = s.fragment[:0]
+		}
+		if err := s.field(string(field)); err != nil {
+			return size - len(data), err
+		}
+		data = rest
+	}
+	return size, nil
+}
+
+func (s *statusRecords) field(field string) error {
+	if s.rename.path != "" {
+		if field == "" {
+			return errors.New("missing previous Git status path")
+		}
+		s.rename.previous = field
+		s.visit(s.rename)
+		s.rename = worktreeChange{}
+		return nil
+	}
+	if len(field) < 4 || field[2] != ' ' {
+		return errors.New("malformed Git status")
+	}
+	item := worktreeChange{path: field[3:], status: field[:2]}
+	if strings.ContainsAny(item.status, "RC") {
+		s.rename = item
+	} else {
+		s.visit(item)
+	}
+	return nil
+}
+
+func (s *statusRecords) finish() error {
+	if len(s.fragment) != 0 || s.rename.path != "" {
+		return errors.New("incomplete Git status record")
+	}
+	return s.ctx.Err()
+}
+
+func scanChangeStatus(ctx context.Context, repo *platform.Repository, untracked string, visit func(worktreeChange)) error {
+	status := statusRecords{ctx: ctx, visit: visit}
+	if err := repo.WriteGitStatus(ctx, &status, changeStatusArgs(untracked)...); err != nil {
+		return err
+	}
+	return status.finish()
 }
 
 func nulFields(out []byte) []string {
@@ -385,15 +455,17 @@ func changeDiff(ctx context.Context, repo *platform.Repository, prefix []string,
 	return repo.Run(ctx, "git", args...)
 }
 
-func listedChanges(ctx context.Context, repo *platform.Repository, prefix []string) ([]changedFile, error) {
-	out, err := changeDiff(ctx, repo, prefix, "--name-status")
+func changeNames(ctx context.Context, repo *platform.Repository, prefix []string, paths ...string) ([]changedFile, error) {
+	out, err := changeDiff(ctx, repo, prefix, "--name-status", paths...)
 	if err != nil {
 		return nil, err
 	}
 	names := nulFields(out)
 	files := make([]changedFile, 0, len(names)/2)
-	byPath := make(map[string]int)
 	for len(names) >= 2 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		code, path := names[0], names[1]
 		names = names[2:]
 		if code == "" {
@@ -406,17 +478,34 @@ func listedChanges(ctx context.Context, repo *platform.Repository, prefix []stri
 			}
 			file.Path, file.Previous, names = names[0], path, names[1:]
 		}
-		byPath[file.Path] = len(files)
 		files = append(files, file)
 	}
 	if len(names) != 0 {
 		return nil, errors.New("malformed Git name-status")
 	}
-	out, err = changeDiff(ctx, repo, prefix, "--numstat")
+	return files, nil
+}
+
+func listedChanges(ctx context.Context, repo *platform.Repository, prefix []string, paths ...string) ([]changedFile, error) {
+	files, err := changeNames(ctx, repo, prefix, paths...)
+	if err != nil || len(files) == 0 {
+		return files, err
+	}
+	byPath := make(map[string]int, len(files))
+	for i, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		byPath[file.Path] = i
+	}
+	out, err := changeDiff(ctx, repo, prefix, "--numstat", paths...)
 	if err != nil {
 		return nil, err
 	}
 	for rows := nulFields(out); len(rows) > 0; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		counts := strings.SplitN(rows[0], "\t", 3)
 		rows = rows[1:]
 		if len(counts) != 3 {
@@ -460,51 +549,201 @@ func changeConflict(status string) bool {
 	return strings.ContainsRune(status, 'U') || status == "AA" || status == "DD"
 }
 
-func workingChanges(ctx context.Context, repo *platform.Repository, base string, status []worktreeChange) ([]changedFile, error) {
-	prefix := []string{"diff", base}
+func workingDiffPrefix(base string) []string {
 	if base == "" {
-		prefix = []string{"diff", "--cached"}
+		return []string{"diff", "--cached"}
 	}
-	files, err := listedChanges(ctx, repo, prefix)
+	return []string{"diff", base}
+}
+
+func workingChanges(ctx context.Context, repo *platform.Repository, base string, reader worktreeFileReader) ([]changedFile, changeTotals, int, error) {
+	tracked, err := listedChanges(ctx, repo, workingDiffPrefix(base))
+	if err != nil {
+		return nil, changeTotals{}, 0, err
+	}
+	files := make([]changedFile, 0, changeFileLimit)
+	totals := changeTotals{Files: len(tracked)}
+	byPath := make(map[string]int, len(tracked))
+	for i, file := range tracked {
+		if err := ctx.Err(); err != nil {
+			return nil, changeTotals{}, 0, err
+		}
+		byPath[file.Path] = i
+		if i < changeFileLimit {
+			files = append(files, file)
+		}
+		totals.Additions += file.Additions
+		totals.Deletions += file.Deletions
+	}
+	uncommitted := 0
+	// Git emits tracked status records before untracked ones. Read the whole
+	// stream for exact counts, keeping only the rows that can be returned.
+	err = scanChangeStatus(ctx, repo, "all", func(item worktreeChange) {
+		uncommitted++
+		index, found := byPath[item.path]
+		if found {
+			if index < changeFileLimit {
+				applyWorktreeStatus(&files[index], item)
+			}
+			return
+		}
+		if item.status != "??" {
+			byPath[item.path] = totals.Files
+		}
+		totals.Files++
+		if len(files) < changeFileLimit {
+			file := newWorktreeChange(item)
+			applyWorktreeStatus(&file, item)
+			files = append(files, file)
+		} else if item.status == "??" {
+			totals.Partial = true
+		}
+	})
+	if err != nil {
+		return nil, changeTotals{}, 0, err
+	}
+	if err := countUntracked(ctx, repo, reader, files, &totals); err != nil {
+		return nil, changeTotals{}, 0, err
+	}
+	return files, totals, uncommitted, nil
+}
+
+func countUntracked(ctx context.Context, repo *platform.Repository, reader worktreeFileReader, files []changedFile, totals *changeTotals) error {
+	for i := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		file := &files[i]
+		if !file.untracked {
+			continue
+		}
+		data, err := reader(repo, file.Path, changePatchLimit)
+		if err != nil {
+			totals.Partial = true
+			continue
+		}
+		file.binary = binaryChange(data)
+		if !file.binary {
+			file.Additions = textLines(data)
+			totals.Additions += file.Additions
+		}
+	}
+	return ctx.Err()
+}
+
+func newWorktreeChange(item worktreeChange) changedFile {
+	code := item.status[1]
+	if code == ' ' {
+		code = item.status[0]
+	}
+	return changedFile{Path: item.path, Previous: item.previous, Status: changeKind(code),
+		untracked: item.status == "??", separate: item.status != "??"}
+}
+
+func applyWorktreeStatus(file *changedFile, item worktreeChange) {
+	file.Conflicted = file.Conflicted || changeConflict(item.status)
+	file.IndexStatus = strings.TrimSpace(item.status[:1])
+	file.WorktreeStatus = strings.TrimSpace(item.status[1:])
+}
+
+func readWorkingFile(ctx context.Context, repo *platform.Repository, base, name, previous string, reader worktreeFileReader) (map[string]any, error) {
+	if !filepath.IsLocal(name) || filepath.Clean(name) != name ||
+		(previous != "" && (!filepath.IsLocal(previous) || filepath.Clean(previous) != previous)) {
+		return nil, errChangeFile
+	}
+	paths := []string{name}
+	if previous != "" {
+		paths = append(paths, previous)
+	}
+	status, err := changeStatus(ctx, repo, "all", paths...)
 	if err != nil {
 		return nil, err
 	}
-	byPath := make(map[string]int, len(files))
-	for i, file := range files {
-		byPath[file.Path] = i
+	prefix := workingDiffPrefix(base)
+	files, err := listedChanges(ctx, repo, prefix, paths...)
+	if err != nil {
+		return nil, err
+	}
+	file := fileAtPath(files, name)
+	if previous == "" {
+		file, status, err = resolveWorkingRename(ctx, repo, prefix, name, file, status)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, item := range status {
-		where, found := byPath[item.path]
-		if !found {
-			where = len(files)
-			code := item.status[1]
-			if code == ' ' {
-				code = item.status[0]
-			}
-			files = append(files, changedFile{Path: item.path, Previous: item.previous, Status: changeKind(code),
-				untracked: item.status == "??", separate: item.status != "??"})
-			if item.status == "??" {
-				f := &files[where]
-				if data, err := repo.ReadWorktreeFile(f.Path, changePatchLimit); err == nil {
-					f.binary = binaryChange(data)
-					if !f.binary {
-						f.Additions = textLines(data)
-					}
-				}
-			}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		file := &files[where]
-		file.Conflicted = file.Conflicted || changeConflict(item.status)
-		file.IndexStatus = strings.TrimSpace(item.status[:1])
-		file.WorktreeStatus = strings.TrimSpace(item.status[1:])
+		if item.path == name {
+			if file.Path == "" {
+				file = newWorktreeChange(item)
+			}
+			applyWorktreeStatus(&file, item)
+		}
 	}
-	return files, nil
+	if file.Path == "" || (previous != "" && file.Previous != previous) {
+		return nil, errChangeFile
+	}
+	return changeFilePatch(ctx, repo, base, file, reader)
 }
 
-func changeFilePatch(ctx context.Context, repo *platform.Repository, base string, file changedFile) (map[string]any, error) {
+func fileAtPath(files []changedFile, path string) changedFile {
+	for _, file := range files {
+		if file.Path == path {
+			return file
+		}
+	}
+	return changedFile{}
+}
+
+// A pathspec can hide the other side of a rename. Look up tracked rename
+// metadata only when a request without prev might have split a pair.
+func resolveWorkingRename(ctx context.Context, repo *platform.Repository, prefix []string, name string, file changedFile, status []worktreeChange) (changedFile, []worktreeChange, error) {
+	if file.Status == "added" || file.Status == "deleted" {
+		pairs, err := changeNames(ctx, repo, append(slices.Clone(prefix), "--diff-filter=RC"))
+		if err != nil {
+			return changedFile{}, nil, err
+		}
+		if pair := fileAtPath(pairs, name); pair.Path != "" {
+			files, err := listedChanges(ctx, repo, prefix, name, pair.Previous)
+			return fileAtPath(files, name), status, err
+		}
+		for _, pair := range pairs {
+			if pair.Status == "renamed" && pair.Previous == name {
+				file = changedFile{}
+				break
+			}
+		}
+	}
+	if file.Path == "" && slices.ContainsFunc(status, func(item worktreeChange) bool {
+		return item.path == name && strings.ContainsAny(item.status, "AD")
+	}) {
+		var tracked []worktreeChange
+		err := scanChangeStatus(ctx, repo, "no", func(item worktreeChange) {
+			if item.path == name {
+				tracked = append(tracked, item)
+			}
+		})
+		if err != nil {
+			return changedFile{}, nil, err
+		}
+		untracked := slices.DeleteFunc(status, func(item worktreeChange) bool { return item.status != "??" })
+		status = append(tracked, untracked...)
+	}
+	return file, status, nil
+}
+
+func changeFilePatch(ctx context.Context, repo *platform.Repository, base string, file changedFile, reader worktreeFileReader) (map[string]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	result := map[string]any{"patch": nil, "binary": file.binary, "content": nil}
 	if file.untracked {
-		data, err := repo.ReadWorktreeFile(file.Path, changePatchLimit)
+		data, err := reader(repo, file.Path, changePatchLimit)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			return result, nil // A non-regular, vanished or oversized path has no text patch.
 		}
@@ -519,10 +758,7 @@ func changeFilePatch(ctx context.Context, repo *platform.Repository, base string
 	if file.Previous != "" {
 		paths = append(paths, file.Previous)
 	}
-	prefix := []string{"diff", base}
-	if base == "" {
-		prefix = []string{"diff", "--cached"}
-	}
+	prefix := workingDiffPrefix(base)
 	patch, err := changeDiff(ctx, repo, prefix, "--patch", paths...)
 	if err != nil && !errors.Is(err, platform.ErrRepositoryOutput) {
 		return nil, err
@@ -557,14 +793,17 @@ func changeFilePatch(ctx context.Context, repo *platform.Repository, base string
 				oldText = changeText(blob)
 			}
 		}
-		if data, err := repo.ReadWorktreeFile(file.Path, changePatchLimit); err == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if data, err := reader(repo, file.Path, changePatchLimit); err == nil {
 			newText = changeText(data)
 		}
 		if oldText != nil || newText != nil {
 			result["content"] = map[string]any{"oldText": oldText, "newText": newText}
 		}
 	}
-	return result, nil
+	return result, ctx.Err()
 }
 
 func binaryChange(data []byte) bool { return bytes.ContainsRune(data, 0) || !utf8.Valid(data) }
@@ -651,6 +890,9 @@ func changeCommit(ctx context.Context, repo *platform.Repository, sha string) (m
 	}
 	budget, withheld := changePatchLimit, false
 	for i := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		file := &files[i]
 		if budget <= 0 {
 			withheld = true
@@ -798,13 +1040,17 @@ func checkBranchSwitch(w http.ResponseWriter, ctx context.Context, repo *platfor
 	if !checkBranchTip(w, ctx, repo, branch, tip) {
 		return false
 	}
-	status, err := changeStatus(ctx, repo)
+	status, err := changeStatus(ctx, repo, "all")
 	if err != nil {
 		apiError(w, 409, "CHG_CHECK_FAILED")
 		return false
 	}
 	paths := make([]string, 0, len(status))
 	for _, item := range status {
+		if ctx.Err() != nil {
+			apiError(w, 409, "CHG_CHECK_FAILED")
+			return false
+		}
 		if changeConflict(item.status) {
 			apiError(w, 409, "CHG_CONFLICT")
 			return false

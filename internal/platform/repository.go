@@ -342,6 +342,9 @@ func (r *Repository) ReadWorktreeFile(name string, max int64) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() || actual != filepath.Join(r.root, name) || info.Sys().(*syscall.Stat_t).Nlink > 1 {
 		return nil, ErrOutsideRoot
 	}
+	if info.Size() > max {
+		return nil, ErrRepositoryOutput
+	}
 	data, err := io.ReadAll(io.LimitReader(file, max+1))
 	if int64(len(data)) > max {
 		return nil, ErrRepositoryOutput
@@ -366,13 +369,17 @@ var gitRepoOptions = []string{
 }
 
 func (r *Repository) git(ctx context.Context, options []string, args ...string) ([]byte, error) {
+	return r.command(ctx, "git", r.gitArgs(options, args)...)
+}
+
+func (r *Repository) gitArgs(options, args []string) []string {
 	argv := append([]string{"-C", r.cwd}, gitRepoOptions...)
 	argv = append(argv, options...)
 	if args[0] == "log" {
 		argv = append(argv, "log", "--no-show-signature")
 		args = args[1:]
 	}
-	return r.command(ctx, "git", append(argv, args...)...)
+	return append(argv, args...)
 }
 
 func (r *Repository) verifyGit(ctx context.Context) error {
@@ -418,6 +425,19 @@ func (r *Repository) rejectConfigIncludes(ctx context.Context) error {
 
 // Run executes the feature's fixed Git and gh commands inside the session folder.
 func (r *Repository) Run(ctx context.Context, tool string, args ...string) ([]byte, error) {
+	return r.run(ctx, nil, tool, args...)
+}
+
+// WriteGitStatus streams status records to a caller that bounds what it retains.
+func (r *Repository) WriteGitStatus(ctx context.Context, output io.Writer, args ...string) error {
+	_, err := r.run(ctx, output, "git", append([]string{"status"}, args...)...)
+	return err
+}
+
+func (r *Repository) run(ctx context.Context, output io.Writer, tool string, args ...string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(args) == 0 {
 		return nil, errors.New("repository command is empty")
 	}
@@ -448,7 +468,7 @@ func (r *Repository) Run(ctx context.Context, tool string, args ...string) ([]by
 		if err != nil {
 			return nil, err
 		}
-		return r.git(ctx, options, args...)
+		return r.commandIO(ctx, nil, output, "git", r.gitArgs(options, args)...)
 	case "gh":
 		if args[0] != "pr" && args[0] != "api" {
 			return nil, errors.New("unsupported repository gh command")
@@ -488,6 +508,10 @@ func (r *Repository) command(ctx context.Context, tool string, args ...string) (
 }
 
 func (r *Repository) commandInput(ctx context.Context, input io.Reader, tool string, args ...string) ([]byte, error) {
+	return r.commandIO(ctx, input, nil, tool, args...)
+}
+
+func (r *Repository) commandIO(ctx context.Context, input io.Reader, output io.Writer, tool string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := r.system.Command(ctx, tool, args...)
@@ -509,7 +533,10 @@ func (r *Repository) commandInput(ctx context.Context, input io.Reader, tool str
 	cmd.WaitDelay = time.Second
 	var stdout, stderr boundedRepositoryOutput
 	stdout.limit, stderr.limit = repositoryOutputLimit, 64<<10
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if output == nil {
+		output = &stdout
+	}
+	cmd.Stdout, cmd.Stderr = output, &stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -518,10 +545,10 @@ func (r *Repository) commandInput(ctx context.Context, input io.Reader, tool str
 		_ = killGroup()
 	}
 	switch {
-	case stdout.exceeded || stderr.exceeded:
-		return nil, ErrRepositoryOutput
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
+	case stdout.exceeded || stderr.exceeded:
+		return nil, ErrRepositoryOutput
 	case err != nil:
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.buffer.String()))
 	default:

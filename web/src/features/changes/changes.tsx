@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { asFailure, failureText } from '../../api/errors';
 import type { SlimSession } from '../../api/types';
 import { ago } from '../../domain/format';
 import { useT, type Key, type T } from '../../i18n';
+import { language } from '../../domain/prefs';
 import { Button } from '../../ui/button';
 import { Icon } from '../../ui/icon';
 import { branchesQuery, changeKey, commitQuery, commitsQuery, fileQuery, repoQuery, summaryQuery, switchBranch, type ChangedFile } from './api';
@@ -52,34 +53,50 @@ function ReadState({ error, retry }: { error: unknown; retry: () => void }) {
   </div> : <p className="hint" role="status">{t('log.loading')}</p>;
 }
 
-function Counts({ additions, deletions }: { additions: number; deletions: number }) {
-  const t = useT();
+function Counts({ additions, deletions, partial }: { additions: number; deletions: number; partial?: boolean }) {
+  const t = useT(), lang = language(), add = additions.toLocaleString(lang), del = deletions.toLocaleString(lang);
   return <span className="chg-counts num">
-    <span className="chg-add"><span aria-hidden="true">+{additions}</span><span className="vh">{t(additions === 1 ? 'chg.addition' : 'chg.additions', { n: additions })}</span></span>
-    <span className="chg-del"><span aria-hidden="true">−{deletions}</span><span className="vh">{t(deletions === 1 ? 'chg.deletion' : 'chg.deletions', { n: deletions })}</span></span>
+    {partial && <span className="dim">{t('chg.atLeast')}</span>}
+    <span className="chg-add"><span aria-hidden="true">+{add}</span><span className="vh">{t(additions === 1 ? 'chg.addition' : 'chg.additions', { n: add })}</span></span>
+    <span className="chg-del"><span aria-hidden="true">−{del}</span><span className="vh">{t(deletions === 1 ? 'chg.deletion' : 'chg.deletions', { n: del })}</span></span>
   </span>;
 }
 
-function FileList<F extends ChangedFile>({ files, detail }: { files: F[]; detail: (file: F) => ReactNode }) {
-  const t = useT(), [opened, setOpened] = useState<string | null>(null);
-  return <ul className="gl chg-list" aria-label={t('chg.files')}>
-    {files.map(file => {
-      const split = file.path.lastIndexOf('/') + 1, expanded = file.path === opened;
-      const status = file.conflicted ? 'chg.conflicted' : Object.hasOwn(STATUS, file.status) ? STATUS[file.status]! : 'chg.unknownStatus';
-      return <li key={file.path}>
-        <button type="button" className="ln" aria-expanded={expanded} onClick={() => setOpened(expanded ? null : file.path)}>
-          <span className="grow chg-path">
-            <span className="dim">{file.path.slice(0, split)}</span><strong>{file.path.slice(split)}</strong>
-            <small>{t(status)}{file.prev && <span className="chg-prev">{t('chg.previous', { path: file.prev })}</span>}</small>
-          </span>
-          <Counts {...file} />
-          <Icon name="cv" small />
-        </button>
-        {expanded && <div className="chg-detail">{detail(file)}</div>}
-      </li>;
-    })}
-  </ul>;
-}
+type FileListEntry = ChangedFile & { patch?: string };
+type FileDetail = (file: FileListEntry) => ReactNode;
+const FILE_LIMIT = 200;
+
+const FileRow = memo(function FileRow({ file, expanded, toggle, detail }: {
+  file: FileListEntry; expanded: boolean; toggle: (path: string) => void; detail: FileDetail;
+}) {
+  const t = useT(), split = file.path.lastIndexOf('/') + 1;
+  const status = file.conflicted ? 'chg.conflicted' : Object.hasOwn(STATUS, file.status) ? STATUS[file.status]! : 'chg.unknownStatus';
+  return <li>
+    <button type="button" className="ln" aria-expanded={expanded} onClick={() => toggle(file.path)}>
+      <span className="grow chg-path">
+        <span className="dim">{file.path.slice(0, split)}</span><strong>{file.path.slice(split)}</strong>
+        <small>{t(status)}{file.prev && <span className="chg-prev">{t('chg.previous', { path: file.prev })}</span>}</small>
+      </span>
+      <Counts {...file} />
+      <Icon name="cv" small />
+    </button>
+    {expanded && <div className="chg-detail">{detail(file)}</div>}
+  </li>;
+});
+
+export const FileList = memo(function FileList({ files, detail }: { files: FileListEntry[]; detail: FileDetail }) {
+  const t = useT(), [opened, setOpened] = useState<string | null>(null), [shown, setShown] = useState(FILE_LIMIT);
+  const toggle = useCallback((path: string) => setOpened(open => open === path ? null : path), []);
+  const rows = useMemo(() => files.slice(0, shown).map(file =>
+    <FileRow key={file.path} file={file} expanded={file.path === opened} toggle={toggle} detail={detail} />
+  ), [files, opened, shown, toggle, detail]);
+  return <>
+    <ul className="gl chg-list" aria-label={t('chg.files')}>{rows}</ul>
+    {shown < files.length && <button type="button" className="more" onClick={() => setShown(n => n + FILE_LIMIT)}>
+      {t('group.more', { n: Math.min(FILE_LIMIT, files.length - shown) })}
+    </button>}
+  </>;
+});
 
 function WorkingDiff({ id, file }: { id: string; file: ChangedFile }) {
   const q = useQuery(fileQuery(id, file));
@@ -88,9 +105,11 @@ function WorkingDiff({ id, file }: { id: string; file: ChangedFile }) {
 
 function CommitDetail({ id, sha }: { id: string; sha: string }) {
   const t = useT(), q = useQuery(commitQuery(id, sha));
+  const withheld = q.data?.patchesWithheld;
+  const detail = useCallback<FileDetail>(file => <Patch patch={file.patch} withheld={withheld} renamed={!!file.prev} />, [withheld]);
   if (!q.data || q.isError) return <ReadState error={q.error} retry={() => void q.refetch()} />;
-  const { files, patchesWithheld } = q.data;
-  return files.length ? <FileList files={files} detail={file => <Patch patch={file.patch} withheld={patchesWithheld} renamed={!!file.prev} />} />
+  const { files } = q.data;
+  return files.length ? <FileList files={files} detail={detail} />
     : <p className="hint">{t('chg.noCommitFiles')}</p>;
 }
 
@@ -118,22 +137,21 @@ function Commits({ id }: { id: string }) {
   </section>;
 }
 
-function Branches({ s, current }: { s: SlimSession; current: string }) {
+function Branches({ id, running, current }: { id: string; running: boolean; current: string }) {
   const t = useT(), qc = useQueryClient(), [open, setOpen] = useState(false), [pick, setPick] = useState<{ branch: string; tip: string } | null>(null);
   const [switched, setSwitched] = useState<string | null>(null);
   const cancel = useRef<HTMLButtonElement>(null), branchButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (pick) cancel.current?.focus(); }, [pick]);
-  const branches = useQuery({ ...branchesQuery(s.id), enabled: open });
+  const branches = useQuery({ ...branchesQuery(id), enabled: open });
   const mutation = useMutation({
-    mutationFn: ({ branch, tip }: NonNullable<typeof pick>) => switchBranch(s.id, branch, tip),
+    mutationFn: ({ branch, tip }: NonNullable<typeof pick>) => switchBranch(id, branch, tip),
     onSuccess: ({ branch }) => { setPick(null); setOpen(false); setSwitched(branch); },
     onError: error => { if (asFailure(error).code === 'CHG_BRANCH_MOVED') setPick(null); },
-    onSettled: () => qc.invalidateQueries({ queryKey: changeKey(s.id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: changeKey(id) }),
   });
   useEffect(() => { if (switched && !mutation.isPending) branchButton.current?.focus(); }, [switched, mutation.isPending]);
   const paths = mutation.error && asFailure(mutation.error).data?.paths;
   const dirty = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [];
-  const running = s.running || s.awaiting;
   return <>
     <div className="gl chg-branch">
       <button type="button" className="ln" aria-expanded={open} ref={branchButton} disabled={mutation.isPending} onClick={() => {
@@ -173,9 +191,14 @@ function Branches({ s, current }: { s: SlimSession; current: string }) {
 }
 
 export function ChangesPane({ s }: { s: SlimSession }) {
-  const t = useT(), qc = useQueryClient(), summary = useQuery(summaryQuery(s.id));
-  const ref = useRef<HTMLElement>(null), running = s.running || s.awaiting, wasRunning = useRef(running);
-  const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: changeKey(s.id) }); }, [qc, s.id]);
+  return <Changes key={s.id} id={s.id} running={s.running || s.awaiting} />;
+}
+
+const Changes = memo(function Changes({ id, running }: { id: string; running: boolean }) {
+  const t = useT(), qc = useQueryClient(), summary = useQuery(summaryQuery(id));
+  const ref = useRef<HTMLElement>(null), wasRunning = useRef(running);
+  const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: changeKey(id) }); }, [qc, id]);
+  const detail = useCallback<FileDetail>(file => <WorkingDiff id={id} file={file} />, [id]);
   usePullRefresh(ref, refresh);
   useEffect(() => {
     if (wasRunning.current && !running) refresh();
@@ -185,20 +208,21 @@ export function ChangesPane({ s }: { s: SlimSession }) {
   return <section className="chg" aria-label={t('chg.title')} ref={ref}>
     {!d || summary.isError ? <ReadState error={summary.error} retry={refresh} />
       : !d.repo ? <p role="status">{t('chg.noRepo')}</p> : <>
-        <Branches s={s} current={d.branch} />
+        <Branches id={id} running={running} current={d.branch} />
         <div className="chg-summary">
           <div>
             <p className="dim">{d.base ? t('chg.base', { branch: d.base }) : t('chg.noBase')}</p>
-            <p><strong>{t(d.totals.files === 1 ? 'chg.fileCountOne' : 'chg.fileCount', { n: d.totals.files })}</strong><Counts {...d.totals} /></p>
-            <p className="dim">{d.uncommitted === null ? t('chg.uncommittedUnknown') : t(d.uncommitted === 1 ? 'chg.uncommittedOne' : 'chg.uncommitted', { n: d.uncommitted })}</p>
+            <p><strong>{t(d.totals.files === 1 ? 'chg.fileCountOne' : 'chg.fileCount', { n: d.totals.files.toLocaleString(language()) })}</strong><Counts {...d.totals} /></p>
+            <p className="dim">{d.uncommitted === null ? t('chg.uncommittedUnknown') : t(d.uncommitted === 1 ? 'chg.uncommittedOne' : 'chg.uncommitted', { n: d.uncommitted.toLocaleString(language()) })}</p>
           </div>
           <Button onClick={refresh} busy={summary.isFetching}>{t(summary.isFetching ? 'chg.refreshing' : 'chg.refresh')}</Button>
         </div>
         <section aria-label={t('chg.files')}>
           <h2>{t('chg.files')}</h2>
-          {d.files.length ? <FileList files={d.files} detail={file => <WorkingDiff id={s.id} file={file} />} /> : <p className="hint">{t('chg.empty')}</p>}
+          {d.files.length ? <FileList files={d.files} detail={detail} /> : <p className="hint">{t('chg.empty')}</p>}
+          {d.truncated > 0 && <p className="hint">{t('chg.truncated', { n: d.truncated.toLocaleString(language()) })}</p>}
         </section>
-        <Commits id={s.id} />
+        <Commits id={id} />
       </>}
   </section>;
-}
+});

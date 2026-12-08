@@ -13,9 +13,10 @@ export type Summary = {
   repo: boolean;
   branch: string;
   base: string | null;
-  totals: { files: number; additions: number; deletions: number };
+  totals: { files: number; additions: number; deletions: number; partial?: boolean };
   uncommitted: number | null;
   files: ChangedFile[];
+  truncated: number;
 };
 export type Commit = { sha: string; shortSha: string; subject: string; date: number };
 export type FileDiff = { patch: string | null; binary: boolean; content: { oldText: string | null; newText: string | null } | null };
