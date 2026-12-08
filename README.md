@@ -5,8 +5,9 @@
 <h1 align="center">Claude Code Desktop Remote</h1>
 
 <p align="center">
-  Claude Code the way Claude Desktop shows it, on every device you have:<br>
-  reach the Claude desktop app on your Mac, or Claude Code on a Linux machine, from a phone or another computer.
+  <b>Plain Claude Code, anywhere.</b><br>
+  Keep Claude Code working on a machine and network you trust, and drive it from a phone or any computer's browser<br>
+  in a Claude Desktop-like interface, whether it runs on a subscription, an API key, a relay or a self-hosted model.
 </p>
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
@@ -36,18 +37,20 @@ Either way it serves two web pages:
 - **the client**, a web app (installable as a PWA) you pair with your phone, tablet or another computer;
 - **the control page**, a local page on that machine for pairing devices, settings and logs.
 
-`ccdr` adds nothing of its own on top of Claude Code: no other agents, no workflow orchestration, no workbench. What
-you get is Claude Code, shown the way Claude Desktop shows it, wherever you are. The only outside service `ccdr` talks
-to is your browser's push service, for notifications.
+One binary, one web page, no app to install and no cloud service in between. `ccdr` adds nothing of its own on top of
+Claude Code: no other agents, no workflow orchestration, no workbench, and no features Claude Desktop does not have.
+Less is more: what you get is Claude Code, shown the way Claude Desktop shows it, wherever you are. The only outside
+service `ccdr` talks to is your browser's push service, for notifications.
 
 > Claude Code Desktop Remote is an independent project. It is not made, endorsed or supported by Anthropic.
 
 ## Why ccdr
 
-- **I leave my desk to eat, take a poop, shower, or go shopping, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction, and Claude keeps working until you are back at your desk.
+- **I leave my desk to eat, take a poop, go shopping or on a date, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction. At a wedding, before a skydive or between waves, Claude keeps working until you are back at your desk.
+- **Claude Code stays where you trust it.** Run it on a machine and network you trust: the Mac at home, a dev box on the company network, your own server. Projects, secrets and the Claude sign-in stay on that machine, and a paired device can only drive Claude sessions; it never gets a shell there.
+- **Any model, any way in.** A Claude subscription, an API key, a relay, a company LLM gateway, third-party or self-hosted models: if Claude Code works on that machine, ccdr works with it. It also works where the official Remote Control does not, for example when your company does not allow it or you do not sign in with a claude.ai subscription. See the [FAQ](#faq).
 - **Plain Claude Code, nothing added.** Your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, with the same models and slash commands. In Desktop mode it is the live session in the app, so approvals and questions it is waiting on can be answered directly. In CLI mode Claude Code runs the way the desktop app runs it.
 - **A Desktop-like Claude Code on Linux, without SSH.** If Claude Code lives on a Linux server or dev box, you get diffs, approval cards, split view and push notifications in a browser instead of a terminal over SSH. Conversations you started in a terminal show up too, and you can carry on with them.
-- **Works where the official Remote Control does not.** For example, your company does not allow Remote Control, or you use an API key, a company gateway, or third-party or local models. See the [FAQ](#faq).
 - **Just a web page.** No dedicated app to install, and you can add it as a PWA if you like. Nothing goes through a cloud service.
 - **Stays out of your way, and keeps others out.** In Desktop mode it does not type into Claude while you are at the Mac. A device needs a pairing code or a password you set to get in, and you can remove any device at any time.
 
@@ -82,17 +85,23 @@ Push notifications use the standard Web Push services of each browser.
 
 ## Desktop or CLI
 
+Both modes use the same client and most features work the same way. Where they differ:
+
 | | Desktop | CLI |
 | --- | --- | --- |
-| Runs on | macOS with the Claude desktop app | Linux, or macOS, with Claude Code installed and signed in |
-| Sessions | The ones in the desktop app, while they run | Started from the client, plus conversations from the terminal |
+| Runs on | macOS with the Claude desktop app | Linux or macOS with Claude Code installed |
+| Sessions | The ones in the desktop app, including running ones | Started from the client, plus conversations from the terminal |
 | Setup | Turn on Claude's debugger after each Claude restart | Nothing beyond Claude Code itself |
+| Approvals, questions, plan, queue, stop | ✓ | ✓ |
+| Rewind, undo rewind, forks | ✓ | ✓ |
+| New tasks in a worktree or scratch folder | ✓ | ✓ |
+| Connectors, fast mode, context and plan usage | ✓ | ✓ |
+| Continue after the usage limit resets | ✓ | ✓ |
+| Scheduled tasks, suggested tasks, Ultracode | ✓ | Not yet |
+| Send a queued message now | Joins the running turn | Sent as soon as the running turn ends |
 
 On a Mac you choose under **Settings → Connection** in the control page; switching restarts `ccdr`. On Linux only CLI
 mode is available.
-
-CLI mode supports connectors, fast mode, rewind, forks, and new tasks in a worktree or scratch folder. Undo rewind,
-scheduled tasks, suggested tasks and pull request auto-fix are available in Desktop mode only.
 
 ## Features
 
@@ -113,6 +122,7 @@ scheduled tasks, suggested tasks and pull request auto-fix are available in Desk
 - Switch model, effort, fast mode and permission mode; go back to an earlier message or branch off from it
 - Side pages for file changes with diffs, project files, the pull request (checks, reviews, merge) and background tasks
 - Context and plan usage, connectors, read aloud
+- When the five-hour usage limit stops a session, Claude can carry on by itself once the limit resets, as in Claude Desktop
 
 *Split view on a computer*
 
@@ -122,8 +132,8 @@ scheduled tasks, suggested tasks and pull request auto-fix are available in Desk
 
 *Also*
 
-- New tasks in any project, with model, effort and permission mode, or started from a suggested task
-- Scheduled tasks from Claude’s Code tab and Cowork: next run, recent runs, pause and resume
+- New tasks in any project, with model, effort and permission mode; in Desktop mode, also from a suggested task
+- Scheduled tasks (Desktop mode) from Claude’s Code tab and Cowork: next run, recent runs, pause and resume
 - Push notifications when Claude needs you or finishes; installs as an app on phones and computers
 - Works on phone, tablet and desktop; light and dark; English and Chinese
 
@@ -238,6 +248,8 @@ writes this file and applies the change without a restart.
 | `backend` | `desktop` on macOS, `cli` on Linux | Connection mode. `--backend` or `CCDR_BACKEND` locks the choice in the control page. |
 | `cli.command` | `claude` | CLI mode: Claude Code executable, a name on `PATH` or a full path |
 | `cli.idleMinutes` | `30` | CLI mode: minutes before an idle `claude` process is stopped, from 1 to 1440 |
+| `cli.importSdkSessions` | `false` | CLI mode: also list sessions from `claude -p` and the Agent SDK. By default only conversations run interactively in a terminal are listed |
+| `cli.autoContinue` | `true` | CLI mode: continue by itself after the five-hour usage limit resets. `autoContinueAtUsageLimit: false` in Claude Code's settings turns it off |
 | `cdpPort` | `6665` | Desktop mode: Claude's main-process debugger port |
 | `idleGateSeconds` | `120` | Desktop mode: idle time required before typing into Claude; `0` disables the wait |
 | `remote.publicUrl` | none | Public origin of the client, such as `https://ccdr.example.com` |
@@ -302,7 +314,8 @@ claude.ai. It does not support API keys, and it is unavailable through Amazon Be
 `ANTHROPIC_BASE_URL` that points anywhere other than Anthropic’s API. ccdr does not care how Claude Code reaches its
 model, as long as it works on that machine, in the desktop app or in a terminal. That makes it a good fit if you use:
 
-- a third-party API service, such as Vercel, OpenRouter or Azure;
+- an API key with Anthropic's API;
+- a third-party API service or relay, such as Vercel, OpenRouter or Azure;
 - your company’s own LLM gateway;
 - open models through compatible APIs, such as DeepSeek, GLM or Kimi;
 - models you run locally.

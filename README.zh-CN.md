@@ -5,8 +5,9 @@
 <h1 align="center">Claude Code Desktop Remote</h1>
 
 <p align="center">
-  在你所有的设备上，用 Claude Desktop 那样的方式使用 Claude Code：<br>
-  从手机或另一台电脑连回 Mac 上的 Claude 桌面应用，或 Linux 机器上的 Claude Code。
+  <b>纯粹的 Claude Code，随时随地。</b><br>
+  让 Claude Code 在你信任的机器和网络里干活，你在手机或任何一台电脑的浏览器里，<br>
+  用接近 Claude Desktop 的界面远程操作它。不管用的是订阅、API Key、中转站还是自部署模型。
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
@@ -34,16 +35,17 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 - **客户端**：在手机、平板或另一台电脑上配对使用的网页应用，可以安装成 PWA；
 - **控制页**：只能在这台机器上打开的本地页面，用来配对设备、修改设置、查看日志。
 
-`ccdr` 不在 Claude Code 上面加任何自己的东西：不调用别的 agent，不编排工作流，也没有工作台。你用到的就是 Claude Code 本身，只是在哪儿都能用 Claude Desktop 那样的界面打开。它唯一对接的外部服务是浏览器的推送服务，用来发通知。
+一个可执行文件，一个网页，不用装 App，不经过任何云服务。`ccdr` 不在 Claude Code 上面加任何自己的东西：不调用别的 agent，不编排工作流，不做工作台，也不加 Claude Desktop 没有的功能。少即是多，你用到的就是 Claude Code 本身，只是在哪儿都能用 Claude Desktop 那样的界面打开。它唯一对接的外部服务是浏览器的推送服务，用来发通知。
 
 > Claude Code Desktop Remote 是独立项目，并非 Anthropic 出品，也不受其认可或支持。
 
 ## 为什么用 ccdr
 
-- **我前脚刚离开电脑去吃饭、蹲坑、洗澡、逛超市，Claude 后脚就弹出来等我点「允许」。** 现在掏出手机点一下就行，回答问题、发下一条指令也都可以，Claude 会一直干到你回来。
+- **我前脚刚离开电脑去吃饭、蹲坑、逛街、约会，Claude 后脚就弹出来等我点「允许」。** 现在掏出手机点一下就行，回答问题、发下一条指令也都可以。在婚礼上、跳伞前、冲浪的间隙也一样，Claude 会一直干到你回来。
+- **Claude Code 留在你信任的地方。** 让它跑在你信任的机器和网络里，比如家里的 Mac、公司内网的开发机、你自己的服务器。项目、密钥和 Claude 的登录都留在那台机器上，配对的设备只能操作 Claude 会话，拿不到那台机器的 shell。
+- **不挑模型，也不挑接入方式。** Claude 订阅、API Key、中转站、企业 LLM 网关、第三方或自部署的模型，只要 Claude Code 在那台机器上能用，ccdr 就能用。官方 Remote Control 用不了的时候（比如公司不允许，或者没用 claude.ai 订阅登录），ccdr 照样可以。详见[常见问题](#常见问题)。
 - **原汁原味的 Claude Code，什么都不加。** 项目、设置、`CLAUDE.md`、技能、MCP 和权限都是原来那一套，模型和斜杠命令也一样。Desktop 模式下用的就是桌面应用里正在运行的会话，正在等的审批和提问可以直接处理；CLI 模式下，Claude Code 按桌面应用的方式运行。
 - **在 Linux 上也有接近 Desktop 的体验，不用 SSH。** Claude Code 跑在 Linux 服务器或开发机上时，改动对比、审批卡片、分屏和推送通知都在浏览器里，不用开着 SSH 对着终端。在终端里开过的对话也会出现在列表里，可以接着聊。
-- **官方 Remote Control 用不了时也能用。** 比如公司不允许使用 Remote Control，或者你用的是 API Key、企业网关、第三方或本地部署的模型。详见[常见问题](#常见问题)。
 - **打开网页就能用。** 不用装专门的客户端，想要的话可以安装成 PWA 应用；不经过任何云服务。
 - **不打扰，也不乱放人进来。** Desktop 模式下，你在 Mac 前时它不会往 Claude 里输入。设备要用配对码或你设置的密码才能连进来，随时可以移除。
 
@@ -73,15 +75,22 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 
 ## Desktop 还是 CLI
 
+两种模式用的是同一个客户端，大部分功能都一样，区别如下：
+
 | | Desktop | CLI |
 | --- | --- | --- |
-| 运行环境 | 装有 Claude 桌面应用的 macOS | 装好并登录了 Claude Code 的 Linux 或 macOS |
-| 会话 | 桌面应用里的会话，正在运行的也能接管 | 从客户端发起的会话，以及终端里开过的对话 |
+| 运行环境 | 装有 Claude 桌面应用的 macOS | 装好 Claude Code 的 Linux 或 macOS |
+| 会话从哪来 | 桌面应用里的会话，正在运行的也能接管 | 从客户端发起的会话，以及终端里开过的对话 |
 | 准备工作 | 每次重启 Claude 后打开调试器 | 装好 Claude Code 就行 |
+| 审批、提问、计划、排队、停止 | ✓ | ✓ |
+| 回退、撤销回退、分支会话 | ✓ | ✓ |
+| 在 worktree 或临时目录里发起新任务 | ✓ | ✓ |
+| 连接器、快速模式、上下文和套餐用量 | ✓ | ✓ |
+| 额度用完后自动继续 | ✓ | ✓ |
+| 定时任务、建议的任务、Ultracode | ✓ | 暂不支持 |
+| 立即发送排队的消息 | 插进正在进行的这一轮 | 等这一轮结束后马上发出 |
 
 在 Mac 上可以在控制页的 **设置 → 连接方式** 里选择，切换会重启 `ccdr`。Linux 上只有 CLI 模式。
-
-CLI 模式支持连接器、快速模式、回退、分支会话，以及在 worktree 或临时目录里发起新任务。撤销回退、定时任务、建议的任务和 PR 自动修复仅在 Desktop 模式下可用。
 
 ## 功能
 
@@ -102,6 +111,7 @@ CLI 模式支持连接器、快速模式、回退、分支会话，以及在 wor
 - 切换模型、思考强度、快速模式和权限模式；回到之前的某条消息，或从那里分支出新会话
 - 侧边页面：带差异对比的文件改动、项目文件、Pull Request（检查、评审、合并）、后台任务
 - 上下文和套餐用量、连接器、朗读回复
+- 5 小时额度用完时，可以在额度重置后自动让 Claude 接着做，和 Claude Desktop 的做法一样
 
 *电脑上的分屏*
 
@@ -111,8 +121,8 @@ CLI 模式支持连接器、快速模式、回退、分支会话，以及在 wor
 
 *其他*
 
-- 在任意项目里发起新任务，可选模型、思考强度和权限模式，也可以从建议的任务直接开始
-- 定时任务：包括 Claude 的 Code 标签页和 Cowork 里的，显示下次运行、最近的运行记录，可以暂停和恢复
+- 在任意项目里发起新任务，可选模型、思考强度和权限模式；Desktop 模式下也可以从建议的任务直接开始
+- 定时任务（Desktop 模式）：包括 Claude 的 Code 标签页和 Cowork 里的，显示下次运行、最近的运行记录，可以暂停和恢复
 - Claude 需要你或任务完成时推送通知；可以在手机和电脑上安装成应用
 - 手机、平板、电脑都能用；浅色和深色；中文和英文
 
@@ -208,6 +218,8 @@ ssh -L 8791:127.0.0.1:8791 user@server
 | `backend` | macOS 为 `desktop`，Linux 为 `cli` | 连接方式。通过 `--backend` 或 `CCDR_BACKEND` 指定后，控制页会锁定选项。 |
 | `cli.command` | `claude` | CLI 模式：Claude Code 可执行文件，可以是 `PATH` 里的名称，也可以是完整路径 |
 | `cli.idleMinutes` | `30` | CLI 模式：`claude` 进程空闲多少分钟后停掉，可设为 1 至 1440 |
+| `cli.importSdkSessions` | `false` | CLI 模式：会话列表里是否也显示 `claude -p` 和 Agent SDK 产生的会话。默认只显示在终端里交互式运行的对话 |
+| `cli.autoContinue` | `true` | CLI 模式：5 小时额度用完后，是否在额度重置后自动继续。Claude Code 设置里的 `autoContinueAtUsageLimit: false` 会关闭它 |
 | `cdpPort` | `6665` | Desktop 模式：Claude 主进程调试器的端口 |
 | `idleGateSeconds` | `120` | Desktop 模式：往 Claude 输入前需要的空闲时间，`0` 表示不等 |
 | `remote.publicUrl` | 无 | 客户端的公网地址，比如 `https://ccdr.example.com` |
@@ -255,7 +267,8 @@ ssh -L 8791:127.0.0.1:8791 user@server
 
 官方的 [Remote Control](https://code.claude.com/docs/en/remote-control) 只能在 Claude Code 通过 claude.ai 登录 Claude 订阅账号时使用：不支持 API Key，也不支持 Amazon Bedrock、Microsoft Foundry，以及把 `ANTHROPIC_BASE_URL` 指向 Anthropic 官方 API 以外地址的情况。ccdr 不关心 Claude Code 用什么方式连到模型，只要它在那台机器上能正常工作就行，不管是在桌面应用里还是在终端里。所以下面这些用户尤其适合：
 
-- 使用第三方 API 服务（比如 Vercel、OpenRouter、Azure）的用户；
+- 用 API Key 直接调用 Anthropic API 的用户；
+- 使用第三方 API 服务或中转站（比如 Vercel、OpenRouter、Azure）的用户；
 - 使用企业自建 LLM Gateway 的用户；
 - 通过兼容接口使用 DeepSeek、GLM、Kimi 等开源模型的用户；
 - 使用本地部署模型的用户。
