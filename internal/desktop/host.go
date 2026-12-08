@@ -26,7 +26,7 @@ func (r *Reader) UsesHost() bool { return r.host != nil }
 func (r *Reader) hostScript(ctx context.Context, capability, name string, out any, args ...any) error {
 	// These host reads use local state even without an active backend connection.
 	switch name {
-	case "read_pending", "read_extras", "read_start_defaults", "read_commands", "read_context_usage", "read_plan_usage":
+	case "read_pending", "read_extras", "read_start_defaults", "read_commands", "read_context_usage", "read_plan_usage", "arm_resume":
 		capability = ""
 	}
 	if capability != "" {

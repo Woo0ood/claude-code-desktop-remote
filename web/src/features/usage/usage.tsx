@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch } from 'react-router';
 import { call } from '../../api/http';
@@ -14,7 +14,7 @@ import './usage.css';
 type Context = { used: number; limit: number; breakdown: { name: string; tokens: number }[]; autoCompact: boolean };
 type PlanWindow = { id: string; label: string; percent: number; resetsAt: string | null };
 type Plan = { windows: PlanWindow[]; readAt?: number; unavailable?: 'NO_ORGANIZATION' | 'REQUEST_FAILED' | 'DESKTOP_UNAVAILABLE' };
-type ResumeAnswer = { state: { canChange: boolean; windows: { id: string; resetMs: number | null; armed: boolean }[] } };
+type ResumeAnswer = { state: { canChange: boolean; offByOwnSettings?: boolean; offByOrg?: boolean; windows: { id: string; resetMs: number | null; armed: boolean; capped?: boolean }[] } };
 
 const RESUME = '/api/ext/usage/resume';
 const percent = (n: number, lang: string) => n.toLocaleString(lang, { style: 'percent', maximumFractionDigits: 1 });
@@ -108,8 +108,7 @@ export function PlanUsage({ summary }: { summary?: boolean }) {
   );
 }
 
-export function LimitResume({ id }: { id: string }) {
-  const cli = useContext(CLIBackend);
+export function LimitResume({ id, running, lastUserAt }: { id: string; running: boolean; lastUserAt: number }) {
   const t = useT(), client = useQueryClient(), location = useLocation(), wide = useWide();
   const session = useMatch('/s/:id'), controls = useMatch('/s/:id/controls');
   const cell = useCell();
@@ -122,20 +121,36 @@ export function LimitResume({ id }: { id: string }) {
       client.setQueryData(['usage', RESUME], answer);
     },
   });
-  const query = useUsage<ResumeAnswer>(RESUME, !cli && shown && !change.isPending);
+  const wasRunning = useRef(running);
+  const [idleSince, setIdleSince] = useState(0);
+  const query = useUsage<ResumeAnswer>(RESUME, shown && !change.isPending, idleSince);
+  const { dataUpdatedAt, errorUpdatedAt } = query;
+  useLayoutEffect(() => {
+    if (wasRunning.current && !running) {
+      setIdleSince(Math.max(Date.now(), dataUpdatedAt + 1, errorUpdatedAt + 1));
+    }
+    wasRunning.current = running;
+  }, [running, dataUpdatedAt, errorUpdatedAt]);
   const { state } = query.data ?? {};
-  const waiting = state?.windows.find(w => w.id === id);
-  if (cli || (cell && !shown) || (!waiting && !query.isError && !change.isError)) return null;
+  const fresh = !running && dataUpdatedAt >= Math.max(lastUserAt, idleSince);
+  const waiting = fresh ? state?.windows.find(w => w.id === id) : undefined;
+  if ((cell && !shown) || (!waiting && !query.isError && !change.isError)) return null;
   const reset = waiting?.resetMs;
+  const offReason = state?.offByOrg ? 'usage.continueOffByOrg'
+    : state?.offByOwnSettings ? 'usage.continueOffByOwnSettings' : null;
   return (
     <div className="usage-resume">
       {waiting && <>
         <p role="status">{reset == null ? t('usage.waiting') : t('usage.waitingUntil', { at: limitResetTime(reset, language()) })}</p>
-        <div className="usage-switch">
-          <span>{t('usage.continue')}</span>
-          <Switch label={t('usage.continue')} on={waiting.armed} disabled={change.isPending || !state?.canChange} onChange={armed => change.mutate(armed)} />
-        </div>
-        <p className="hint">{t(state?.canChange ? 'usage.continueScope' : 'usage.continueOnComputer')}</p>
+        {offReason && <p className="hint">{t(offReason)}</p>}
+        {waiting.capped && <p className="hint">{t('usage.continueCapped')}</p>}
+        {!offReason && !waiting.capped && <>
+          <div className="usage-switch">
+            <span>{t('usage.continue')}</span>
+            <Switch label={t('usage.continue')} on={waiting.armed} disabled={change.isPending || !state?.canChange} onChange={armed => change.mutate(armed)} />
+          </div>
+          <p className="hint">{t(state?.canChange ? 'usage.continueScope' : 'usage.continueOnComputer')}</p>
+        </>}
       </>}
       {query.isError && <p className="err" role="status">{t('usage.resumeReadError')}</p>}
       {change.isError && <p className="err" role="alert">{t('usage.resumeWriteError')}</p>}

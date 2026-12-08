@@ -85,12 +85,6 @@ type planRates struct {
 	SevenDay *planRate `json:"seven_day"`
 }
 
-type rateLimitInfo struct {
-	Type        string   `json:"rateLimitType"`
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    int64    `json:"resetsAt"`
-}
-
 func (m *Manager) cachePlanRate(window planWindow, rate *planRate) {
 	if rate == nil {
 		return
@@ -117,7 +111,7 @@ func (m *Manager) refreshPlanLimits(e event) {
 		return
 	}
 	m.cachePlanRates(e.RateLimits)
-	if e.RateLimit.Utilization == nil {
+	if e.RateLimit == nil || e.RateLimit.Utilization == nil {
 		return
 	}
 	for _, window := range planWindows {

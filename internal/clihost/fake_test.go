@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -259,6 +260,18 @@ func (f *fakeCLI) receive(req fakeInput, raw []byte) {
 			_ = f.out.Encode(json.RawMessage(`{"type":"rate_limit_event","rate_limits":
 				{"seven_day":{"utilization":13,"resets_at":"2026-12-09T12:00:00Z"}}}`))
 			f.reply(req.ID, map[string]any{})
+		case "emit-limit-assistant", "emit-limit-rate-event", "emit-limit-result", "emit-limit-followed":
+			switch req.Request.Subtype {
+			case "emit-limit-assistant":
+				f.usageLimit(true, false, false, false)
+			case "emit-limit-rate-event":
+				f.usageLimit(false, true, false, false)
+			case "emit-limit-result":
+				f.usageLimit(false, false, false, true)
+			case "emit-limit-followed":
+				f.usageLimit(true, true, true, true)
+			}
+			f.reply(req.ID, map[string]any{})
 		case "crash":
 			os.Exit(17)
 		}
@@ -266,6 +279,11 @@ func (f *fakeCLI) receive(req fakeInput, raw []byte) {
 }
 
 func (f *fakeCLI) user(req fakeInput) {
+	if req.Message.Content == resumeMessage {
+		if _, err := os.Stat(filepath.Join(f.dir, "ignore-resume")); err == nil {
+			return
+		}
+	}
 	f.initTurn()
 	f.take(req)
 	switch req.Message.Content {
@@ -278,6 +296,19 @@ func (f *fakeCLI) user(req fakeInput) {
 		}
 	case "hold":
 		f.held = true
+	case "hit usage limit":
+		f.usageLimit(true, true, false, true)
+	case "hit usage limit in transcript":
+		f.usageLimit(false, false, false, true)
+	case "hold at usage limit":
+		f.held = true
+		f.usageLimit(true, true, false, false)
+	case resumeMessage:
+		if _, err := os.Stat(filepath.Join(f.dir, "repeat-limit")); err == nil {
+			f.usageLimit(true, true, false, true)
+		} else {
+			f.finish("success")
+		}
 	case "hold-merge":
 		f.held, f.merge = true, true
 	case "hold-drop":
@@ -315,6 +346,41 @@ func (f *fakeCLI) user(req fakeInput) {
 			return
 		}
 		f.finish("success")
+	}
+}
+
+func fakeLimitRow(id string, reset int64) map[string]any {
+	return map[string]any{
+		"type": "assistant", "uuid": id, "error": "rate_limit", "isApiErrorMessage": true, "apiErrorStatus": 429,
+		"quotaLimits": map[string]any{"status": "rejected", "resetsAt": reset, "rateLimitType": "five_hour"},
+		"message":     map[string]any{"model": "<synthetic>", "content": []map[string]string{{"type": "text", "text": "You've hit your session limit"}}},
+	}
+}
+
+func (f *fakeCLI) usageLimit(assistant, rateEvent, followingUser, result bool) {
+	reset, err := strconv.ParseInt(os.Getenv("CCDR_FAKE_RESUME_RESET"), 10, 64)
+	if err != nil {
+		os.Exit(25)
+	}
+	id := uuid()
+	path := filepath.Join(f.dir, "projects", "fake", f.sessionID+".jsonl")
+	row := fakeLimitRow(id, reset)
+	row["parentUuid"] = f.lastUUID
+	raw, _ := json.Marshal(row)
+	fakeAppend(path, raw)
+	f.lastUUID = id
+	if followingUser {
+		fakeAppend(path, []byte(`{"type":"user","message":{"role":"user","content":"Following user message"}}`))
+	}
+	if assistant {
+		row["api_error_params"] = map[string]any{"rate_limit_info": row["quotaLimits"]}
+		_ = f.out.Encode(row)
+	}
+	if rateEvent {
+		_ = f.out.Encode(map[string]any{"type": "rate_limit_event", "rate_limit_info": row["quotaLimits"]})
+	}
+	if result {
+		f.finish("error_during_execution")
 	}
 }
 
@@ -488,13 +554,14 @@ func (f *fakeCLI) permission(requestID, tool string) {
 func (f *fakeCLI) finish(subtype string) {
 	id := uuid()
 	if subtype == "success" {
-		_ = f.out.Encode(map[string]any{"type": "assistant", "uuid": id})
+		message := map[string]any{
+			"model": "claude-opus-5-5", "content": []map[string]string{{"type": "text", "text": "An assistant reply"}},
+		}
+		_ = f.out.Encode(map[string]any{"type": "assistant", "uuid": id, "message": message})
 		if os.Getenv("CCDR_FAKE_HISTORY") == "1" {
 			row, _ := json.Marshal(map[string]any{
 				"type": "assistant", "uuid": id, "parentUuid": f.lastUUID,
-				"timestamp": time.Now(), "message": map[string]any{
-					"content": []map[string]string{{"type": "text", "text": "An assistant reply"}},
-				},
+				"timestamp": time.Now(), "message": message,
 			})
 			fakeAppend(filepath.Join(f.dir, "projects", "fake", f.sessionID+".jsonl"), row)
 			f.lastUUID = id

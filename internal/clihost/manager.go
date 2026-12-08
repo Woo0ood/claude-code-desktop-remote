@@ -26,25 +26,32 @@ type liveSession struct {
 	op sync.Mutex // Serializes process startup and session mutations that wait on the CLI.
 
 	// The manager mutex covers live state and all record writes.
-	record             record
-	proc               *process
-	lastProcess        *process // Wait for process tree teardown before resuming this ID.
-	turnRunning        bool
-	processCrashed     bool
-	interruptRequested bool
-	turnDone           chan struct{} // Set by Halt, closed on the next result or process exit.
-	submitted          []userMessage // Written or being written, awaiting a replay, in submission order.
-	tasks              map[string]cliTask
-	taskOutputs        map[string]taskOutputPath
-	taskOutputDir      string
-	taskResults        map[string]string // Tool results received before their task_started event.
-	pending            []pendingPermission
-	queue              []userMessage
-	queuePaused        bool
-	queueError         string // UUID of the held message whose write failed.
-	flushing           bool
-	lastActivity       time.Time
-	lastAssistant      string
+	record               record
+	proc                 *process
+	lastProcess          *process // Wait for process tree teardown before resuming this ID.
+	turnRunning          bool
+	processCrashed       bool
+	interruptRequested   bool
+	turnDone             chan struct{} // Set by Halt, closed on the next result or process exit.
+	submitted            []userMessage // Written or being written, awaiting a replay, in submission order.
+	tasks                map[string]cliTask
+	taskOutputs          map[string]taskOutputPath
+	taskOutputDir        string
+	taskResults          map[string]string // Tool results received before their task_started event.
+	pending              []pendingPermission
+	queue                []userMessage
+	queuePaused          bool
+	queueError           string // UUID of the held message whose write failed.
+	flushing             bool
+	lastActivity         time.Time
+	lastAssistant        string
+	resume               resumeWindow
+	resumeDirty          bool
+	resumeHintUntil      time.Time
+	resumeScanAt         time.Time
+	resumeStreamSignal   bool
+	resumeStreamRevision uint64
+	resumeDelivery       *resumeDelivery
 }
 
 func (s *liveSession) running() bool {
@@ -60,20 +67,28 @@ type Manager struct {
 	logger               *log.Logger
 	transcripts          *sessions.Store
 
-	mu                  sync.Mutex
-	closed              bool
-	records             map[string]*liveSession
-	processes           map[*process]struct{}
-	trackingProcesses   bool
-	catalog             *initialization
-	catalogProbe        chan struct{}
-	versionCheck        *cliVersionCheck
-	attempts            map[string]*sendAttempt
-	importStats         map[string]os.FileInfo // Owned by the import worker.
-	importsIncludedSDK  bool                   // Settings used by the last scan.
-	importChanges       <-chan struct{}
-	unsupportedRequests map[string]bool
-	planLimits          map[string]planWindow // nil until the CLI confirms plan availability.
+	mu                                                     sync.Mutex
+	closed                                                 bool
+	records                                                map[string]*liveSession
+	processes                                              map[*process]struct{}
+	trackingProcesses                                      bool
+	catalog                                                *initialization
+	catalogProbe                                           chan struct{}
+	versionCheck                                           *cliVersionCheck
+	attempts                                               map[string]*sendAttempt
+	importStats                                            map[string]os.FileInfo // Owned by the import worker.
+	importsIncludedSDK                                     bool                   // Settings used by the last scan.
+	importChanges                                          <-chan struct{}
+	saveAutoContinue                                       func(bool) error
+	resumeWake                                             chan struct{}
+	resumeNow                                              func() time.Time
+	resumeJitter                                           func() time.Duration
+	resumeEnabled                                          bool
+	resumePolicy                                           resumePolicy
+	resumeAccountReset, resumeAccountReady, resumeLastSend time.Time
+	resumeAccountClearedAt                                 time.Time
+	unsupportedRequests                                    map[string]bool
+	planLimits                                             map[string]planWindow // nil until the CLI confirms plan availability.
 
 	fastMu      sync.Mutex // Serializes global changes with process setup.
 	fastSetting *bool
@@ -102,9 +117,11 @@ func New(cfg *config.Config, logger *log.Logger) (*Manager, error) {
 		configDir: configDir, dir: dir, home: cfg.Home,
 		logger: logger, identity: fmt.Sprintf("%d:%d", os.Getpid(), time.Now().UnixNano()),
 		defaults: func() config.NewSessionDefaults { return cfg.NewSession }, attempts: make(map[string]*sendAttempt),
-		cliSettings: func() config.CLISettings { return cfg.CLI },
-		records:     make(map[string]*liveSession), processes: make(map[*process]struct{}),
+		records: make(map[string]*liveSession), processes: make(map[*process]struct{}),
+		resumeWake: make(chan struct{}, 1), resumeNow: time.Now, resumeJitter: randomResumeJitter,
+		resumePolicy: resumePolicy{managedDir: claudeManagedSettingsDir()},
 	}
+	m.UseCLISettings(config.NewRuntime(cfg))
 	m.transcripts = sessions.NewFiltered(appDir, configDir, m.importHidden)
 	var fast struct{ Enabled *bool }
 	if err := store.ReadJSON(m.fastSettingsPath(), &fast); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -126,17 +143,27 @@ func (m *Manager) SetDefaults(defaults func() config.NewSessionDefaults) {
 	m.defaults = defaults
 }
 
-// SetCLISettings supplies the live settings source before the server starts.
-func (m *Manager) SetCLISettings(settings func() config.CLISettings, importChanges <-chan struct{}) {
-	m.cliSettings = settings
-	m.importChanges = importChanges
+// UseCLISettings shares runtime CLI settings with the control page.
+func (m *Manager) UseCLISettings(runtime *config.Runtime) {
+	m.cliSettings = runtime.CLI
+	m.importChanges = runtime.CLIImportChanges()
+	m.saveAutoContinue = func(armed bool) error {
+		return runtime.SaveAdminSettings(m.home, nil, nil, &config.CLIPatch{AutoContinue: &armed})
+	}
 }
 
 // Run initializes the catalog, reaps idle sessions, and shuts down all children on cancellation.
 func (m *Manager) Run(ctx context.Context) {
 	defer m.close()
-	m.refreshCatalog(ctx)
 	m.scanImports(ctx)
+	m.discoverResumeWindows(ctx, true)
+	resumeDone := make(chan struct{})
+	go func() {
+		defer close(resumeDone)
+		m.runResumeWorker(ctx)
+	}()
+	defer func() { <-resumeDone }()
+	m.refreshCatalog(ctx)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	imports := time.NewTicker(30 * time.Second)
@@ -147,8 +174,10 @@ func (m *Manager) Run(ctx context.Context) {
 			return
 		case <-imports.C:
 			m.scanImports(ctx)
+			m.discoverResumeWindows(ctx, false)
 		case <-m.importChanges:
 			m.scanImports(ctx)
+			m.discoverResumeWindows(ctx, false)
 		case now := <-ticker.C:
 			m.reap(now)
 			m.refreshCatalog(ctx)
@@ -362,6 +391,7 @@ func (m *Manager) Capabilities() map[string]bool {
 		"listSessionDirectory": true, "searchSessions": true, "planUsage": true, "addDirectories": true,
 		"getSessionCliMcpServers": true, "mcpReconnect": true, "mcpEnableServer": true,
 		"getAll": true, "setFastMode": true, "canRewindTo": true, "rewindV2": true, "undoRewind": true, "forkSession": true,
+		"getLimitAutoResumeState": true, "setLimitAutoResumeArmed": true,
 	}
 }
 
@@ -381,6 +411,10 @@ func (s *liveSession) liveProcess() *process {
 
 // ensureProcess runs with the session's operation lock held.
 func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, error) {
+	return m.ensureProcessForSend(ctx, s, false)
+}
+
+func (m *Manager) ensureProcessForSend(ctx context.Context, s *liveSession, automatic bool) (*process, error) {
 	m.mu.Lock()
 	p, old, r := s.liveProcess(), s.lastProcess, s.record
 	if p != nil {
@@ -409,15 +443,17 @@ func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, 
 	} else {
 		resume = r.pendingFork()
 	}
-	if r.Imported && resume.id == "" {
+	if (automatic && !exists) || (r.Imported && resume.id == "") {
 		return nil, fmt.Errorf("%w: CLI transcript is missing", errImportedUnavailable)
 	}
 	var previousPID int
 	if old != nil {
 		previousPID = old.cmd.Process.Pid
 	}
-	if err := m.checkImported(ctx, r, previousPID); err != nil {
-		return nil, err
+	if !automatic {
+		if err := m.checkImported(ctx, r, previousPID, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -103,7 +103,7 @@ func TestCLIThroughHTTP(t *testing.T) {
 	}, system, reader, writer)
 	start.AllowHomePaths()
 	controls := httpapi.NewControlsAPI(view, httpapi.NewJobs(view), reader, reader, writer)
-	resume := httpapi.NewResumeAPI(reader, writer, cfg.Backend)
+	resume := httpapi.NewResumeAPI(reader, writer)
 	discovery := httpapi.NewDiscoveryAPI(reader, m.transcripts)
 	uploads := t.TempDir()
 	path := filepath.Join(uploads, "file.txt")
@@ -208,7 +208,7 @@ func TestCLIThroughHTTP(t *testing.T) {
 		}
 	}
 	call("GET", "/api/ext/usage/resume", "", &resumeReply)
-	if resumeReply.State.CanChange || resumeReply.State.Windows == nil || len(resumeReply.State.Windows) != 0 {
+	if !resumeReply.State.CanChange || resumeReply.State.Windows == nil || len(resumeReply.State.Windows) != 0 {
 		t.Fatalf("resume = %+v", resumeReply)
 	}
 	var usage struct{ Context *contextUsage }

@@ -30,14 +30,15 @@ var validEfforts = map[string]bool{"": true, "low": true, "medium": true, "high"
 
 // Settings are the live settings the admin page shows.
 type Settings struct {
-	SettingsPath     string                       `json:"settingsPath"`
-	PublicURL        string                       `json:"publicUrl"`
-	IdleGateSeconds  int                          `json:"idleGateSeconds"`
-	Notifications    httpapi.NotificationSettings `json:"notifications"`
-	NewSession       config.NewSessionDefaults    `json:"newSession"`
-	Models           []string                     `json:"models"`
-	CLI              config.CLISettings           `json:"cli"`
-	CLICommandLocked bool                         `json:"cliCommandLocked"`
+	SettingsPath       string                       `json:"settingsPath"`
+	PublicURL          string                       `json:"publicUrl"`
+	IdleGateSeconds    int                          `json:"idleGateSeconds"`
+	Notifications      httpapi.NotificationSettings `json:"notifications"`
+	NewSession         config.NewSessionDefaults    `json:"newSession"`
+	Models             []string                     `json:"models"`
+	CLI                config.CLISettings           `json:"cli"`
+	CLICommandLocked   bool                         `json:"cliCommandLocked"`
+	CLIResumeOffReason string                       `json:"cliResumeOffReason,omitempty"`
 }
 
 // NotificationPatch changes only the switches that are present.
@@ -47,19 +48,13 @@ type NotificationPatch struct {
 	Done     *bool `json:"done"`
 }
 
-type CLIPatch struct {
-	Command           *string `json:"command"`
-	IdleMinutes       *int    `json:"idleMinutes"`
-	ImportSDKSessions *bool   `json:"importSdkSessions"`
-}
-
 // SettingsPatch changes only the groups that are present; newSession is replaced whole.
 type SettingsPatch struct {
 	PublicURL       *string                    `json:"publicUrl"`
 	IdleGateSeconds *int                       `json:"idleGateSeconds"`
 	Notifications   *NotificationPatch         `json:"notifications"`
 	NewSession      *config.NewSessionDefaults `json:"newSession"`
-	CLI             *CLIPatch                  `json:"cli"`
+	CLI             *config.CLIPatch           `json:"cli"`
 }
 
 type SettingsStore interface {
@@ -74,20 +69,21 @@ type NotificationStore interface {
 }
 
 type settingsStore struct {
-	home             string
-	runtime          *config.Runtime
-	push             NotificationStore
-	resolves         func(model string) bool
-	models           func() []string
-	applyPublic      func(publicURL string) // tells pairing links, the host check and push about a new public URL
-	cliCommandLocked bool
-	probeCLI         func(context.Context, string) (string, error)
+	home               string
+	runtime            *config.Runtime
+	push               NotificationStore
+	resolves           func(model string) bool
+	models             func() []string
+	applyPublic        func(publicURL string) // tells pairing links, the host check and push about a new public URL
+	cliCommandLocked   bool
+	probeCLI           func(context.Context, string) (string, error)
+	cliResumeOffReason func() string
 }
 
 // NewSettingsStore writes settings.json first and changes the live value only after the file is saved.
-func NewSettingsStore(cfg *config.Config, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string), probeCLI func(context.Context, string) (string, error)) SettingsStore {
+func NewSettingsStore(cfg *config.Config, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string), probeCLI func(context.Context, string) (string, error), cliResumeOffReason func() string) SettingsStore {
 	return &settingsStore{home: cfg.Home, runtime: runtime, push: push, resolves: resolves, models: models, applyPublic: applyPublic,
-		cliCommandLocked: cfg.CLICommandLocked, probeCLI: probeCLI}
+		cliCommandLocked: cfg.CLICommandLocked, probeCLI: probeCLI, cliResumeOffReason: cliResumeOffReason}
 }
 
 func (s *settingsStore) Get() Settings {
@@ -95,15 +91,20 @@ func (s *settingsStore) Get() Settings {
 	if models == nil {
 		models = []string{}
 	}
+	offReason := ""
+	if s.cliResumeOffReason != nil {
+		offReason = s.cliResumeOffReason()
+	}
 	return Settings{
-		SettingsPath:     displaySettingsPath(s.home),
-		PublicURL:        s.runtime.PublicURL(),
-		IdleGateSeconds:  s.runtime.IdleGateSeconds(),
-		Notifications:    s.push.NotificationSettings(),
-		NewSession:       s.runtime.NewSession(),
-		Models:           models,
-		CLI:              s.runtime.CLI(),
-		CLICommandLocked: s.cliCommandLocked,
+		CLIResumeOffReason: offReason,
+		SettingsPath:       displaySettingsPath(s.home),
+		PublicURL:          s.runtime.PublicURL(),
+		IdleGateSeconds:    s.runtime.IdleGateSeconds(),
+		Notifications:      s.push.NotificationSettings(),
+		NewSession:         s.runtime.NewSession(),
+		Models:             models,
+		CLI:                s.runtime.CLI(),
+		CLICommandLocked:   s.cliCommandLocked,
 	}
 }
 
@@ -142,32 +143,25 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 		}
 	}
 
-	cli := s.runtime.CLI()
-	cliFile := map[string]any{}
 	if patch := p.CLI; patch != nil {
-		if patch.IdleMinutes != nil {
-			if !config.ValidCLIIdleMinutes(*patch.IdleMinutes) {
-				return Settings{}, ErrInvalidSettings
-			}
-			cli.IdleMinutes = *patch.IdleMinutes
-			cliFile["idleMinutes"] = cli.IdleMinutes
+		if patch.AutoContinue != nil && s.cliResumeOffReason != nil && s.cliResumeOffReason() != "" {
+			return Settings{}, ErrInvalidSettings
+		}
+		if patch.IdleMinutes != nil && !config.ValidCLIIdleMinutes(*patch.IdleMinutes) {
+			return Settings{}, ErrInvalidSettings
 		}
 		if patch.Command != nil {
 			if s.cliCommandLocked {
 				return Settings{}, errCLICommandLocked
 			}
-			cli.Command = strings.TrimSpace(*patch.Command)
-			if cli.Command == "" || strings.ContainsRune(cli.Command, 0) {
+			command := strings.TrimSpace(*patch.Command)
+			if command == "" || strings.ContainsRune(command, 0) {
 				return Settings{}, errCLICommandUnavailable
 			}
-			if _, err := checkCLIVersion(ctx, s.probeCLI, cli.Command); err != nil {
+			if _, err := checkCLIVersion(ctx, s.probeCLI, command); err != nil {
 				return Settings{}, errCLICommandUnavailable
 			}
-			cliFile["command"] = cli.Command
-		}
-		if patch.ImportSDKSessions != nil {
-			cli.ImportSDKSessions = *patch.ImportSDKSessions
-			cliFile["importSdkSessions"] = cli.ImportSDKSessions
+			patch.Command = &command
 		}
 	}
 
@@ -181,7 +175,7 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	if err := ctx.Err(); err != nil {
 		return Settings{}, err
 	}
-	if err := config.SaveAdminSettings(s.home, file, publicURL, cliFile); err != nil {
+	if err := s.runtime.SaveAdminSettings(s.home, file, publicURL, p.CLI); err != nil {
 		return Settings{}, err
 	}
 	if p.IdleGateSeconds != nil {
@@ -189,9 +183,6 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	}
 	if p.NewSession != nil {
 		s.runtime.SetNewSession(*p.NewSession)
-	}
-	if len(cliFile) != 0 {
-		s.runtime.SetCLI(cli)
 	}
 	if publicURL != nil {
 		s.runtime.SetPublicURL(*publicURL)

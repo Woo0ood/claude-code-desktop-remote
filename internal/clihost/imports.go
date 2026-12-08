@@ -310,22 +310,29 @@ type agentListing struct {
 	agents  []cliAgent
 }
 
-func (m *Manager) checkImported(ctx context.Context, r record, previousPID int) error {
+func (m *Manager) checkImported(ctx context.Context, r record, previousPID int, automatic bool) error {
 	if !r.Imported {
 		return nil
 	}
 	command, err := claudeCommandPath(m.cliSettings().Command)
 	var agents []cliAgent
 	if err == nil {
-		agents, err = m.listAgents(ctx, command, r.CWD)
+		cwd := r.CWD
+		if automatic {
+			cwd = "" // Account-wide lookup must work even if the session folder is gone.
+		}
+		agents, err = m.listAgents(ctx, command, cwd, automatic)
 	}
 	if err != nil {
+		if automatic {
+			return fmt.Errorf("check active imported session: %w", err)
+		}
 		m.logger.Printf("warning: list active Claude Code sessions before resuming %s: %v", r.SessionID, err)
 		return nil
 	}
 	if slices.ContainsFunc(agents, func(a cliAgent) bool {
 		// A cached listing may still contain the ccdr child we just reaped.
-		return a.SessionID == r.CLISessionID && (previousPID == 0 || a.PID != previousPID) && a.live()
+		return a.SessionID == r.activeCLI() && (previousPID == 0 || a.PID != previousPID) && a.live()
 	}) {
 		return fmt.Errorf("%w: imported session is unavailable: the conversation is active in another Claude Code process", desktop.ErrSessionActiveElsewhere)
 	}
@@ -352,11 +359,11 @@ func (a cliAgent) live() bool {
 	return false
 }
 
-func (m *Manager) listAgents(ctx context.Context, command, cwd string) ([]cliAgent, error) {
+func (m *Manager) listAgents(ctx context.Context, command, cwd string, fresh bool) ([]cliAgent, error) {
 	m.agentsMu.Lock()
 	cached := m.agents
 	m.agentsMu.Unlock()
-	if cached.command == command && time.Now().Before(cached.expires) {
+	if !fresh && cached.command == command && time.Now().Before(cached.expires) {
 		return cached.agents, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentListTimeout)

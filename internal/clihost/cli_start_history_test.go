@@ -185,7 +185,7 @@ func TestCLIRewindAndFork(t *testing.T) {
 	t.Cleanup(m.close)
 	settings := m.cliSettings()
 	settings.ImportSDKSessions = true
-	m.SetCLISettings(func() config.CLISettings { return settings }, nil)
+	m.UseCLISettings(config.NewRuntime(&config.Config{CLI: settings}))
 	m.scanImports(t.Context())
 	if len(m.records) != 2 {
 		t.Fatalf("rewind edges leaked into the import list: %v", m.records)

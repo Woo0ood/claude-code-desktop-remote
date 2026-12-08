@@ -178,7 +178,20 @@ func (m *Manager) changeQueue(ctx context.Context, name, id, uuid string) (map[s
 // independently. Register the UUID before writing so a fast replay can see it.
 func (m *Manager) writeQueued(ctx context.Context, s *liveSession, p *process, index int) error {
 	m.mu.Lock()
-	id, msg := s.record.SessionID, s.queue[index]
+	return m.writeUser(ctx, s, p, s.queue[index], index)
+}
+
+// writeUser is called with m.mu and s.op held and releases m.mu to write.
+// A negative queue index denotes an automatic message ready for immediate delivery.
+func (m *Manager) writeUser(ctx context.Context, s *liveSession, p *process, msg userMessage, index int) error {
+	id := s.record.SessionID
+	oldWindow, oldSignal := s.resume, s.resumeStreamSignal
+	oldRevision := s.resumeStreamRevision
+	if index >= 0 {
+		// Let an immediate reply establish a new limit for the person's turn.
+		s.resume = resumeWindow{}
+		s.resumeStreamSignal = false
+	}
 	if s.proc == p {
 		s.submitted = append(s.submitted, msg)
 	}
@@ -186,14 +199,22 @@ func (m *Manager) writeQueued(ctx context.Context, s *liveSession, p *process, i
 	err := p.user(ctx, msg)
 	m.mu.Lock()
 	if err == nil {
-		s.removeQueued(index)
+		if index >= 0 {
+			s.removeQueued(index)
+			m.personSent(s, oldWindow.UUID)
+		}
 		s.lastActivity = time.Now()
 	} else {
 		s.removeSubmitted(msg.uuid)
-		s.queueError = msg.uuid
+		if index >= 0 {
+			s.queueError = msg.uuid
+			if oldRevision == s.resumeStreamRevision {
+				s.resume, s.resumeStreamSignal = oldWindow, oldSignal
+			}
+		}
 	}
 	m.mu.Unlock()
-	if err != nil {
+	if err != nil && index >= 0 {
 		m.logger.Printf("write to CLI session %s: %v", id, err)
 	}
 	return err

@@ -274,6 +274,9 @@ func (m *Manager) watchProcess(p *process, stdout, stderr *os.File, session *liv
 			r.TurnStopped = true
 			m.logRecord(session, r)
 		}
+		if delivery := session.resumeDelivery; delivery != nil && delivery.process == p && !m.closed {
+			m.finishResumeDelivery(session, false, "process_exited")
+		}
 		session.interruptRequested = false
 		session.endTurn()
 		if p.hardStopped {

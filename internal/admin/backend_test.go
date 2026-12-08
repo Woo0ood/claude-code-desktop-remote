@@ -222,7 +222,7 @@ func TestSaveCLISettings(t *testing.T) {
 				return "2.1.0", nil
 			}
 			return "", errors.New("no executable")
-		})
+		}, nil)
 	ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 	for _, test := range []struct {
 		body string
@@ -230,6 +230,7 @@ func TestSaveCLISettings(t *testing.T) {
 	}{
 		{`{"cli":{"idleMinutes":0}}`, 400}, {`{"cli":{"idleMinutes":1441}}`, 400},
 		{`{"cli":{"command":"missing","idleMinutes":1}}`, 400}, {`{"cli":{"importSdkSessions":"true"}}`, 400},
+		{`{"cli":{"autoContinue":"true"}}`, 400},
 	} {
 		if rec := ta.post(t, "/api/admin/settings", test.body, true); rec.Code != test.code {
 			t.Fatalf("settings: %d %s", rec.Code, rec.Body)
@@ -244,7 +245,7 @@ func TestSaveCLISettings(t *testing.T) {
 	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"idleMinutes":1440}}`, true); rec.Code != 200 {
 		t.Fatalf("idle: %d %s", rec.Code, rec.Body)
 	}
-	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"importSdkSessions":true}}`, true); rec.Code != 200 {
+	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"importSdkSessions":true,"autoContinue":true}}`, true); rec.Code != 200 {
 		t.Fatalf("enable SDK imports: %d %s", rec.Code, rec.Body)
 	}
 	select {
@@ -252,7 +253,7 @@ func TestSaveCLISettings(t *testing.T) {
 	default:
 		t.Fatal("saving the import setting did not wake the worker")
 	}
-	want := config.CLISettings{Command: "/tmp/fake claude", IdleMinutes: 1440, ImportSDKSessions: true}
+	want := config.CLISettings{Command: "/tmp/fake claude", IdleMinutes: 1440, ImportSDKSessions: true, AutoContinue: true}
 	if rt.CLI() != want || probes != 2 {
 		t.Fatalf("CLI = %+v, probes = %d", rt.CLI(), probes)
 	}
@@ -290,7 +291,7 @@ func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		settings := NewSettingsStore(cfg, config.NewRuntime(cfg), &fakeNotifications{}, nil, func() []string { return nil }, nil, nil)
+		settings := NewSettingsStore(cfg, config.NewRuntime(cfg), &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil)
 		ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 		var got Settings
 		ta.get(t, "/api/admin/settings", &got)
@@ -303,7 +304,7 @@ func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
 func TestSaveCLICommandLocked(t *testing.T) {
 	cfg := &config.Config{Home: t.TempDir(), CLICommandLocked: true, CLI: config.CLISettings{Command: "environment-claude", IdleMinutes: 30}}
 	rt := config.NewRuntime(cfg)
-	settings := NewSettingsStore(cfg, rt, &fakeNotifications{}, nil, func() []string { return nil }, nil, nil)
+	settings := NewSettingsStore(cfg, rt, &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil)
 	ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 	var before Settings
 	ta.get(t, "/api/admin/settings", &before)

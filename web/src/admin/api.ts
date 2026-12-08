@@ -42,11 +42,11 @@ export type AdminDevice = {
 
 export type NewSession = { model: string; effort: string; instructions: string };
 export type Notifications = { enabled: boolean; awaiting: boolean; done: boolean };
-export type CLISettings = { command: string; idleMinutes: number; importSdkSessions: boolean };
+export type CLISettings = { command: string; idleMinutes: number; importSdkSessions: boolean; autoContinue: boolean };
 export type Settings = {
   settingsPath: string;
   publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[];
-  cli: CLISettings; cliCommandLocked: boolean;
+  cli: CLISettings; cliCommandLocked: boolean; cliResumeOffReason?: 'off_by_org' | 'off_by_own_settings';
 };
 export type SettingsPatch = {
   publicUrl?: string; idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession;

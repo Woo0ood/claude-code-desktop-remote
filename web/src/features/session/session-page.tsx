@@ -90,6 +90,10 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
   const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
   const messages = log.data?.messages ?? NONE, going = useOutgoing(id).length, [answered, setAnswered] = useState('');
+  const lastUserAt = useMemo(() => messages.reduce((at, message) => {
+    if (message.role !== 'user' || message.queued || !message.ts) return at;
+    return Math.max(at, Date.parse(message.ts) || 0);
+  }, 0), [messages]);
   const tail = messages.at(-1), extras = useExtras(id, !!meta?.running, `${messages.length}|${tail?.ts ?? ''}`);
   const s = permission(meta, extras.permissionMode);
   const processCrashed = (log.data?.meta ?? meta)?.processCrashed;
@@ -157,7 +161,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         </Log>
       )}
       <div className="dk" ref={dockRef}>
-        <LimitResume id={id} />
+        <LimitResume id={id} running={!!s?.running} lastUserAt={lastUserAt} />
         {card || <>
           {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
           <PlanBar plan={extras.plan} />

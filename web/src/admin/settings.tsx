@@ -257,6 +257,12 @@ export function SettingsPage() {
           <CLIIdle value={s.cli.idleMinutes} />
           <SettingSwitch value={s.cli.importSdkSessions} label={t('admin.cli.importSdkSessions')}
             save={on => save({ cli: { importSdkSessions: on } })} />
+          {s.cliResumeOffReason
+            ? <Row label={t('admin.cli.autoContinue')} desc={t('admin.cli.autoContinueHint')}>
+                {t(s.cliResumeOffReason === 'off_by_org' ? 'usage.continueOffByOrg' : 'usage.continueOffByOwnSettings')}
+              </Row>
+            : <SettingSwitch value={s.cli.autoContinue} label={t('admin.cli.autoContinue')} desc={t('admin.cli.autoContinueHint')}
+                save={on => save({ cli: { autoContinue: on } })} />}
         </>}
         {!s && <div className="item" aria-busy="true"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
       </div>

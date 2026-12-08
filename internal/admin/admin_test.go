@@ -209,7 +209,7 @@ func TestSettingsStoreValidates(t *testing.T) {
 	push := &fakeNotifications{}
 	var applied []string
 	store := NewSettingsStore(&config.Config{Home: home}, rt, push, func(m string) bool { return m == "Opus" }, func() []string { return []string{"Opus"} },
-		func(u string) { applied = append(applied, u) }, nil)
+		func(u string) { applied = append(applied, u) }, nil, nil)
 	bad := []SettingsPatch{
 		{IdleGateSeconds: ptr(-1)}, {IdleGateSeconds: ptr(3601)},
 		{NewSession: &config.NewSessionDefaults{Effort: "huge"}},

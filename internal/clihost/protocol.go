@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"ccdr/internal/sessions"
 )
 
 const maxLine = 16 << 20
@@ -47,20 +49,25 @@ type pendingPermission struct {
 
 type event struct {
 	fastStatus
-	Type       string          `json:"type"`
-	Subtype    string          `json:"subtype"`
-	UUID       string          `json:"uuid"`
-	SessionID  string          `json:"session_id"`
-	IsReplay   bool            `json:"isReplay"`
-	RequestID  string          `json:"request_id"`
-	Message    json.RawMessage `json:"message"`
-	Response   controlResponse `json:"response"`
-	Model      string          `json:"model"`
-	Mode       string          `json:"permissionMode"`
-	Suggestion string          `json:"suggestion"`
-	RateLimits planRates       `json:"rate_limits"`
-	RateLimit  rateLimitInfo   `json:"rate_limit_info"`
-	Request    struct {
+	Type           string                  `json:"type"`
+	Subtype        string                  `json:"subtype"`
+	UUID           string                  `json:"uuid"`
+	SessionID      string                  `json:"session_id"`
+	IsReplay       bool                    `json:"isReplay"`
+	RequestID      string                  `json:"request_id"`
+	Message        json.RawMessage         `json:"message"`
+	Response       controlResponse         `json:"response"`
+	Model          string                  `json:"model"`
+	Mode           string                  `json:"permissionMode"`
+	Suggestion     string                  `json:"suggestion"`
+	RateLimits     planRates               `json:"rate_limits"`
+	RateLimit      *sessions.RateLimitInfo `json:"rate_limit_info"`
+	Error          string                  `json:"error"`
+	IsAPIError     bool                    `json:"isApiErrorMessage"`
+	APIErrorParams struct {
+		RateLimit *sessions.RateLimitInfo `json:"rate_limit_info"`
+	} `json:"api_error_params"`
+	Request struct {
 		Subtype     string           `json:"subtype"`
 		ToolName    string           `json:"tool_name"`
 		ToolUseID   string           `json:"tool_use_id"`
@@ -71,6 +78,16 @@ type event struct {
 	Tasks []cliTask `json:"tasks"`
 	Patch cliTask   `json:"patch"`
 	turnSummary
+}
+
+func (e event) isModelReply() bool {
+	if e.IsAPIError || e.Error != "" {
+		return false
+	}
+	var message struct {
+		Model string `json:"model"`
+	}
+	return json.Unmarshal(e.Message, &message) == nil && message.Model != "" && message.Model != "<synthetic>"
 }
 
 type userMessage struct {

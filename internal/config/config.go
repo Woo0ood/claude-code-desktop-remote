@@ -49,6 +49,7 @@ type CLISettings struct {
 	Command           string `json:"command"`
 	IdleMinutes       int    `json:"idleMinutes"`
 	ImportSDKSessions bool   `json:"importSdkSessions"`
+	AutoContinue      bool   `json:"autoContinue"`
 }
 
 type Config struct {
@@ -104,7 +105,7 @@ func LoadWithBackend(backend *string) (*Config, error) {
 		Config: Config{
 			Home:            home,
 			Backend:         defaultBackend(runtime.GOOS),
-			CLI:             CLISettings{Command: "claude", IdleMinutes: 30},
+			CLI:             CLISettings{Command: "claude", IdleMinutes: 30, AutoContinue: true},
 			AppAddr:         "127.0.0.1:8790",
 			AdminAddr:       "127.0.0.1:8791",
 			CDPPort:         DefaultCDPPort,

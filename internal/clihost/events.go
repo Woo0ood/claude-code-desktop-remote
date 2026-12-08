@@ -39,6 +39,14 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		m.beginTurn(s)
 	case "assistant":
 		m.beginTurn(s)
+		if e.APIErrorParams.RateLimit != nil {
+			m.observeResumeSignal(s, *e.APIErrorParams.RateLimit, e.UUID)
+		} else if e.Error == "rate_limit" {
+			m.markResumeCheck(s, true)
+		} else if e.isModelReply() {
+			m.clearResumeAccountReset()
+		}
+		m.answerResume(s, p)
 		if e.UUID != "" {
 			s.lastAssistant = e.UUID
 		}
@@ -74,6 +82,8 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		s.lastAssistant = ""
 		r.LastActivityAt = s.lastActivity.UnixMilli()
 		m.logRecord(s, r)
+		m.markResumeCheck(s, false)
+		m.answerResume(s, p)
 		m.scheduleFlush(s, p)
 	case "prompt_suggestion":
 		if s.turnRunning {
@@ -84,6 +94,9 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		m.logRecord(s, r)
 	case "rate_limit_event":
 		m.refreshPlanLimits(e)
+		if e.RateLimit != nil {
+			m.observeResumeSignal(s, *e.RateLimit, "")
+		}
 	case "system":
 		r := s.record
 		switch e.Subtype {

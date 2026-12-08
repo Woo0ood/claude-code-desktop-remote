@@ -25,6 +25,17 @@ func (m *Manager) Script(ctx context.Context, name string, args ...any) (json.Ra
 	var err error
 	id := argString(args, 0)
 	switch name {
+	case "read_resume_state":
+		m.mu.Lock()
+		value = m.resumeStateLocked()
+		m.mu.Unlock()
+	case "arm_resume":
+		var armed *bool
+		if decodeArg(args, 1, &armed) != nil || armed == nil {
+			value = map[string]string{"status": "changed"}
+		} else {
+			value, err = m.armResume(id, *armed)
+		}
 	case "can_rewind":
 		value, err = m.canRewind(ctx, id, rewindTarget(args))
 	case "rewind_session":

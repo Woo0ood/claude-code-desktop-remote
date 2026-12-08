@@ -74,6 +74,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	}
 	var reader *desktop.Reader
 	var manager *clihost.Manager
+	var cliResumeOffReason func() string
 	appDir, snapshotHome := cfg.ClaudeAppDir, cfg.Home
 	fileOnly := os.Getenv("CCDR_SNAPSHOT_FILE_ONLY") == "1"
 	if cfg.Backend == config.BackendCLI {
@@ -82,6 +83,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 			return err
 		}
 		reader = desktop.NewHostReader(manager, logger)
+		cliResumeOffReason = manager.ResumeOffReason
 		appDir = filepath.Join(cfg.Home, "cli")
 		snapshotHome, fileOnly = appDir, false
 	} else {
@@ -93,7 +95,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	runtime := config.NewRuntime(cfg)
 	if manager != nil {
 		manager.SetDefaults(runtime.NewSession)
-		manager.SetCLISettings(runtime.CLI, runtime.CLIImportChanges())
+		manager.UseCLISettings(runtime)
 		sessionStore = manager.Sessions()
 	} else {
 		sessionStore = sessions.New(appDir, cfg.ClaudeConfigDir)
@@ -129,7 +131,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	schedule := httpapi.NewScheduleAPI(reader, writer)
 	mcp := httpapi.NewMCPAPI(reader, writer)
 	suggestion := httpapi.NewSuggestionAPI(reader)
-	resume := httpapi.NewResumeAPI(reader, writer, cfg.Backend)
+	resume := httpapi.NewResumeAPI(reader, writer)
 	uploads := httpapi.NewUploadAPI(cfg.Home)
 	if err := uploads.StartupError(); err != nil {
 		return fmt.Errorf("sweep partial uploads: %w", err)
@@ -243,7 +245,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 					links.SetPublic(publicURL)
 					push.SetSubject(config.PushSubjectFor(cfg.ExplicitPushSubject, publicURL))
 					logger.Printf("public URL set to %q", publicURL)
-				}, clihost.ProbeVersion),
+				}, clihost.ProbeVersion, cliResumeOffReason),
 			Logs: logs.Lines,
 		})},
 	}

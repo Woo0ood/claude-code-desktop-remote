@@ -43,7 +43,7 @@ func fakeManager(t *testing.T) *Manager {
 	}
 	m, err := New(&config.Config{
 		Home: home, ClaudeConfigDir: filepath.Join(home, ".claude"),
-		CLI: config.CLISettings{Command: command, IdleMinutes: 30},
+		CLI: config.CLISettings{Command: command, IdleMinutes: 30, AutoContinue: true},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

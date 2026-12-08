@@ -144,8 +144,11 @@ func (m *Manager) rewind(ctx context.Context, id, target string) (map[string]any
 	if err := waitForHalt(finish, p.done, stopGrace+time.Second); err != nil {
 		return failed, err
 	}
+	limit := m.resumeToDismiss(finish, s, r)
 	m.mu.Lock()
 	r = s.record
+	r.dismissLimit(limit)
+	r.dismissLimit(point.Before)
 	r.RewindHistory = append(slices.Clone(r.RewindHistory), rewindEdge{
 		Parent: r.activeCLI(), Child: uuid(), ForkPoint: point.Before, At: time.Now().UnixMilli(),
 		FilesRestoredPartly: partial,
@@ -154,6 +157,7 @@ func (m *Manager) rewind(ctx context.Context, id, target string) (map[string]any
 	err = m.updateRecord(s, r)
 	if err == nil {
 		s.queuePaused = true
+		s.resume = resumeWindow{}
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -236,14 +240,17 @@ func (m *Manager) undoRewind(ctx context.Context, id string) (map[string]any, er
 			return failed, err
 		}
 	}
+	limit := m.resumeToDismiss(ctx, s, r)
 	m.mu.Lock()
 	r = s.record
+	r.dismissLimit(limit)
 	r.CLISessionID = edge.Parent
 	r.RewindHistory = r.RewindHistory[:len(r.RewindHistory)-1]
 	r.clearHistoryMetadata()
 	err := m.updateRecord(s, r)
 	if err == nil {
 		s.queuePaused = true
+		s.resume = resumeWindow{}
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -279,6 +286,7 @@ func (m *Manager) fork(ctx context.Context, id, target string) (map[string]any, 
 		return historyError("REWIND_RUNNING"), nil
 	}
 
+	limit := m.resumeToDismiss(ctx, parent, r)
 	resume := forkResume(r.activeCLI(), target)
 	cliID, now := uuid(), time.Now().UnixMilli()
 	r = record{
@@ -286,7 +294,10 @@ func (m *Manager) fork(ctx context.Context, id, target string) (map[string]any, 
 		CWD: r.CWD, OriginCWD: r.OriginCWD, Branch: r.Branch, Model: r.Model, Effort: r.Effort,
 		PermissionMode: r.PermissionMode, AdditionalDirs: r.AdditionalDirs, CreatedAt: now, LastActivityAt: now,
 		ForkedFrom: id, ForkResumeID: resume.id, ForkResumeAt: resume.at,
+		DeliveredLimits: r.DeliveredLimits, DismissedLimits: r.DismissedLimits,
 	}
+	r.dismissLimit(limit)
+	r.dismissLimit(target)
 	child := &liveSession{record: r}
 	p, err := m.startProcess(ctx, child, r, resume)
 	if err != nil {
@@ -303,5 +314,11 @@ func (m *Manager) fork(ctx context.Context, id, target string) (map[string]any, 
 		return failed, err
 	}
 	m.records[r.SessionID] = child
+	if limit != "" {
+		next := parent.record
+		next.dismissLimit(limit)
+		m.logRecord(parent, next)
+		parent.resume = resumeWindow{}
+	}
 	return map[string]any{"sessionId": r.SessionID}, nil
 }

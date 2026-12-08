@@ -244,6 +244,11 @@ func (m *Manager) haltSession(ctx context.Context, id string, hard bool) (bool, 
 func (m *Manager) haltProcess(ctx context.Context, s *liveSession, hard, wait bool) (bool, error) {
 	m.mu.Lock()
 	p := s.proc
+	if hard && !s.record.ResumeHardStopped {
+		r := s.record
+		r.ResumeHardStopped = true
+		m.logRecord(s, r)
+	}
 	if p == nil || (wait && !hard && !s.running()) {
 		previous := s.lastProcess
 		m.mu.Unlock()

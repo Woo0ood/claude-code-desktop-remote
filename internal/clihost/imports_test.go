@@ -39,7 +39,7 @@ func TestImportSelectionAndRescan(t *testing.T) {
 	m := fakeManager(t)
 	cli := m.cliSettings()
 	cli.ImportSDKSessions = true
-	m.SetCLISettings(func() config.CLISettings { return cli }, nil)
+	m.UseCLISettings(config.NewRuntime(&config.Config{CLI: cli}))
 	project := filepath.Join(m.configDir, "projects", "work")
 	cwd := t.TempDir()
 	created := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
@@ -121,7 +121,7 @@ func TestSDKImportVisibilityChangesLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := config.NewRuntime(cfg)
-	m.SetCLISettings(rt.CLI, rt.CLIImportChanges())
+	m.UseCLISettings(rt)
 	// Pre-scan while disabled so enabling must reconsider unchanged transcript files.
 	m.scanImports(t.Context())
 	ctx, cancel := context.WithCancel(t.Context())
