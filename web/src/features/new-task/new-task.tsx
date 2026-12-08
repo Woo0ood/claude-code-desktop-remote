@@ -9,6 +9,7 @@ import { EFFORTS, forClaude, fromClaude, type Effort } from '../../domain/effort
 import { modelName } from '../../domain/format';
 import { local } from '../../domain/local';
 import { starting } from '../../domain/panel';
+import { outbox } from '../../api/outgoing';
 import { useT, type Key } from '../../i18n';
 import { useBoot } from '../../shell';
 import { useAct } from '../../ui/act';
@@ -156,6 +157,8 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
         }
         if (draftKey === 'new') drafts.clear(draftKey);
         if (r.indexed === false) starting.set(r.sessionId, Date.now() + 20000);
+        // Claude has the prompt: show it in the new session at once, until the conversation does.
+        outbox.addDelivered(r.sessionId, text.trim(), paths);
         void q.invalidateQueries({ queryKey: ['sessions'] });
         onStarted(r.sessionId);
       } finally {

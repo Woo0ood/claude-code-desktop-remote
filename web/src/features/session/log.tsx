@@ -31,8 +31,10 @@ function holdPlace(box: HTMLElement, content: HTMLElement, place: Place) {
 }
 
 /** The scrolling run log. It stays at the end while work goes on and holds the current block while someone reads further up. */
-export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump = 0, state, children, onWidgetPrompt }: {
+export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump = 0, state, children, onWidgetPrompt, sending = false }: {
   id: string; state: LogState; jump?: number; messages: Message[]; hasMore: boolean; loadingOlder: boolean; onOlder: () => void; hide?: (b: Block) => boolean; children?: ReactNode; onWidgetPrompt?: (text: string) => void;
+  /** A message is on its way: the conversation is not empty, it just has not shown it yet. */
+  sending?: boolean;
 }) {
   const t = useT(), box = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
   const mode = useRef<'follow' | 'read' | 'seek'>('follow');
@@ -208,7 +210,7 @@ export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump =
         style={{ overflowAnchor: 'none' }} tabIndex={0}>
         <div className="log" ref={inner}>
           {loadingOlder && <div className="nt" role="status">{t('log.older')}</div>}
-          {messages.length ? <Blocks id={id} messages={messages} hide={hide} state={state} onWidgetPrompt={onWidgetPrompt} /> : <div className="empty">{t('log.empty')}</div>}
+          {messages.length ? <Blocks id={id} messages={messages} hide={hide} state={state} onWidgetPrompt={onWidgetPrompt} /> : !sending && <div className="empty">{t('log.empty')}</div>}
           {children}
         </div>
       </div>

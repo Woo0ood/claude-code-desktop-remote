@@ -9,6 +9,7 @@ import { useTranscript } from '../../api/transcript';
 import type { LiveRow, Message, SlimSession } from '../../api/types';
 import type { Block } from '../../domain/blocks';
 import { asking } from '../../domain/groups';
+import { needle } from '../../domain/outbox';
 import { nextBox } from '../../domain/next-box';
 import { drafts } from '../../domain/drafts';
 import { tokens } from '../../domain/format';
@@ -46,9 +47,10 @@ import { Log } from './log';
 import { FileLinkSessionContext } from './markdown';
 import { NextBox } from './next-box';
 import { toolName } from './log-blocks';
-import { Outgoing } from './outgoing';
+import { Pending } from './outgoing';
+import { pendingTexts, pendingView } from '../../domain/pending';
 import { PlanBar } from './plan-bar';
-import { Queue, useQueue } from './queue';
+import { useQueue } from './queue';
 
 function RunningLine({ live, action }: { live: LiveRow | null; action?: ReturnType<typeof useStop> }) {
   const t = useT(), since = live?.startedAt, count = live?.outTokens;
@@ -99,7 +101,8 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const cli = useContext(CLIBackend), cell = useCell(), focused = cell?.focused ?? true;
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
   const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
-  const messages = log.data?.messages ?? NONE, going = useOutgoing(id).length, [answered, setAnswered] = useState('');
+  const messages = log.data?.messages ?? NONE, outgoing = useOutgoing(id), going = outgoing.length, [answered, setAnswered] = useState('');
+  const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const lastUserAt = useMemo(() => messages.reduce((at, message) => {
     if (message.role !== 'user' || message.queued || !message.ts) return at;
     return Math.max(at, Date.parse(message.ts) || 0);
@@ -138,12 +141,17 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
     <PageHead title={title || (titleId ? t('log.loading') : '')} sub={sub} subtitleLink={subtitleLink} leading={headStart} titleId={titleId} showSide={showSide}>
       {headEnd ? <>{actions}{headEnd(title)}</> : actions}
     </PageHead>;
-  if (coming) return wrap(<>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
+  // A new session: its first prompt is shown where the conversation will be, while Claude starts it.
+  if (coming) return wrap(pending.length
+    ? <>{header(t('new.title'))}<Log id={id} state="run" messages={NONE} hasMore={false} loadingOlder={false} onOlder={() => {}} sending><Pending id={id} entries={pending} /></Log></>
+    : <>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
   if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
-  const last = messages.findLast(m => m.role === 'assistant' && !!m.text?.trim()), running = !!s?.running && !asking(live);
+  const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = !!s?.running && !asking(live);
+  // The reply's actions belong under the reply: not under a message sent since, before the session shows it running.
+  const replyEnds = !!last && !pending.length && !messages.slice(lastAt + 1).some(m => m.role === 'user' && !m.queued && !!m.text?.trim());
   const logState = running ? 'run' : live?.approval || (cli && (s?.awaiting || s?.running || live?.question)) ? 'wait' : 'idle';
-  const waiting = new Set(queue.map(i => i.text.replace(/\s+/g, ' ').trim().slice(0, 60)));
-  const hide = (b: Block) => b.k === 'prompt' && b.queued && waiting.has(b.text.replace(/\s+/g, ' ').trim().slice(0, 60));   // it is in the queue below
+  const waiting = pendingTexts(pending);
+  const hide = (b: Block) => b.k === 'prompt' && b.queued && waiting.has(needle(b.text));   // shown with what is still on its way
   const focusInput = () => setTimeout(() => {
     const field = input.current;
     // An approval can finish after the user has moved to another cell.
@@ -162,11 +170,11 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
       {header(s?.title ?? '', sub, s && head?.(s), parentLink)}
       <Banner inSession />
       {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div> : (
-        <Log id={id} state={logState} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt}>
-          {!running && !card && last && <div className="mb"><IconButton icon="copy" label={t('copy.label')} onClick={() => void copyText(last.text!).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }))} /><IconButton icon="reply" label={t('quote.label')} onClick={() => setQuote(last.text!)} /><ReadAloud reply={last.text!} /></div>}
+        <Log id={id} state={logState} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt} sending={pending.length > 0}>
+          {!running && !card && last && replyEnds && <div className="mb"><IconButton icon="copy" label={t('copy.label')} onClick={() => void copyText(last.text!).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }))} /><IconButton icon="reply" label={t('quote.label')} onClick={() => setQuote(last.text!)} /><ReadAloud reply={last.text!} /></div>}
           {box && <NextBox id={id} box={box} onSent={onSent} />}
-          {!running && <Chips id={id} chips={extras.chips} />}
-          <Outgoing id={id} />
+          {!running && (replyEnds || !last) && <Chips id={id} chips={extras.chips} />}
+          <Pending id={id} entries={pending} />
           {processCrashed && <div className="nt" role="status">{t('log.processCrashed')}</div>}
           {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
         </Log>
@@ -176,7 +184,6 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         {card || <>
           {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
           <PlanBar plan={extras.plan} />
-          <Queue id={id} items={queue} running={running} />
           <Composer id={id} session={s} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
             tools={s && tools?.(s)} onSent={onSent} suggestion={wide ? next : null} onContentChange={!wide && running ? setHasComposerContent : undefined} />
         </>}

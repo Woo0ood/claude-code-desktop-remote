@@ -98,9 +98,6 @@
 .m form.in textarea { min-height: 46px; padding-top: 12px; padding-bottom: 12px; }
 .d .in { padding: 7px; }
 .d form.in textarea { min-height: 46px; padding-top: 12px; padding-bottom: 12px; }
-/* Queue actions line up with the composer's action button. */
-.m .dk .qd { padding-right: 8px; }
-.d .dk .qd { padding-right: 8px; }
 
 .composer-row .go[data-key-for=stop] { background: var(--stopf); color: white; }
 .composer-row .go[data-key-for=stop]:disabled { opacity: .5; }

@@ -72,6 +72,11 @@ test('permanent refusal waits for manual retry and keeps the same message bubble
   outbox.onResult({ ...failure, cmid: original.cmid });
   assert.equal(outbox.list()[0].jobId, 'new-job');
   outbox.onResult({ jobId: 'new-job', cmid: original.cmid, ok: true });
+  // Delivered, it stays on screen as the same bubble until the conversation shows it.
+  assert.equal(outbox.list()[0].state, 'delivered');
+  assert.equal(outbox.list()[0].cmid, original.cmid);
+  assert.equal(outbox.list()[0].error, '');
+  outbox.seen('session', [{ role: 'user', ts: new Date().toISOString(), text: '@/file\ntry this' }]);
   assert.deepEqual(outbox.list(), []);
 });
 
