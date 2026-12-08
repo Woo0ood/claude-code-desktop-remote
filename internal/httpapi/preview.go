@@ -287,12 +287,12 @@ func (f *FileAPI) artifactEntry(ctx context.Context, tr *os.File, ref string) (s
 }
 
 func previewAssetsAllowed(scope fileScope, physicalDir, uploadsDir string) bool {
-	if scope.atOrAboveHome(physicalDir) {
+	if scope.AtOrAboveHome(physicalDir) {
 		return false
 	}
 	for _, restricted := range []string{uploadsDir, os.TempDir(), "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"} {
-		forms := filePathForms(absoluteFilePath(restricted))
-		if strings.EqualFold(physicalDir, forms.configured) || strings.EqualFold(physicalDir, forms.physical) {
+		forms := platform.FilePathForms(absoluteFilePath(restricted))
+		if strings.EqualFold(physicalDir, forms.Configured) || strings.EqualFold(physicalDir, forms.Physical) {
 			return false
 		}
 	}

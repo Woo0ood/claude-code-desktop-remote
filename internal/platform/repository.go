@@ -30,6 +30,7 @@ const repositoryOutputLimit = 8 << 20
 // Repository is a checked Git working tree and its original session directory.
 type Repository struct {
 	system                                 Platform
+	outsideHome                            bool
 	cwd, root, gitDir, common              string
 	cwdInfo, rootInfo, gitInfo, commonInfo os.FileInfo
 }
@@ -40,32 +41,51 @@ func RepositoryFolder(cwd string) (string, error) {
 	if err != nil || !filepath.IsAbs(cwd) {
 		return "", ErrOutsideRoot
 	}
-	rel, err := filepath.Rel(home, filepath.Clean(cwd))
+	return repositoryFolder(cwd, home)
+}
+
+// CLIRepositoryFolder resolves an absolute directory below the filesystem root.
+func CLIRepositoryFolder(cwd string) (string, error) {
+	if !filepath.IsAbs(cwd) {
+		return "", ErrOutsideRoot
+	}
+	return repositoryFolder(cwd, string(filepath.Separator))
+}
+
+func repositoryFolder(cwd, boundary string) (string, error) {
+	rel, err := filepath.Rel(boundary, filepath.Clean(cwd))
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return "", ErrOutsideRoot
 	}
-	dir, _, real, err := OpenWithinPaths(home, rel)
+	dir, _, real, err := OpenWithinPaths(boundary, rel)
 	if err != nil {
 		return "", err
 	}
 	defer dir.Close()
-	if info, err := dir.Stat(); err != nil || !info.IsDir() || real == home {
+	if info, err := dir.Stat(); err != nil || !info.IsDir() || real == boundary {
 		return "", ErrOutsideRoot
 	}
 	return real, nil
 }
 
 // inspectRepository finds the nearest .git without consulting Git config or the environment.
-func inspectRepository(cwd string) (*Repository, error) {
-	dir, err := RepositoryFolder(cwd)
+func inspectRepository(cwd string, outsideHome bool) (*Repository, error) {
+	folder := RepositoryFolder
+	if outsideHome {
+		folder = CLIRepositoryFolder
+	}
+	dir, err := folder(cwd)
 	if err != nil {
 		return nil, err
 	}
-	home, err := filepath.EvalSymlinks(HomeDir())
-	if err != nil {
-		return nil, err
+	boundary := string(filepath.Separator)
+	if !outsideHome {
+		boundary, err = filepath.EvalSymlinks(HomeDir())
+		if err != nil {
+			return nil, err
+		}
 	}
-	for root := dir; root != home && root != filepath.Dir(root); root = filepath.Dir(root) {
+	for root := dir; root != boundary && root != filepath.Dir(root); root = filepath.Dir(root) {
 		marker := filepath.Join(root, ".git")
 		entry, err := os.Lstat(marker)
 		if errors.Is(err, os.ErrNotExist) {
@@ -74,14 +94,14 @@ func inspectRepository(cwd string) (*Repository, error) {
 		if err != nil {
 			return nil, err
 		}
-		r := &Repository{cwd: dir, root: root, gitDir: marker, common: marker}
+		r := &Repository{cwd: dir, root: root, gitDir: marker, common: marker, outsideHome: outsideHome}
 		switch {
 		case entry.IsDir():
 			if _, err := os.Lstat(filepath.Join(marker, "commondir")); !errors.Is(err, os.ErrNotExist) {
 				return nil, ErrOutsideRoot
 			}
 		case entry.Mode().IsRegular():
-			if err := r.linkedMetadata(marker); err != nil {
+			if err := r.linkedMetadata(marker, folder); err != nil {
 				return nil, err
 			}
 		default:
@@ -95,7 +115,7 @@ func inspectRepository(cwd string) (*Repository, error) {
 		}
 		return r, nil
 	}
-	if _, err := os.Lstat(filepath.Join(home, ".git")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(boundary, ".git")); !errors.Is(err, os.ErrNotExist) {
 		return nil, ErrOutsideRoot
 	}
 	return nil, ErrNoRepository
@@ -104,14 +124,14 @@ func inspectRepository(cwd string) (*Repository, error) {
 // MainWorktree finds the main directory for a linked worktree using local Git
 // metadata. It does not run Git or consult repository configuration.
 func MainWorktree(cwd string) string {
-	repo, err := inspectRepository(cwd)
+	repo, err := inspectRepository(cwd, false)
 	if err != nil || repo.gitDir == repo.common {
 		return ""
 	}
 	return filepath.Dir(repo.common)
 }
 
-func (r *Repository) linkedMetadata(marker string) error {
+func (r *Repository) linkedMetadata(marker string, folder func(string) (string, error)) error {
 	data, err := readRepositoryFile(marker, 4096)
 	pointer, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
 	if err != nil || !ok || pointer == "" {
@@ -123,7 +143,7 @@ func (r *Repository) linkedMetadata(marker string) error {
 	if filepath.Base(worktrees) != "worktrees" || filepath.Base(common) != ".git" {
 		return ErrOutsideRoot
 	}
-	main, err := RepositoryFolder(filepath.Dir(common))
+	main, err := folder(filepath.Dir(common))
 	if err != nil || filepath.Join(main, ".git") != common {
 		return ErrOutsideRoot
 	}
@@ -200,20 +220,33 @@ func (r *Repository) statIdentity() error {
 
 // OpenRepository validates the filesystem scope and verifies Git agrees about it.
 func OpenRepository(ctx context.Context, p Platform, cwd string) (*Repository, error) {
-	return openRepository(ctx, p, cwd, "", false)
+	return openRepository(ctx, p, cwd, false, nil)
 }
 
 // OpenTrustedRepository verifies the Claude trust record before starting Git.
 func OpenTrustedRepository(ctx context.Context, p Platform, cwd, configDir string) (*Repository, error) {
-	return openRepository(ctx, p, cwd, configDir, true)
+	return openRepository(ctx, p, cwd, false, func(r *Repository) bool { return r.trusted(configDir) })
 }
 
-func openRepository(ctx context.Context, p Platform, cwd, configDir string, trustRequired bool) (*Repository, error) {
-	r, err := inspectRepository(cwd)
+// OpenCLIRepository opens a repository for an explicitly selected CLI start directory.
+func OpenCLIRepository(ctx context.Context, p Platform, cwd string) (*Repository, error) {
+	return openRepository(ctx, p, cwd, true, nil)
+}
+
+// OpenTrustedCLIRepository requires a known CLI directory or a Claude trust
+// record before starting Git. sessionTrusted receives the inspected directory.
+func OpenTrustedCLIRepository(ctx context.Context, p Platform, cwd, configDir string, sessionTrusted func(string) bool) (*Repository, error) {
+	return openRepository(ctx, p, cwd, true, func(r *Repository) bool {
+		return sessionTrusted(r.cwd) || r.trusted(configDir)
+	})
+}
+
+func openRepository(ctx context.Context, p Platform, cwd string, outsideHome bool, trusted func(*Repository) bool) (*Repository, error) {
+	r, err := inspectRepository(cwd, outsideHome)
 	if err != nil {
 		return nil, err
 	}
-	if trustRequired && !r.trusted(configDir) {
+	if trusted != nil && !trusted(r) {
 		return nil, ErrRepositoryUntrusted
 	}
 	r.system = p
@@ -388,7 +421,7 @@ func (r *Repository) Run(ctx context.Context, tool string, args ...string) ([]by
 	if len(args) == 0 {
 		return nil, errors.New("repository command is empty")
 	}
-	current, err := inspectRepository(r.cwd)
+	current, err := inspectRepository(r.cwd, r.outsideHome)
 	if err != nil || !r.SameWorktree(current) {
 		return nil, ErrRepositoryChanged
 	}
@@ -396,7 +429,7 @@ func (r *Repository) Run(ctx context.Context, tool string, args ...string) ([]by
 	case "git":
 		switch args[0] {
 		case "symbolic-ref", "rev-parse", "for-each-ref", "merge-base", "diff", "diff-tree",
-			"status", "log", "cat-file", "worktree", "config", "checkout", "check-ref-format":
+			"status", "log", "cat-file", "worktree", "config", "checkout", "check-ref-format", "check-ignore":
 		default:
 			return nil, errors.New("unsupported repository Git command")
 		}
@@ -407,9 +440,13 @@ func (r *Repository) Run(ctx context.Context, tool string, args ...string) ([]by
 		switch args[0] {
 		case "diff", "diff-tree", "status", "checkout":
 			options, err = r.disableFilters(ctx)
-			if err != nil {
-				return nil, err
+		case "worktree":
+			if len(args) > 1 && args[1] == "add" {
+				options, err = r.disableFilters(ctx)
 			}
+		}
+		if err != nil {
+			return nil, err
 		}
 		return r.git(ctx, options, args...)
 	case "gh":

@@ -8,7 +8,21 @@ import (
 
 func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	changedCLI := false
+	defer func() {
+		m.mu.Unlock()
+		if changedCLI {
+			m.transcripts.InvalidateList()
+		}
+	}()
+	startupRewindInit := false
+	if e.Type == "system" && e.Subtype == "init" && p.initSessionID == "" && validUUID(e.SessionID) {
+		startupRewindInit = p.rewindID != "" && !s.running()
+		p.initSessionID = e.SessionID
+		if s.proc == p {
+			changedCLI = m.confirmRewindID(s, p)
+		}
+	}
 	if s.proc != p {
 		return
 	}
@@ -16,15 +30,15 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 	case "user":
 		if e.IsReplay {
 			// The echoed UUID identifies our input, including each input in a merged turn.
-			delete(s.submitted, e.UUID)
-			s.turnRunning = true
+			s.removeSubmitted(e.UUID)
+			m.beginTurn(s)
 		} else {
 			s.learnTaskOutputs(e.Message)
 		}
 	case "stream_event":
-		s.turnRunning = true
+		m.beginTurn(s)
 	case "assistant":
-		s.turnRunning = true
+		m.beginTurn(s)
 		if e.UUID != "" {
 			s.lastAssistant = e.UUID
 		}
@@ -51,18 +65,9 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		s.pending = nil
 		s.lastActivity = time.Now()
 		r := s.record
+		r.TurnStopped = e.Subtype != "success" && (s.interruptRequested || p.stopping())
+		s.interruptRequested = false
 		r.CompletedTurns++
-		if len(e.ModelUsage) > 0 {
-			windows := make(map[string]int64, len(e.ModelUsage))
-			for model, usage := range e.ModelUsage {
-				if usage.ContextWindow > 0 {
-					windows[model] = usage.ContextWindow
-				}
-			}
-			if len(windows) > 0 {
-				r.ContextWindows = windows
-			}
-		}
 		if s.lastAssistant != "" {
 			r.LastAssistant = s.lastAssistant
 		}
@@ -71,16 +76,24 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		m.logRecord(s, r)
 		m.scheduleFlush(s, p)
 	case "prompt_suggestion":
+		if s.turnRunning {
+			return
+		}
 		r := s.record
 		r.PromptSuggestion = e.Suggestion
 		m.logRecord(s, r)
+	case "rate_limit_event":
+		m.refreshPlanLimits(e)
 	case "system":
 		r := s.record
 		switch e.Subtype {
 		case "post_turn_summary":
 			r.PostTurnSummary = &e.turnSummary
 		case "init":
-			s.turnRunning = true
+			if !startupRewindInit {
+				m.beginTurn(s)
+			}
+			r = s.record
 			if r.Model != "" && r.PermissionMode != "" {
 				return
 			}
@@ -99,6 +112,17 @@ func (m *Manager) handleEvent(s *liveSession, p *process, e event) {
 		default:
 			return
 		}
+		m.logRecord(s, r)
+	}
+}
+
+func (m *Manager) beginTurn(s *liveSession) {
+	s.turnRunning = true
+	s.processCrashed = false
+	if s.record.PromptSuggestion != "" || s.record.TurnStopped {
+		r := s.record
+		r.PromptSuggestion = ""
+		r.TurnStopped = false
 		m.logRecord(s, r)
 	}
 }

@@ -6,7 +6,7 @@ import { call } from '../../api/http';
 import { reloadTranscript } from '../../api/transcript';
 import { drafts } from '../../domain/drafts';
 import { starting } from '../../domain/panel';
-import { useT, type Key } from '../../i18n';
+import { CLIBackend, useT, type Key } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
 import { useGo } from '../../ui/go';
 import { Menu, MenuItem } from '../../ui/menu';
@@ -18,6 +18,7 @@ import './rewind.css';
 type Target = { uuid: string } | { at: string };
 type Eligibility = { uuid: string | null; can: boolean };
 type Choice = { kind: 'rewind' | 'fork'; uuid: string };
+type UndoChoice = { kind: 'undo'; before: string; prefill: string };
 
 const History = createContext<{
   id: string; running: boolean; busy: boolean; choose: (choice: Choice) => void;
@@ -29,6 +30,7 @@ const reasons: Record<string, Key> = {
   REWIND_UNAVAILABLE: 'rewind.unavailable',
   UNDO_UNAVAILABLE: 'rewind.undoUnavailable',
   NO_SUCH_SESSION: 'rewind.missing',
+  BAD_CWD: 'error.BAD_CWD',
 };
 
 function errorKey(error: unknown, action: Choice['kind'] | 'undo'): Key {
@@ -43,7 +45,8 @@ export function PromptHistory({ id, running, onRewind, children }: {
   id: string; running: boolean; onRewind: () => void; children: ReactNode;
 }) {
   const t = useT(), q = useQueryClient(), go = useGo(), focused = useCell()?.focused ?? true;
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const cli = useContext(CLIBackend);
+  const [choice, setChoice] = useState<Choice | UndoChoice | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<Key | null>(null);
   const locked = useRef(false), mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -55,34 +58,48 @@ export function PromptHistory({ id, running, onRewind, children }: {
   }, [focused]);
 
   const undo = async (before: string, prefill: string) => {
-    try {
-      await call('/api/ext/rewind/undo', { body: { id } });
-      if (drafts.get(id) === prefill) drafts.set(id, before);
-      void reloadTranscript(q, id);
-      toast.show({ text: t('rewind.undone') });
-    } catch (e) {
-      toast.show({ text: t(errorKey(e, 'undo')), tone: 'error' });
-    }
+    await call('/api/ext/rewind/undo', { body: { id } });
+    if (drafts.get(id) === prefill) drafts.set(id, before);
+    void reloadTranscript(q, id);
+    toast.show({ text: t('rewind.undone') });
   };
 
   const confirm = async () => {
-    if (!choice || locked.current || (choice.kind === 'rewind' && running)) return;
+    if (!choice || locked.current || (running && (choice.kind !== 'fork' || cli))) return;
     locked.current = true;
     setBusy(true);
     setError(null);
-    const before = drafts.get(id), body = { id, uuid: choice.uuid };
     try {
-      if (choice.kind === 'fork') {
-        const { sessionId } = await call<{ sessionId: string }>('/api/ext/fork', { body });
+      if (choice.kind === 'undo') {
+        await undo(choice.before, choice.prefill);
+      } else if (choice.kind === 'fork') {
+        const { sessionId } = await call<{ sessionId: string }>('/api/ext/fork', { body: { id, uuid: choice.uuid } });
         starting.set(sessionId, Date.now() + 20_000);
         void q.invalidateQueries({ queryKey: ['sessions'] });
         if (mounted.current) go.to('/s/' + encodeURIComponent(sessionId));
       } else {
-        const { prefill } = await call<{ prefill: string }>('/api/ext/rewind', { body });
+        const before = drafts.get(id);
+        const { prefill, filesRestoredPartly } = await call<{ prefill: string; filesRestoredPartly?: boolean }>(
+          '/api/ext/rewind', { body: { id, uuid: choice.uuid } });
         drafts.set(id, prefill);
         if (mounted.current) onRewind();
         void reloadTranscript(q, id);
-        toast.show({ text: t('rewind.done'), action: { label: t('rewind.undo'), run: () => void undo(before, prefill) } });
+        toast.show({
+          text: t(cli && filesRestoredPartly ? 'rewind.filesRestoredPartly' : 'rewind.done'),
+          action: {
+            label: t('rewind.undo'),
+            run: () => {
+              if (cli) {
+                if (mounted.current) {
+                  setError(null);
+                  setChoice({ kind: 'undo', before, prefill });
+                }
+              } else {
+                void undo(before, prefill).catch(e => toast.show({ text: t(errorKey(e, 'undo')), tone: 'error' }));
+              }
+            },
+          },
+        });
       }
       setChoice(null);
     } catch (e) {
@@ -93,8 +110,8 @@ export function PromptHistory({ id, running, onRewind, children }: {
     }
   };
 
-  const back = choice?.kind === 'rewind', blocked = back && running;
-  const title = t(back ? 'rewind.back' : 'rewind.fork');
+  const back = choice?.kind === 'rewind', undoing = choice?.kind === 'undo', blocked = (back || undoing || cli) && running;
+  const title = t(undoing ? 'rewind.undoTitle' : back ? 'rewind.back' : 'rewind.fork');
   const close = () => { if (!locked.current) setChoice(null); };
   const choose = (next: Choice) => {
     if (!focused) return;
@@ -106,13 +123,13 @@ export function PromptHistory({ id, running, onRewind, children }: {
       {children}
       {focused && <Sheet open={!!choice} onClose={close} title={title}>
         <div className="rewind-confirm">
-          <p>{t(back ? 'rewind.confirmBack' : 'rewind.confirmFork')}</p>
+          <p>{t(undoing ? 'rewind.confirmUndo' : back ? 'rewind.confirmBack' : 'rewind.confirmFork')}</p>
           {back && drafts.get(id) && <p className="hint">{t('rewind.replaceDraft')}</p>}
           {(error || blocked) && <p className="err" role="alert">{t(blocked ? 'rewind.running' : error!)}</p>}
           <div className="ac">
             <Button disabled={busy} onClick={close}>{t('ui.cancel')}</Button>
             <Button kind="primary" busy={busy} disabled={blocked} onClick={() => void confirm()}>
-              {t(back ? 'rewind.goBack' : 'rewind.makeFork')}
+              {t(undoing ? 'rewind.undo' : back ? 'rewind.goBack' : 'rewind.makeFork')}
             </Button>
           </div>
         </div>
@@ -123,6 +140,7 @@ export function PromptHistory({ id, running, onRewind, children }: {
 
 export function PromptMenu({ target }: { target: Target }) {
   const history = useContext(History), t = useT();
+  const cli = useContext(CLIBackend);
   const [result, setResult] = useState<Eligibility | 'error' | null>(null);
   const request = useRef<AbortController | null>(null);
   const close = () => request.current?.abort();
@@ -145,7 +163,9 @@ export function PromptMenu({ target }: { target: Target }) {
 
   return (
     <Menu trigger={<IconButton icon="more" label={label} disabled={busy} />} label={label} onOpen={open} onClose={close}>
-      {result && result !== 'error' && result.uuid ? <>
+      {cli && running ? (
+        <DropdownMenu.Item disabled className="mi rewind-menu-status" aria-live="polite">{t('rewind.running')}</DropdownMenu.Item>
+      ) : result && result !== 'error' && result.uuid ? <>
         {result.can && !running && <MenuItem onPick={() => choose({ kind: 'rewind', uuid: result.uuid! })}>{t('rewind.back')}</MenuItem>}
         <MenuItem onPick={() => choose({ kind: 'fork', uuid: result.uuid! })}>{t('rewind.fork')}</MenuItem>
       </> : (

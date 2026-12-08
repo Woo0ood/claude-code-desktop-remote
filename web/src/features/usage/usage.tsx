@@ -68,18 +68,23 @@ export function ContextSection({ context, ratio, percentUsed: n, isError, isPend
 }
 
 export function PlanUsage({ summary }: { summary?: boolean }) {
-  const t = useT(), lang = language(), query = useUsage<Plan>('/api/ext/usage/plan'), plan = query.data;
+  const t = useT(), lang = language(), query = useUsage<Plan>('/api/ext/usage/plan');
+  const cli = useContext(CLIBackend);
+  const plan = query.isSuccess ? query.data : undefined;
   const unavailable = plan?.unavailable;
-  if (query.isError || unavailable === 'DESKTOP_UNAVAILABLE') return <p className="err" role="status">{t('usage.readError')}</p>;
-  if (query.isPending) return <p className="hint" role="status">{t('log.loading')}</p>;
-  if (unavailable) return <p className="hint" role="status">{t(unavailable === 'NO_ORGANIZATION' ? 'usage.noOrganization' : 'usage.planReadError')}</p>;
-  const windows = (plan?.windows ?? []).filter(w => !summary || w.id === 'five_hour' || w.id === 'seven_day');
+  const windows = (unavailable ? [] : plan?.windows ?? [])
+    .filter(w => !summary || w.id === 'five_hour' || w.id === 'seven_day');
+  if (cli && (query.isError || unavailable || !windows.length)) return null;
   const now = new Date();
-  const age = summary || plan?.readAt === undefined ? null : ago(plan.readAt, t, now.getTime());
+  const age = summary || unavailable || plan?.readAt === undefined ? null : ago(plan.readAt, t, now.getTime());
   return (
-    <>
+    <section className="composer-plan">
+      <h3>{t('usage.plan')}</h3>
+      {query.isError || unavailable === 'DESKTOP_UNAVAILABLE' ? <p className="err" role="status">{t('usage.readError')}</p>
+        : query.isPending ? <p className="hint" role="status">{t('log.loading')}</p>
+        : unavailable ? <p className="hint" role="status">{t(unavailable === 'NO_ORGANIZATION' ? 'usage.noOrganization' : 'usage.planReadError')}</p>
+        : !windows.length && <p className="hint">{t('usage.noWindows')}</p>}
       {age && <p className="hint usage-read">{age === t('time.now') ? t('usage.updatedNow') : t('usage.updated', { age })}</p>}
-      {!windows.length && <p className="hint">{t('usage.noWindows')}</p>}
       {windows.map(w => {
         const label = w.id === 'five_hour' ? t('usage.fiveHour') : w.id === 'seven_day' ? t('usage.weeklyAll') : t('usage.weeklyModel', { model: w.label.replace(/^Weekly · /, '') });
         const value = percent(w.percent / 100, lang);
@@ -99,7 +104,7 @@ export function PlanUsage({ summary }: { summary?: boolean }) {
           </section>
         );
       })}
-    </>
+    </section>
   );
 }
 

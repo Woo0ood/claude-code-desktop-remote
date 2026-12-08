@@ -2,10 +2,12 @@ package clihost
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,7 +36,8 @@ func fakeManager(t *testing.T) *Manager {
 	home := t.TempDir()
 	t.Setenv("CCDR_FAKE_CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	command := filepath.Join(home, "fake-claude")
-	wrapper := "#!/bin/sh\nexec \"$CCDR_FAKE_EXECUTABLE\" -test.run=^TestFakeClaude$ -- \"$@\"\n"
+	// The parent waits for the child, so the race runtime's exit sleep is unnecessary.
+	wrapper := "#!/bin/sh\nexport GORACE=\"${GORACE:+$GORACE }atexit_sleep_ms=0\"\nexec \"$CCDR_FAKE_EXECUTABLE\" -test.run=^TestFakeClaude$ -- \"$@\"\n"
 	if err := os.WriteFile(command, []byte(wrapper), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +64,10 @@ func TestFakeClaude(t *testing.T) {
 		os.Exit(11)
 	}
 	args := os.Args[i+1:]
+	if len(args) == 2 && (args[0] == "fake-tool" || args[0] == "fake-tool-leaf") {
+		runFakeTool(args[0], args[1])
+	}
+
 	if slices.Equal(args, []string{"--version"}) {
 		fmt.Println("2.1.328 (Claude Code)")
 		os.Exit(0)
@@ -82,7 +89,31 @@ func TestFakeClaude(t *testing.T) {
 	if !slices.Contains(args, "--permission-prompt-tool=stdio") || !slices.Contains(args, "--replay-user-messages") {
 		os.Exit(12)
 	}
-	fake := fakeCLI{args: args, dir: os.Getenv("CCDR_FAKE_CLAUDE_CONFIG_DIR"), out: json.NewEncoder(os.Stdout)}
+	if os.Getenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") != "1" {
+		os.Exit(21)
+	}
+	fake := fakeCLI{
+		args: args, dir: os.Getenv("CCDR_FAKE_CLAUDE_CONFIG_DIR"), out: json.NewEncoder(os.Stdout),
+		connectors: map[string]string{"plugin:github:github": "failed", "disabled": "disabled",
+			"pending": "pending", "auth": "needs-auth", "ccdr": "connected"},
+	}
+	sessionFlag := slices.Index(args, "--session-id")
+	if sessionFlag < 0 {
+		sessionFlag = slices.Index(args, "--resume")
+	}
+	if sessionFlag < 0 {
+		os.Exit(16)
+	}
+	fake.sessionID = args[sessionFlag+1]
+	if reported := os.Getenv("CCDR_FAKE_FORK_INIT_ID"); reported != "" && slices.Contains(args, "--fork-session") {
+		fake.sessionID = reported
+	}
+	fake.loadHistory()
+	for i, arg := range args {
+		if arg == "--add-dir" && i+1 < len(args) {
+			fake.additionalDirs = append(fake.additionalDirs, args[i+1])
+		}
+	}
 	input := bufio.NewScanner(os.Stdin)
 	input.Buffer(make([]byte, 4096), maxLine)
 	if !input.Scan() {
@@ -98,18 +129,16 @@ func TestFakeClaude(t *testing.T) {
 	argv, _ := json.Marshal(args)
 	fakeAppend(filepath.Join(fake.dir, "argv.jsonl"), argv)
 	if gate := os.Getenv("CCDR_FAKE_HANDSHAKE_GATE"); gate != "" {
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			if _, err := os.Stat(gate); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				os.Exit(17)
-			}
-		}
+		waitForFakeGate(gate)
 	}
 	fmt.Println("invalid JSON")
+	if os.Getenv("CCDR_FAKE_FORK_INIT_ID") != "" && slices.Contains(args, "--fork-session") {
+		fake.initTurn()
+	}
+	fastState, fastReason := fake.fastState()
 	fake.reply(req.ID, map[string]any{
 		"claude_code_version": "2.1.328",
+		"fast_mode_state":     fastState, "fast_mode_disabled_reason": fastReason,
 		"models": []map[string]string{
 			{"value": "default", "resolvedModel": "claude-opus-5-5"},
 			{"value": "sonnet", "resolvedModel": "claude-sonnet-4-6"},
@@ -162,7 +191,7 @@ func TestCLIHealthDuringStartup(t *testing.T) {
 	m.SetDefaults(func() config.NewSessionDefaults {
 		return config.NewSessionDefaults{Model: "sonnet", Effort: "low"}
 	})
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), fakeWaitLimit)
 	done := make(chan struct{})
 	go func() { defer close(done); m.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
@@ -184,13 +213,11 @@ func TestCLIHealthDuringStartup(t *testing.T) {
 	if _, err := reader.ModelIDs(short); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("short model read returned %v", err)
 	}
-	bounded, stopBounded := context.WithTimeout(ctx, 4*time.Second)
-	defer stopBounded()
 	cfg := &config.Config{Home: t.TempDir(), Backend: config.BackendCLI}
 	view := httpapi.NewReadAPI(ctx, cfg, m.transcripts, reader, nil, nil, nil, nil, m.logger)
 	models := httpapi.NewControlsAPI(view, nil, reader, reader, nil).Routes()["GET /api/models"]
 	rec := httptest.NewRecorder()
-	models(rec, httptest.NewRequestWithContext(bounded, http.MethodGet, "/api/models", nil))
+	models(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/models", nil))
 	var response struct {
 		httpapi.Models
 		Unavailable string
@@ -295,11 +322,41 @@ func TestProbeFakeCLI(t *testing.T) {
 		t.Fatalf("plan tool is missing from --allowedTools: %v", args)
 	}
 	prompt := arg("--append-system-prompt")
-	if !strings.Contains(prompt, tool) || !strings.Contains(prompt, `{"advance":true}`) {
+	if !strings.Contains(prompt, tool) || !strings.Contains(prompt, `{"advance":true}`) ||
+		!strings.Contains(prompt, "Before ending the turn, make one final update marking every finished step completed") ||
+		!strings.Contains(prompt, `{"done":[1,2,3]}`) {
 		t.Fatalf("plan instructions are missing from --append-system-prompt: %q", prompt)
 	}
 	if slices.Contains(args, "--strict-mcp-config") {
 		t.Fatalf("--strict-mcp-config would disable the user's MCP servers: %v", args)
+	}
+}
+
+func TestProbeMissingCLI(t *testing.T) {
+	m := fakeManager(t)
+	var logs bytes.Buffer
+	m.logger = log.New(&logs, "", 0)
+	command := m.cliSettings().Command
+	if _, err := m.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Use a fresh version check after removing the fake executable.
+	if err := os.Remove(command); err != nil {
+		t.Fatal(err)
+	}
+	m.versionCheck = nil
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct{ command, message, diagnostic string }{
+		{command, "Claude Code was not found at " + command, "fork/exec " + command},
+		{"missing-fake-claude", "Claude Code was not found on PATH", "executable file not found in $PATH"},
+	} {
+		m.cliSettings = func() config.CLISettings { return config.CLISettings{Command: tc.command} }
+		if _, err := m.Probe(t.Context()); err == nil || err.Error() != tc.message {
+			t.Errorf("probe %q = %v, want %q", tc.command, err, tc.message)
+		}
+		if !strings.Contains(logs.String(), tc.diagnostic) {
+			t.Errorf("missing raw diagnostic %q in %s", tc.diagnostic, logs.String())
+		}
 	}
 }
 
@@ -318,9 +375,9 @@ func TestReadLinesRecoversAfterOversize(t *testing.T) {
 func TestProcessArgs(t *testing.T) {
 	r := record{CLISessionID: uuid(), Model: "sonnet", Effort: "low", PermissionMode: "plan", AdditionalDirs: []string{"/tmp/example"}}
 	for _, tc := range []struct {
-		resume bool
+		resume resumeOptions
 		flag   string
-	}{{false, "--session-id"}, {true, "--resume"}} {
+	}{{resumeOptions{}, "--session-id"}, {resumeOptions{id: r.CLISessionID}, "--resume"}} {
 		args := processArgs(r, tc.resume)
 		want := []string{"--model", "sonnet", "--effort", "low", "--permission-mode", "plan", "--add-dir", "/tmp/example", tc.flag, r.CLISessionID}
 		if !slices.Equal(args[len(args)-len(want):], want) {
@@ -331,6 +388,8 @@ func TestProcessArgs(t *testing.T) {
 
 func TestReapIdleChild(t *testing.T) {
 	m := fakeManager(t)
+	var logs bytes.Buffer
+	m.logger = log.New(&logs, "", 0)
 	id := uuid()
 	s := &liveSession{record: record{
 		SessionID: "local_" + id, CLISessionID: id, CWD: t.TempDir(),
@@ -340,10 +399,18 @@ func TestReapIdleChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.reap(time.Now().Add(31 * time.Minute))
+	now := time.Now().Add(31 * time.Minute)
+	m.reap(now)
+	m.reap(now)
 	select {
 	case <-p.done:
-	case <-time.After(7 * time.Second):
+	case <-time.After(fakeWaitLimit):
 		t.Fatal("idle process survived reaping")
+	}
+	if got := logs.String(); got != "stopped idle Claude Code process for "+id[:8]+" after 31 min\n" {
+		t.Fatalf("idle process log = %q", got)
+	}
+	if s.processCrashed {
+		t.Fatal("normal idle reap set the crash notice")
 	}
 }

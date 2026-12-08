@@ -5,7 +5,7 @@ import { useT, type T } from '../i18n';
 import { copyText } from '../ui/copy';
 import { toast } from '../ui/toast';
 import { keys, read, type Overview, type Sessions } from './api';
-import { backendLabels } from './backend';
+import { backendLabels, missingCLIText } from './backend';
 import { useOverview } from './shell';
 import { Ic, PageHead, Problem, Section, Skeleton } from './ui';
 
@@ -32,7 +32,8 @@ function Health({ o }: { o: Overview }) {
         <h2><span className={'dot' + (ok ? '' : ' wait')} />{t(ok ? 'admin.health.ok' : 'admin.health.down')}</h2>
         <p>{ok
           ? t(cli ? 'admin.health.okHint.cli' : o.claude.known ? 'admin.health.okHint' : 'admin.health.okUntested', { version: o.claude.version ?? '', online: o.devices.online })
-          : t(cli ? 'admin.health.downHint.cli' : 'admin.health.downHint')}</p>
+          : cli && o.claude.missing ? missingCLIText(t, o.claude.missing, o.claude.command)
+            : t(cli ? 'admin.health.downHint.cli' : 'admin.health.downHint')}</p>
       </div>
       <div className="acts">
         {ok

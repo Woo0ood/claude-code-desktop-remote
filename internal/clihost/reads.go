@@ -8,8 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
 
 	"ccdr/internal/desktop"
+	"ccdr/internal/platform"
 )
 
 func (m *Manager) waitForCatalog(ctx context.Context) error {
@@ -33,14 +36,44 @@ func (m *Manager) readScript(name string, args []any) (any, bool) {
 	defer m.mu.Unlock()
 	s := m.records[argString(args, 0)]
 	switch name {
+	case "read_fast_all":
+		return m.readFast(), true
+	case "read_rewind_session":
+		if s == nil {
+			return nil, true
+		}
+		return map[string]bool{"idle": !s.historyBusy()}, true
+	case "read_suggestion":
+		if s == nil || s.running() {
+			return nil, true
+		}
+		text := strings.TrimFunc(s.record.PromptSuggestion, func(r rune) bool {
+			return r == '\uFEFF' || r != '\u0085' && unicode.IsSpace(r)
+		})
+		units := 0
+		for i, r := range text {
+			units += utf16.RuneLen(r)
+			if units > 500 {
+				text = text[:i]
+				break
+			}
+		}
+		return optional(text), true
 	case "read_send_state":
 		if s == nil {
 			return map[string]any{"exists": false}, true
 		}
-		return map[string]any{
+		state := map[string]any{
 			"exists": true, "running": s.running(), "turn": s.turnRunning,
 			"held": len(s.queue) > 0, "activity": strconv.FormatInt(s.record.LastActivityAt, 10),
-		}, true
+		}
+		if s.record.TurnStopped {
+			state["turnStopped"] = true
+		}
+		if len(s.pending) != 0 {
+			state["awaiting"] = true
+		}
+		return state, true
 	case "read_halt_state":
 		if s == nil {
 			return map[string]any{"found": false, "running": false, "turn": false, "title": "", "archived": nil}, true
@@ -55,7 +88,11 @@ func (m *Manager) readScript(name string, args []any) (any, bool) {
 		out := map[string][]pendingPermission{}
 		for _, id := range scriptIDs(args) {
 			if session := m.records[id]; session != nil {
-				out[id] = append([]pendingPermission{}, session.pending...)
+				pending := make([]pendingPermission, 0, len(session.pending))
+				for _, prompt := range session.pending {
+					pending = append(pending, prompt.clientView())
+				}
+				out[id] = pending
 			}
 		}
 		return jsonString(out), true
@@ -154,8 +191,11 @@ func prefix(text string, size int) string {
 
 func (m *Manager) orderedSessions() []*liveSession {
 	rows := make([]*liveSession, 0, len(m.records))
+	includeSDK := m.cliSettings().ImportSDKSessions
 	for _, s := range m.records {
-		rows = append(rows, s)
+		if includeSDK || !s.record.hiddenImport() {
+			rows = append(rows, s)
+		}
 	}
 	slices.SortFunc(rows, func(a, b *liveSession) int {
 		return cmp.Or(cmp.Compare(b.record.LastActivityAt, a.record.LastActivityAt), cmp.Compare(a.record.SessionID, b.record.SessionID))
@@ -178,10 +218,14 @@ func (m *Manager) sidebar() string {
 		case errored:
 			status = "error"
 		}
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"id": s.record.SessionID, "title": s.record.Title, "status": status, "group": "(none)",
 			"awaiting": awaiting, "running": running, "unread": false, "errored": errored, "archived": s.record.IsArchived,
-		})
+		}
+		if s.processCrashed {
+			row["processCrashed"] = true
+		}
+		rows = append(rows, row)
 	}
 	return jsonString(map[string]any{"sessions": rows, "groups": []any{}, "blocker": nil, "active": ""})
 }
@@ -195,10 +239,19 @@ func (m *Manager) projects() any {
 	seen := map[string]bool{}
 	for _, s := range m.orderedSessions() {
 		cwd := s.record.CWD
-		if !seen[cwd] {
-			projects = append(projects, project{cwd, filepath.Base(cwd)})
-			seen[cwd] = true
+		if cwd == "" || m.transcripts.IsScratch(cwd) {
+			continue
 		}
+		root := s.record.OriginCWD
+		if root == "" {
+			root = cmp.Or(platform.MainWorktree(cwd), cwd)
+		}
+		root = filepath.Clean(root)
+		if seen[root] || m.transcripts.IsScratch(root) {
+			continue
+		}
+		seen[root] = true
+		projects = append(projects, project{root, filepath.Base(root)})
 	}
-	return map[string]any{"scratchAvailable": false, "projects": projects}
+	return map[string]any{"scratchAvailable": true, "projects": projects}
 }

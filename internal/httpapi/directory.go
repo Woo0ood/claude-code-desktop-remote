@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"ccdr/internal/cdp"
@@ -57,7 +56,11 @@ func (f *FileAPI) directory(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "NO_SUCH_SESSION")
 		return
 	}
-	dir, valid := sessionRelativeDir(row.CWD, q.Get("path"))
+	var additional []string
+	if lister, ok := f.directories.(interface{ AdditionalDirectories(string) []string }); ok {
+		additional = lister.AdditionalDirectories(id)
+	}
+	root, dir, valid := platform.SessionDirectory(row.CWD, additional, q.Get("path"))
 	if !valid {
 		apiError(w, http.StatusBadRequest, "FILES_SCOPE")
 		return
@@ -67,20 +70,24 @@ func (f *FileAPI) directory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := f.fileScope()
-	path := filepath.Join(row.CWD, dir)
+	path := filepath.Join(root, dir)
+	listPath := dir
+	if root != row.CWD {
+		listPath = path
+	}
 	physical := path
-	if filepath.IsAbs(row.CWD) {
-		if failure := scope.directoryDenial(row.CWD, path); failure != nil {
+	if filepath.IsAbs(root) {
+		if failure := scope.directoryDenial(root, path); failure != nil {
 			fileJSONResponse(w, http.StatusNotFound, failure)
 			return
 		}
-		physical = filePathForms(path).physical
+		physical = platform.FilePathForms(path).Physical
 	}
 	if f.directories == nil {
 		apiError(w, http.StatusServiceUnavailable, "FILES_UNAVAILABLE")
 		return
 	}
-	entries, err := f.directories.ListSessionDirectory(r.Context(), id, dir)
+	entries, err := f.directories.ListSessionDirectory(r.Context(), id, listPath)
 	if err != nil {
 		switch {
 		case errors.Is(err, cdp.ErrUnavailable):
@@ -96,7 +103,7 @@ func (f *FileAPI) directory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var local string
-	if len(entries) > 0 {
+	if len(entries) > 0 && root == row.CWD {
 		local = localDirectory(row, dir)
 	}
 	out := make([]listedEntry, 0, len(entries))
@@ -105,14 +112,14 @@ func (f *FileAPI) directory(w http.ResponseWriter, r *http.Request) {
 		if !p.ValidName(entry.Name) || strings.ContainsRune(entry.Name, '\\') {
 			continue
 		}
-		if !scope.visibleEntry(path, physical, entry.Name, entry.Link) || scope.denial(entry.Path) != nil {
+		if !scope.VisibleEntry(path, physical, entry.Name, entry.Link) || scope.denial(entry.Path) != nil {
 			continue
 		}
 		kind := "file"
 		if entry.IsDirectory {
 			kind = "folder"
 		}
-		item := listedEntry{Name: entry.Name, Kind: kind, Path: filepath.Join(dir, entry.Name)}
+		item := listedEntry{Name: entry.Name, Kind: kind, Path: filepath.Join(listPath, entry.Name)}
 		if local != "" && !entry.Link {
 			addLocalMetadata(&item, entry, row.CWD, local)
 		}
@@ -122,20 +129,6 @@ func (f *FileAPI) directory(w http.ResponseWriter, r *http.Request) {
 		OK      bool          `json:"ok"`
 		Entries []listedEntry `json:"entries"`
 	}{true, out})
-}
-
-func sessionRelativeDir(cwd, dir string) (string, bool) {
-	if strings.ContainsAny(dir, "\\\x00") || driveName.MatchString(dir) || slices.Contains(strings.Split(dir, "/"), "..") {
-		return "", false
-	}
-	if filepath.IsAbs(dir) {
-		rel, err := platform.RelativeWithin(cwd, dir)
-		if err != nil {
-			return "", false
-		}
-		return rel, true
-	}
-	return filepath.Clean(dir), true
 }
 
 func localDirectory(session sessions.Session, dir string) string {

@@ -213,7 +213,7 @@ func (f *FileAPI) file(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]dirItem, 0, len(entries))
 		for _, entry := range entries {
-			if !scope.visibleEntry(path, physical, entry.Name(), entry.Type()&os.ModeSymlink != 0) {
+			if !scope.VisibleEntry(path, physical, entry.Name(), entry.Type()&os.ModeSymlink != 0) {
 				continue
 			}
 			items = append(items, dirItem{entry.Name(), entry.IsDir()})

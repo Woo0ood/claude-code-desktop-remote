@@ -243,7 +243,7 @@ func openSentEntry(scope fileScope, authorized string) (*os.File, string, *fileF
 	if failure := scope.denial(authorized); failure != nil {
 		return nil, "", failure
 	}
-	if failure := scope.openedDenial(authorized, filePathForms(authorized).physical); failure != nil {
+	if failure := scope.openedDenial(authorized, platform.FilePathForms(authorized).Physical); failure != nil {
 		return nil, "", failure
 	}
 	file, err := platform.OpenSentFile(authorized)

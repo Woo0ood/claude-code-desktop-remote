@@ -88,17 +88,24 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 		reader = desktop.NewReader(cfg.CDPPort, logger)
 	}
 	snapshots := desktop.NewSnapshots(snapshotHome, appDir, reader, fileOnly)
-	sessionStore := sessions.New(appDir, cfg.ClaudeConfigDir)
+	var sessionStore *sessions.Store
 	system := platform.Current()
 	runtime := config.NewRuntime(cfg)
 	if manager != nil {
 		manager.SetDefaults(runtime.NewSession)
-		manager.SetCLISettings(runtime.CLI)
+		manager.SetCLISettings(runtime.CLI, runtime.CLIImportChanges())
+		sessionStore = manager.Sessions()
+	} else {
+		sessionStore = sessions.New(appDir, cfg.ClaudeConfigDir)
 	}
 	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
 	read.SetRuntime(runtime)
 	read.SetVersion(version)
-	files := httpapi.NewFileAPI(sessionStore, sessionDirectories{reader}, filepath.Join(cfg.Home, "uploads"), cfg.ClaudeConfigDir)
+	directories := sessionDirectories{reader: reader}
+	if manager != nil {
+		directories.additional = manager.AdditionalDirectories
+	}
+	files := httpapi.NewFileAPI(sessionStore, directories, filepath.Join(cfg.Home, "uploads"), cfg.ClaudeConfigDir)
 	if err := files.SetWidgetScriptSources(cfg.WidgetScriptSources); err != nil {
 		return fmt.Errorf("configure widget script sources: %w", err)
 	}
@@ -115,6 +122,9 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	start := httpapi.NewStartAPI(sessionStore, read.ModelsCache(), runtime.NewSession, system, reader, writer)
 	if manager != nil {
 		start.AllowHomePaths()
+		start.SetCLIRepositoryOpener(platform.OpenCLIRepository)
+		changes.SetCLIRepositoryOpener(manager.OpenSessionRepository)
+		pr.SetCLIRepositoryOpener(manager.OpenSessionRepository)
 	}
 	schedule := httpapi.NewScheduleAPI(reader, writer)
 	mcp := httpapi.NewMCPAPI(reader, writer)
@@ -306,7 +316,15 @@ func isPreviewPath(path string) bool {
 }
 
 type sessionDirectories struct {
-	reader *desktop.Reader
+	reader     *desktop.Reader
+	additional func(string) []string
+}
+
+func (d sessionDirectories) AdditionalDirectories(id string) []string {
+	if d.additional == nil {
+		return nil
+	}
+	return d.additional(id)
 }
 
 func (d sessionDirectories) ListSessionDirectory(ctx context.Context, id, dir string) ([]httpapi.DirEntry, error) {

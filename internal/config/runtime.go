@@ -5,15 +5,17 @@ import "sync"
 // Runtime holds the settings that may change while ccdr runs. Readers on the
 // phone and desktop paths read it on every use, so a save takes effect at once.
 type Runtime struct {
-	mu         sync.RWMutex
-	idleGate   int
-	newSession NewSessionDefaults
-	publicURL  string
-	cli        CLISettings
+	mu            sync.RWMutex
+	idleGate      int
+	newSession    NewSessionDefaults
+	publicURL     string
+	cli           CLISettings
+	importChanges chan struct{}
 }
 
 func NewRuntime(cfg *Config) *Runtime {
-	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession, publicURL: cfg.PublicURL, cli: cfg.CLI}
+	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession, publicURL: cfg.PublicURL,
+		cli: cfg.CLI, importChanges: make(chan struct{}, 1)}
 }
 
 func (r *Runtime) CLI() CLISettings {
@@ -24,9 +26,19 @@ func (r *Runtime) CLI() CLISettings {
 
 func (r *Runtime) SetCLI(cli CLISettings) {
 	r.mu.Lock()
+	changed := cli.ImportSDKSessions != r.cli.ImportSDKSessions
 	r.cli = cli
 	r.mu.Unlock()
+	if changed {
+		select {
+		case r.importChanges <- struct{}{}:
+		default:
+		}
+	}
 }
+
+// CLIImportChanges wakes the import worker when the saved filter changes.
+func (r *Runtime) CLIImportChanges() <-chan struct{} { return r.importChanges }
 
 func (r *Runtime) IdleGateSeconds() int {
 	r.mu.RLock()

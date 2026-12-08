@@ -2,6 +2,7 @@ package clihost
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,6 +13,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"ccdr/internal/desktop"
+	"ccdr/internal/platform"
 )
 
 const (
@@ -23,7 +27,7 @@ const (
 		". On your first tool call, send the whole plan as items with short imperative phrases. " +
 		"Mark the step you are starting in_progress and the rest pending. " +
 		`After that, send {"advance":true} when you finish a step and start the next, or {"done":[n],"start":m} for an out-of-order update. ` +
-		`Send {"done":[n]} to finish the last step. Use 1-based positions. ` +
+		`Before ending the turn, make one final update marking every finished step completed. Send {"done":[1,2,3]} (using the positions of the finished steps) or send items with status completed. Use 1-based positions. ` +
 		"Send items again if the plan changes. Skip the tool for single-step requests."
 )
 
@@ -35,12 +39,22 @@ type process struct {
 	exited      chan struct{}
 	done        chan struct{}
 	terminating chan struct{}
-	groupDone   chan struct{}
+	treeDone    chan struct{}
 	stopOnce    sync.Once
+	tree        *platform.ProcessTree
+	logger      *log.Logger
+
+	hardStopped bool // Guarded by the manager mutex.
 
 	writeMu sync.Mutex
 	waitMu  sync.Mutex
 	waiters map[string]chan controlResponse
+
+	fast          fastStatus // Guarded by the manager mutex.
+	fastRevision  uint64
+	fastReady     bool
+	initSessionID string // Guarded by the manager mutex.
+	rewindID      string // Expected active ID until the pending rewind is confirmed.
 }
 
 func cliEnv(cmd *exec.Cmd) []string {
@@ -62,11 +76,18 @@ func cliEnv(cmd *exec.Cmd) []string {
 	})
 }
 
-func processArgs(r record, resume bool) []string {
+type resumeOptions struct{ id, at string }
+
+func forkResume(parent, point string) resumeOptions {
+	return resumeOptions{id: parent, at: point}
+}
+
+func processArgs(r record, resume resumeOptions) []string {
+	cliID := r.activeCLI()
 	args := []string{
 		"--output-format", "stream-json", "--verbose", "--input-format", "stream-json",
 		"--permission-prompt-tool=stdio", "--include-partial-messages", "--replay-user-messages",
-		"--prompt-suggestions",
+		"--prompt-suggestions", "--allow-dangerously-skip-permissions",
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
@@ -80,10 +101,17 @@ func processArgs(r record, resume bool) []string {
 	for _, dir := range r.AdditionalDirs {
 		args = append(args, "--add-dir", dir)
 	}
-	if resume {
-		return append(args, "--resume", r.CLISessionID)
+	if resume.id != "" {
+		args = append(args, "--resume", resume.id)
+		if resume.at != "" {
+			args = append(args, "--resume-session-at", resume.at)
+		}
+		if resume.id != cliID {
+			args = append(args, "--fork-session", "--session-id", cliID)
+		}
+		return args
 	}
-	return append(args, "--session-id", r.CLISessionID)
+	return append(args, "--session-id", cliID)
 }
 
 func planArgs(logger *log.Logger) []string {
@@ -101,7 +129,10 @@ func planArgs(logger *log.Logger) []string {
 }
 
 // launch registers the process before shutdown can collect the process set.
-func (m *Manager) launch(r record, resume bool, session *liveSession) (*process, error) {
+func (m *Manager) launch(r record, resume resumeOptions, session *liveSession) (*process, error) {
+	if err := checkWorkingDirectory(r.CWD); err != nil {
+		return nil, err
+	}
 	configured := m.cliSettings().Command
 	command, err := claudeCommandPath(configured)
 	if err != nil {
@@ -110,7 +141,7 @@ func (m *Manager) launch(r record, resume bool, session *liveSession) (*process,
 	args := append(processArgs(r, resume), planArgs(m.logger)...)
 	cmd := exec.Command(command, args...)
 	cmd.Dir, cmd.SysProcAttr = r.CWD, &syscall.SysProcAttr{Setpgid: true}
-	cmd.Env = cliEnv(cmd)
+	cmd.Env = append(cliEnv(cmd), "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1")
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -132,7 +163,7 @@ func (m *Manager) launch(r record, resume bool, session *liveSession) (*process,
 	p := &process{
 		cmd: cmd, stdin: input.(*os.File), exited: make(chan struct{}), done: make(chan struct{}),
 		waiters:     make(map[string]chan controlResponse),
-		terminating: make(chan struct{}), groupDone: make(chan struct{}),
+		terminating: make(chan struct{}), treeDone: make(chan struct{}),
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -149,11 +180,29 @@ func (m *Manager) launch(r record, resume bool, session *liveSession) (*process,
 		input.Close()
 		stdout.Close()
 		stderr.Close()
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			if cwdErr := checkWorkingDirectory(r.CWD); errors.Is(cwdErr, desktop.ErrSessionFolderMissing) {
+				return nil, cwdErr
+			}
+		}
 		return nil, err
 	}
+	p.tree, p.logger = platform.NewProcessTree(cmd.Process), m.logger
 	m.processes[p] = struct{}{}
-	go m.watchProcess(p, stdout, stderr, session, r.CLISessionID[:8])
+	if !m.trackingProcesses {
+		m.trackingProcesses = true
+		go m.trackProcesses()
+	}
+	go m.watchProcess(p, stdout, stderr, session, r.activeCLI()[:8])
 	return p, nil
+}
+
+func checkWorkingDirectory(cwd string) error {
+	info, err := os.Stat(cwd)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.IsDir()) {
+		return fmt.Errorf("%w: working folder %q no longer exists", desktop.ErrSessionFolderMissing, cwd)
+	}
+	return err
 }
 
 // A relative executable path is resolved before setting the session's working directory.
@@ -176,8 +225,15 @@ func (m *Manager) watchProcess(p *process, stdout, stderr *os.File, session *liv
 				p.reply(e.Response)
 			} else if e.Type == "control_request" && e.Request.Subtype != "can_use_tool" && e.RequestID != "" {
 				m.rejectControlRequest(p, e)
-			} else if session != nil {
-				m.handleEvent(session, p, e)
+			} else {
+				if e.Type == "system" && e.Subtype == "init" && e.fastStatus.State != "" {
+					m.mu.Lock()
+					p.fast, p.fastRevision = e.fastStatus, p.fastRevision+1
+					m.mu.Unlock()
+				}
+				if session != nil {
+					m.handleEvent(session, p, e)
+				}
 			}
 			return true
 		})
@@ -206,18 +262,36 @@ func (m *Manager) watchProcess(p *process, stdout, stderr *os.File, session *liv
 	readers.Wait()
 	stdout.Close()
 	stderr.Close()
-	if err != nil && !requestedStop {
-		m.logger.Printf("claude [%s] exited: %v", shortID, err)
-	}
 	m.mu.Lock()
+	crashed := false
 	if session != nil && session.proc == p {
+		crashed = !requestedStop && session.running()
+		if crashed {
+			session.processCrashed = true
+		}
+		if session.running() || len(session.pending) != 0 {
+			r := session.record
+			r.TurnStopped = true
+			m.logRecord(session, r)
+		}
+		session.interruptRequested = false
 		session.endTurn()
+		if p.hardStopped {
+			// Stdout has drained. A replay marks an input that already started.
+			for i := range session.submitted {
+				session.submitted[i].heldOnly = true
+			}
+			session.queue = slices.Concat(session.submitted, session.queue)
+		}
 		session.proc, session.submitted, session.pending = nil, nil, nil
 		session.tasks, session.taskResults = nil, nil
 		session.lastActivity = time.Now()
 	}
 	m.mu.Unlock()
-	<-p.groupDone
+	if !requestedStop && (err != nil || crashed) {
+		m.logger.Printf("claude [%s] exited: %s", shortID, p.cmd.ProcessState)
+	}
+	<-p.treeDone
 	m.mu.Lock()
 	delete(m.processes, p)
 	close(p.done)
@@ -236,23 +310,39 @@ func (p *process) stopping() bool {
 func (p *process) stop() {
 	p.stopOnce.Do(func() {
 		close(p.terminating)
-		p.stdin.Close()
-		pid := -p.cmd.Process.Pid
-		_ = syscall.Kill(pid, syscall.SIGTERM)
 		go func() {
-			defer close(p.groupDone)
-			timer := time.NewTimer(stopGrace)
-			defer timer.Stop()
-			tick := time.NewTicker(50 * time.Millisecond)
-			defer tick.Stop()
-			for syscall.Kill(pid, 0) == nil {
-				select {
-				case <-timer.C:
-					_ = syscall.Kill(pid, syscall.SIGKILL)
-					return
-				case <-tick.C:
-				}
+			defer close(p.treeDone)
+			if err := p.tree.Stop(p.exited); err != nil {
+				p.logger.Printf("stop Claude Code process tree %d: %v", p.cmd.Process.Pid, err)
 			}
 		}()
 	})
+}
+
+func (m *Manager) trackProcesses() {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		m.mu.Lock()
+		if len(m.processes) == 0 {
+			m.trackingProcesses = false
+			m.mu.Unlock()
+			return
+		}
+		children := make([]*process, 0, len(m.processes))
+		for p := range m.processes {
+			if !p.stopping() {
+				children = append(children, p)
+			}
+		}
+		m.mu.Unlock()
+		if len(children) > 0 {
+			if snapshot, err := platform.SnapshotProcesses(); err == nil {
+				for _, p := range children {
+					p.tree.Observe(snapshot)
+				}
+			}
+		}
+		<-ticker.C
+	}
 }

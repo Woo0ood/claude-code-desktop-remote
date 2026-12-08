@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"ccdr/internal/cdp"
+	"ccdr/internal/config"
 	"ccdr/internal/desktop"
 	"ccdr/internal/sessions"
 )
@@ -452,6 +453,10 @@ func (a *SendAPI) reconcile(e outboxEntry, ev deliveryEvidence, now time.Time, l
 	age := now.Sub(time.UnixMilli(e.At))
 	update := false
 	heldHere := e.UUID != "" && slices.Contains(held.UUIDs, e.UUID)
+	if heldHere && a.read.cfg.Backend == config.BackendCLI && e.QueueAction != "" {
+		// A hard stop can return a submitted message to the CLI host's held queue.
+		e.QueueAction, update = "", true
+	}
 	if (ev.accepted || heldHere) && !e.Accepted {
 		e.Accepted, update = true, true
 	}
@@ -564,6 +569,10 @@ func sendFailureCode(err error) string {
 		return "CDP_NO_REPLY"
 	case errors.Is(err, desktop.ErrNoSession):
 		return "NO_SUCH_SESSION"
+	case errors.Is(err, desktop.ErrSessionFolderMissing):
+		return desktop.ErrSessionFolderMissing.Error()
+	case errors.Is(err, desktop.ErrSessionActiveElsewhere):
+		return desktop.ErrSessionActiveElsewhere.Error()
 	case errors.Is(err, desktop.ErrWorkspaceTrust):
 		return "TRUST_REQUIRED"
 	default:
@@ -574,7 +583,8 @@ func sendFailureCode(err error) string {
 func definitelyUnwritten(err error) bool {
 	var missing *desktop.InterfaceUnavailable
 	return !errors.Is(err, cdp.ErrNoReply) &&
-		(errors.Is(err, cdp.ErrUnavailable) || errors.Is(err, desktop.ErrSendUnwritten) || errors.Is(err, desktop.ErrWorkspaceTrust) || errors.As(err, &missing))
+		(errors.Is(err, cdp.ErrUnavailable) || errors.Is(err, desktop.ErrSendUnwritten) || errors.Is(err, desktop.ErrWorkspaceTrust) ||
+			errors.Is(err, desktop.ErrSessionFolderMissing) || errors.Is(err, desktop.ErrSessionActiveElsewhere) || errors.As(err, &missing))
 }
 
 func (a *SendAPI) dispatch(ctx context.Context, e outboxEntry, proof transcriptProof, before desktop.SendState, resend, resumeUnwritten bool) bool {
@@ -636,7 +646,7 @@ func (a *SendAPI) dispatch(ctx context.Context, e outboxEntry, proof transcriptP
 	if definitelyUnwritten(err) {
 		old.Version = e.Version
 		var unavailable *desktop.InterfaceUnavailable
-		if errors.As(err, &unavailable) {
+		if errors.As(err, &unavailable) || errors.Is(err, desktop.ErrSessionFolderMissing) || errors.Is(err, desktop.ErrSessionActiveElsewhere) {
 			a.failWrite(old, sendFailureCode(err))
 		} else {
 			old.Error = optionalString("CDP_UNAVAILABLE")

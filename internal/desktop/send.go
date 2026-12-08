@@ -10,10 +10,12 @@ import (
 )
 
 var (
-	ErrSendRejected  = errors.New("BRIDGE_REJECTED")
-	ErrBridgeWrite   = errors.New("BRIDGE_ERROR")
-	ErrNoSession     = errors.New("NO_SUCH_SESSION")
-	ErrSendUnwritten = errors.New("send reservation closed")
+	ErrSendRejected           = errors.New("BRIDGE_REJECTED")
+	ErrBridgeWrite            = errors.New("BRIDGE_ERROR")
+	ErrNoSession              = errors.New("NO_SUCH_SESSION")
+	ErrSendUnwritten          = errors.New("send reservation closed")
+	ErrSessionFolderMissing   = errors.New("BAD_CWD")
+	ErrSessionActiveElsewhere = errors.New("SESSION_ACTIVE_ELSEWHERE")
 	// ErrWorkspaceTrust: Claude refuses to send into a folder whose workspace trust was never approved.
 	// Nothing was written.
 	ErrWorkspaceTrust = errors.New("workspace trust required")

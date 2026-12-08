@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { AlertDialog } from 'radix-ui';
 import { asFailure, failureText } from '../api/errors';
-import { useT } from '../i18n';
-import { read, write, type Backend, type BackendStatus } from './api';
+import { useT, type T } from '../i18n';
+import { read, write, type Backend, type BackendStatus, type MissingCLI } from './api';
 import { Section, Skeleton } from './ui';
 
 export const backendLabels = { desktop: 'admin.backend.desktop', cli: 'admin.backend.cli' } as const;
 const backends = ['desktop', 'cli'] as const;
 const readBackend = read<BackendStatus>('/backend');
+
+export function missingCLIText(t: T, missing: MissingCLI, command?: string) {
+  return missing === 'path-search' ? t('admin.backend.commandNotOnPath') : t('admin.backend.commandNotFound', { path: command ?? '' });
+}
 
 export function Connection({ status }: { status?: BackendStatus }) {
   const t = useT();
@@ -66,7 +70,8 @@ export function Connection({ status }: { status?: BackendStatus }) {
               {unavailable ? t('error.BACKEND_REQUIRES_MACOS') : check && <>
                 <span className={'dot' + (check.connected ? '' : ' wait')} />
                 {backend === 'desktop' ? t(check.connected ? 'admin.backend.debuggerOn' : 'admin.backend.debuggerOff', { port: status.desktop?.port ?? '' })
-                  : check.connected ? check.version : t('admin.backend.commandOff')}
+                  : check.connected ? check.version
+                    : status.cli.missing ? missingCLIText(t, status.cli.missing, status.cli.command) : t('admin.backend.commandOff')}
               </>}
             </div>
           </div>

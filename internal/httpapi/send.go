@@ -107,6 +107,7 @@ func (a *SendAPI) Routes() map[string]http.HandlerFunc {
 type sendInput struct {
 	ID, Text, CMID string
 	Attachments    []string
+	RetryJobID     string
 }
 
 type sendProblem struct {
@@ -142,7 +143,12 @@ func (a *SendAPI) admit(ctx context.Context, origin Origin, input sendInput) (ou
 		input.CMID = ""
 	}
 	if existing, ok := a.lookup(origin, input.CMID); ok {
-		return existing, true, nil
+		if !existing.canRetry(input.RetryJobID) {
+			return existing, true, nil
+		}
+		input.ID, input.Text, input.Attachments = existing.Session, existing.Text, existing.Attachments
+	} else if input.RetryJobID != "" {
+		return outboxEntry{}, false, &sendProblem{404, "NO_SUCH_MESSAGE"}
 	}
 	if origin.Client == "" {
 		return outboxEntry{}, false, &sendProblem{400, "BAD_CLIENT"}
@@ -172,7 +178,7 @@ func (a *SendAPI) admit(ctx context.Context, origin Origin, input sendInput) (ou
 	cancel()
 	if err != nil {
 		// Another request may have persisted this cmid during the check.
-		if existing, ok := a.lookup(origin, input.CMID); ok {
+		if existing, ok := a.lookup(origin, input.CMID); ok && !existing.canRetry(input.RetryJobID) {
 			return existing, true, nil
 		}
 		return outboxEntry{}, false, &sendProblem{503, "CDP_UNAVAILABLE"}
@@ -184,7 +190,7 @@ func (a *SendAPI) admit(ctx context.Context, origin Origin, input sendInput) (ou
 	e, again, err := a.add(outboxEntry{
 		pcOutboxItem: pcOutboxItem{ID: "ob_" + id, Session: input.ID, Text: input.Text, At: time.Now().UnixMilli(), State: "pending"},
 		Origin:       origin, CMID: input.CMID, JobID: id, Attachments: slices.Clone(attachments),
-	})
+	}, input.RetryJobID)
 	if err == nil {
 		a.pollSoon(e.Session, 0)
 	}
@@ -257,6 +263,8 @@ func (r SendResult) failure() error {
 	switch *r.Error {
 	case "BRIDGE_REJECTED":
 		return desktop.ErrSendRejected
+	case "SESSION_ACTIVE_ELSEWHERE":
+		return desktop.ErrSessionActiveElsewhere
 	case "CDP_UNAVAILABLE":
 		return cdp.ErrUnavailable
 	case "CDP_NO_REPLY":
@@ -291,21 +299,16 @@ func (a *SendAPI) postSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if again && e.Result == nil && e.Attempt != nil && e.Attempt.Outcome == "unknown" {
-		writeSendRetryError(w, e.JobID, "NOT_YET")
+		writeSendRetryError(w, e.JobID, "NOT_YET", false)
 		return
 	}
-	if again && e.Error != nil {
-		var code string
-		switch {
-		case *e.Error == "CDP_UNAVAILABLE":
-			code = *e.Error
-		case e.Result != nil && !e.Result.OK:
-			code = *e.Result.Error
-		}
-		if code != "" {
-			writeSendRetryError(w, e.JobID, code)
-			return
-		}
+	if again && e.Result != nil && !e.Result.OK && e.Result.Error != nil {
+		writeSendRetryError(w, e.JobID, *e.Result.Error, true)
+		return
+	}
+	if again && e.Error != nil && *e.Error == "CDP_UNAVAILABLE" {
+		writeSendRetryError(w, e.JobID, *e.Error, false)
+		return
 	}
 	response := map[string]any{"ok": true, "queued": true, "jobId": e.JobID}
 	if again {
@@ -314,9 +317,9 @@ func (a *SendAPI) postSend(w http.ResponseWriter, r *http.Request) {
 	writeDiscoveryJSON(w, 202, response)
 }
 
-func writeSendRetryError(w http.ResponseWriter, jobID, code string) {
+func writeSendRetryError(w http.ResponseWriter, jobID, code string, failed bool) {
 	writeDiscoveryJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"ok": false, "error": code, "jobId": jobID,
+		"ok": false, "error": code, "jobId": jobID, "failed": failed,
 	})
 }
 
@@ -599,6 +602,12 @@ func (a *SendAPI) queueWriteError(e outboxEntry, err error) error {
 		}
 	}
 	a.pollSoon(e.Session, 0)
+	if errors.Is(err, desktop.ErrSessionFolderMissing) {
+		return &sendProblem{http.StatusConflict, desktop.ErrSessionFolderMissing.Error()}
+	}
+	if errors.Is(err, desktop.ErrSessionActiveElsewhere) {
+		return &sendProblem{http.StatusConflict, desktop.ErrSessionActiveElsewhere.Error()}
+	}
 	return err
 }
 

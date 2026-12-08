@@ -90,8 +90,9 @@ type streamMessages struct {
 }
 
 type streamTail struct {
-	stamp sessions.Stamp
-	frame []byte
+	stamp          sessions.Stamp
+	processCrashed bool
+	frame          []byte
 }
 
 type streamWatch struct {
@@ -365,22 +366,30 @@ func (hub *streamHub) updateStreamWatch(watch *streamWatch, row sessions.Session
 }
 
 func (a *ReadAPI) readStreamTail(ctx context.Context, row sessions.Session, meta *SlimSession, prior *streamTail) *streamTail {
-	stamp, found := a.sessions.Stamp(row)
-	if !found {
-		return nil
-	}
-	if prior != nil && prior.stamp == stamp {
+	stamp, found := a.sessions.TranscriptStamp(row)
+	crashed := meta != nil && meta.ProcessCrashed
+	if prior != nil && prior.stamp == stamp && prior.processCrashed == crashed {
 		return prior
 	}
-	page := a.sessions.TranscriptContext(ctx, row, streamTailLimit, nil)
-	if !page.OK {
-		return prior
+	var page sessions.Transcript
+	var question *sessions.PendingQuestion
+	if found {
+		page = a.sessions.TranscriptContext(ctx, row, streamTailLimit, nil)
+		if !page.OK {
+			return prior
+		}
+		question = a.sessions.PendingQuestionContext(ctx, row)
+	} else {
+		if !crashed || prior != nil && prior.stamp != (sessions.Stamp{}) {
+			return nil
+		}
+		// The first turn can crash before Claude creates a transcript.
+		page.Messages = []sessions.Message{}
 	}
-	question := a.sessions.PendingQuestionContext(ctx, row)
 	if ctx.Err() != nil {
 		return prior
 	}
-	if current, _ := a.sessions.Stamp(row); current != stamp {
+	if current, _ := a.sessions.TranscriptStamp(row); current != stamp {
 		// Retry if Claude replaced or appended to the file while we read it.
 		return prior
 	}
@@ -392,7 +401,7 @@ func (a *ReadAPI) readStreamTail(ctx context.Context, row sessions.Session, meta
 		a.logger.Printf("stream transcript: %v", err)
 		return prior
 	}
-	return &streamTail{stamp: stamp, frame: frame}
+	return &streamTail{stamp: stamp, processCrashed: crashed, frame: frame}
 }
 
 func (a *ReadAPI) stream(w http.ResponseWriter, r *http.Request) {

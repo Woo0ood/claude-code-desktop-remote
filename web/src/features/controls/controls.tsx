@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { runJob } from '../../api/jobs';
 import { patchSession } from '../../api/sessions';
@@ -7,7 +7,7 @@ import { panel } from '../../domain/panel';
 import { PaneLinks } from '../panes';
 import { Later } from './sections';
 import { stars } from '../../domain/stars';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { useAct } from '../../ui/act';
 import { Button } from '../../ui/button';
 import { useGo } from '../../ui/go';
@@ -44,6 +44,7 @@ function Archive({ s, onDone }: { s: SlimSession; onDone: () => void }) {
 }
 export function Controls({ s }: { s: SlimSession }) {
   const t = useT(), starred = stars(x => x.ids.has(s.id)), [mode, setMode] = useState<'rename' | 'archive' | null>(null), stop = useStop(s.id), done = () => setMode(null);
+  const cli = useContext(CLIBackend);
   const ask = panel(state => state.ask?.id === s.id ? state.ask : null);
   const top = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { const b = mode && top.current?.closest('.bd, .sc'); if (b) b.scrollTop = 0; }, [mode]);   // the question is at the top, the button that asks it at the end
@@ -59,7 +60,7 @@ export function Controls({ s }: { s: SlimSession }) {
       <div className="gl"><div className="ln"><span className="grow">{t('controls.folder')}<small className="mono scr">{s.cwd ?? t('controls.noFolder')}</small></span></div></div>
       <Later s={s} />
       {!forms && <div className="gl"><button type="button" className="ln" onClick={() => stars.getState().toggle(s.id)}>{starred ? t('star.remove') : t('star.add')}</button><button type="button" className="ln" onClick={() => setMode('rename')}>{t('rename.title')}</button>
-        {s.running && <button type="button" className="ln r" disabled={stop.busy} onClick={stop.stop}>{t('stop.session')}</button>}<button type="button" className="ln r" onClick={() => setMode('archive')}>{t('archive.title')}</button></div>}
+        {s.running && <button type="button" className="ln r" disabled={stop.busy} onClick={cli ? stop.hardStop : stop.stop}>{t('stop.session')}</button>}<button type="button" className="ln r" onClick={() => setMode('archive')}>{t('archive.title')}</button></div>}
     </>
   );
 }

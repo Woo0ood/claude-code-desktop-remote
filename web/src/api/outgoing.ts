@@ -13,7 +13,7 @@ export const outbox = createOutbox({
     write: s => { try { localStorage.setItem(KEY, s); } catch { /* full: it still goes from memory while the page is open */ } },
     onChange: fn => { const f = (e: StorageEvent) => { if (e.key === KEY) fn(); }; window.addEventListener('storage', f); return () => window.removeEventListener('storage', f); },
   },
-  post: it => call<{ jobId?: string; again?: boolean; already?: boolean; result?: SendResult | null }>('/api/send', { body: { id: it.sid, text: it.text, attachments: it.atts, cmid: it.cmid }, timeoutMs: 20000 }),
+  post: it => call<{ jobId?: string; again?: boolean; already?: boolean; result?: SendResult | null }>('/api/send', { body: { id: it.sid, text: it.text, attachments: it.atts, cmid: it.cmid, retryJobId: it.retryJobId }, timeoutMs: 20000 }),
   status: cmid => call<SendStatus>('/api/send/status?cmid=' + encodeURIComponent(cmid), { timeoutMs: 12000 }),
   lock: tabLock('ccdr.outbox'),
 });

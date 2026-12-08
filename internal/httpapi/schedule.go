@@ -134,7 +134,7 @@ func (a *ScheduleAPI) status(w http.ResponseWriter, r *http.Request) {
 func desktopFeatureError(w http.ResponseWriter, err error, fallback string) {
 	var missing *desktop.InterfaceUnavailable
 	switch {
-	case errors.As(err, &missing), errors.Is(err, cdp.ErrUnavailable):
+	case errors.As(err, &missing), errors.Is(err, cdp.ErrUnavailable), errors.Is(err, desktop.ErrSessionFolderMissing):
 		discoveryDesktopError(w, err)
 	case errors.Is(err, cdp.ErrNoReply):
 		apiError(w, http.StatusServiceUnavailable, "CDP_NO_REPLY")
@@ -145,5 +145,5 @@ func desktopFeatureError(w http.ResponseWriter, err error, fallback string) {
 
 func desktopWriteNeedsReadback(err error) bool {
 	var missing *desktop.InterfaceUnavailable
-	return err != nil && !errors.Is(err, cdp.ErrUnavailable) && !errors.As(err, &missing)
+	return err != nil && !errors.Is(err, cdp.ErrUnavailable) && !errors.Is(err, desktop.ErrSessionFolderMissing) && !errors.As(err, &missing)
 }

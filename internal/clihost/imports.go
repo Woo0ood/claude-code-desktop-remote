@@ -15,12 +15,60 @@ import (
 	"syscall"
 	"time"
 
+	"ccdr/internal/desktop"
+	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
 )
+
+const sdkEntrypoint = "sdk-cli"
+
+type importMode int
+
+const (
+	importInteractive importMode = iota
+	importAll
+	classifyImport
+)
+
+func (r record) hiddenImport() bool {
+	return r.Imported && r.ImportEntrypoint == sdkEntrypoint
+}
+
+func (m *Manager) importHidden(id string) bool {
+	if m.cliSettings().ImportSDKSessions {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.records[id]
+	return s != nil && s.record.hiddenImport()
+}
+
+func (m *Manager) classifyLegacyImports() {
+	for _, s := range m.records {
+		r := s.record
+		if !r.Imported || r.ImportEntrypoint != "" {
+			continue
+		}
+		path, ok := m.transcripts.TranscriptPath(transcriptSession(r))
+		if !ok {
+			continue
+		}
+		if metadata, err := readImport(context.Background(), path, r.CLISessionID, time.Time{}, classifyImport); err == nil && metadata.ImportEntrypoint != "" {
+			r.ImportEntrypoint = metadata.ImportEntrypoint
+			m.logRecord(s, r)
+		}
+	}
+}
 
 // scanImports runs only on the manager worker. Known records are left to the
 // manager, and rejected files are retried when their stat changes.
 func (m *Manager) scanImports(ctx context.Context) {
+	includeSDK := m.cliSettings().ImportSDKSessions
+	if includeSDK != m.importsIncludedSDK {
+		m.importStats = nil
+		m.importsIncludedSDK = includeSDK
+	}
 	root := filepath.Join(m.configDir, "projects")
 	projects, err := os.ReadDir(root)
 	if err != nil {
@@ -29,6 +77,14 @@ func (m *Manager) scanImports(ctx context.Context) {
 		}
 		return
 	}
+	m.mu.Lock()
+	rewound := make(map[string]bool)
+	for _, s := range m.records {
+		for _, edge := range s.record.RewindHistory {
+			rewound[edge.Parent], rewound[edge.Child] = true, true
+		}
+	}
+	m.mu.Unlock()
 	stats := make(map[string]os.FileInfo)
 	for _, project := range projects {
 		if !project.IsDir() {
@@ -44,7 +100,11 @@ func (m *Manager) scanImports(ctx context.Context) {
 				return
 			}
 			cliID, ok := strings.CutSuffix(file.Name(), ".jsonl")
-			if !ok || !file.Type().IsRegular() || !validUUID(cliID) || !m.needsImport("local_"+cliID) {
+			if !ok || !file.Type().IsRegular() || !validUUID(cliID) || rewound[cliID] {
+				continue
+			}
+			needed, existing := m.needsImport("local_" + cliID)
+			if !needed {
 				continue
 			}
 			path := filepath.Join(dir, file.Name())
@@ -57,7 +117,11 @@ func (m *Manager) scanImports(ctx context.Context) {
 				prior.Size() == info.Size() && prior.ModTime().Equal(info.ModTime()) {
 				continue
 			}
-			r, err := readImport(ctx, path, cliID, info)
+			mode := importInteractive
+			if includeSDK || existing {
+				mode = importAll
+			}
+			r, err := readImport(ctx, path, cliID, info.ModTime(), mode)
 			if err == nil && r.CWD != "" {
 				err = m.addImport(r)
 			}
@@ -71,31 +135,53 @@ func (m *Manager) scanImports(ctx context.Context) {
 }
 
 func (m *Manager) addImport(r record) error {
+	changed := false
+	defer func() {
+		if changed {
+			m.transcripts.InvalidateList()
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil
 	}
 	if s := m.records[r.SessionID]; s != nil {
-		if legacyImportTitle(s.record) && r.Title != s.record.Title {
-			next := s.record
+		next := s.record
+		if next.Imported && next.ImportEntrypoint == "" {
+			next.ImportEntrypoint = r.ImportEntrypoint
+		}
+		if legacyImportTitle(next) {
 			next.Title = r.Title
-			return m.updateRecord(s, next)
+		}
+		if next.ImportEntrypoint != s.record.ImportEntrypoint || next.Title != s.record.Title {
+			err := m.updateRecord(s, next)
+			changed = err == nil
+			return err
 		}
 		return nil
+	}
+	for _, s := range m.records {
+		if s.record.ownsCLI(r.CLISessionID) {
+			return nil
+		}
 	}
 	if err := r.save(m.dir); err != nil {
 		return err
 	}
 	m.records[r.SessionID] = &liveSession{record: r}
+	changed = true
 	return nil
 }
 
-func (m *Manager) needsImport(id string) bool {
+func (m *Manager) needsImport(id string) (needed, existing bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.records[id]
-	return s == nil || legacyImportTitle(s.record)
+	if s == nil {
+		return true, false
+	}
+	return s.record.Imported && (s.record.ImportEntrypoint == "" || legacyImportTitle(s.record)), true
 }
 
 var commandOpening = regexp.MustCompile(`<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr)>`)
@@ -104,7 +190,7 @@ func legacyImportTitle(r record) bool {
 	return r.Imported && r.TitleSource == "import" && commandOpening.MatchString(r.Title)
 }
 
-func readImport(ctx context.Context, path, cliID string, info os.FileInfo) (record, error) {
+func readImport(ctx context.Context, path, cliID string, modified time.Time, mode importMode) (record, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err
@@ -112,7 +198,7 @@ func readImport(ctx context.Context, path, cliID string, info os.FileInfo) (reco
 	defer file.Close()
 	r := record{
 		SessionID: "local_" + cliID, CLISessionID: cliID, Imported: true, TitleSource: "import",
-		CreatedAt: info.ModTime().UnixMilli(), LastActivityAt: info.ModTime().UnixMilli(),
+		CreatedAt: modified.UnixMilli(), LastActivityAt: modified.UnixMilli(),
 	}
 	var title, summary, prompt, entrypoint string
 	var lines int
@@ -138,13 +224,16 @@ func readImport(ctx context.Context, path, cliID string, info os.FileInfo) (reco
 		}
 		if entrypoint == "" && row.Entrypoint != "" {
 			entrypoint = row.Entrypoint
-			if entrypoint != "cli" && entrypoint != "sdk-cli" {
+			if entrypoint != "cli" && (entrypoint != sdkEntrypoint || mode == importInteractive) {
 				rejected = true
 				return false
 			}
 		}
 		if r.CWD == "" && filepath.IsAbs(row.CWD) {
 			r.CWD, r.OriginCWD = row.CWD, row.CWD
+		}
+		if mode == classifyImport && entrypoint != "" && r.CWD != "" {
+			return false
 		}
 		if ts, err := time.Parse(time.RFC3339Nano, row.Timestamp); !haveCreated && err == nil {
 			r.CreatedAt, haveCreated = ts.UnixMilli(), true
@@ -171,6 +260,7 @@ func readImport(ctx context.Context, path, cliID string, info os.FileInfo) (reco
 	if rejected || entrypoint == "" || r.CWD == "" {
 		return record{}, nil
 	}
+	r.ImportEntrypoint = entrypoint
 	r.Title = cmp.Or(strings.TrimSpace(title), strings.TrimSpace(summary), promptTitle(prompt))
 	return r, nil
 }
@@ -237,7 +327,7 @@ func (m *Manager) checkImported(ctx context.Context, r record, previousPID int) 
 		// A cached listing may still contain the ccdr child we just reaped.
 		return a.SessionID == r.CLISessionID && (previousPID == 0 || a.PID != previousPID) && a.live()
 	}) {
-		return fmt.Errorf("%w: the conversation is active in another Claude Code process", errImportedUnavailable)
+		return fmt.Errorf("%w: imported session is unavailable: the conversation is active in another Claude Code process", desktop.ErrSessionActiveElsewhere)
 	}
 	return nil
 }
@@ -274,7 +364,7 @@ func (m *Manager) listAgents(ctx context.Context, command, cwd string) ([]cliAge
 	cmd := exec.CommandContext(ctx, command, "agents", "--json")
 	cmd.Dir, cmd.Env = cwd, cliEnv(cmd)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = func() error { return platform.NewProcessTree(cmd.Process).Stop(nil) }
 	cmd.WaitDelay = 250 * time.Millisecond
 	data, err := cmd.Output()
 	if err != nil {

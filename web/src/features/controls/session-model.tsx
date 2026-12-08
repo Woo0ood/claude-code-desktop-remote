@@ -6,7 +6,7 @@ import { patchSession } from '../../api/sessions';
 import type { SlimSession } from '../../api/types';
 import { EFFORTS, effortName, fromClaude, type Effort } from '../../domain/effort';
 import { modelName } from '../../domain/format';
-import { useT } from '../../i18n';
+import { useT, type Key } from '../../i18n';
 import { useAct } from '../../ui/act';
 import { Options, Switch } from '../../ui/controls';
 import { useModelOptions } from './model-pick';
@@ -53,14 +53,26 @@ export function useSessionModel(id: string, settings: Settings | null) {
 }
 
 // The server can borrow a live session handle when no session has been started here.
+type FastStatus = { on?: boolean; loaded?: boolean; blocked?: boolean; reason?: string | null };
+
+const fastReasons: Partial<Record<string, Key>> = {
+  free: 'fast.paid',
+  preference: 'fast.organization',
+  extra_usage_disabled: 'fast.credits',
+  network_error: 'fast.network',
+  not_first_party: 'fast.provider',
+  disabled_by_env: 'fast.environment',
+  model_not_allowed: 'fast.model',
+};
+
 export function useFastMode(id?: string, enabled = true) {
   const q = useQueryClient(), fastAction = useAct();
-  const fast = useQuery({ queryKey: FAST, enabled, queryFn: ({ signal }) => call<{ on?: boolean; loaded?: boolean; blocked?: boolean }>('/api/fast', { signal }) }).data;
+  const fast = useQuery({ queryKey: FAST, enabled, queryFn: ({ signal }) => call<FastStatus>('/api/fast', { signal }) }).data;
   const fastPending = useIsMutating({ mutationKey: FAST }) > 0;
   const { mutateAsync } = useMutation({
     mutationKey: FAST,
     mutationFn: (on: boolean) => runJob('/api/fast', { id, fast: on }),
-    onSuccess: () => q.invalidateQueries({ queryKey: FAST }),
+    onSettled: () => q.invalidateQueries({ queryKey: FAST }),
     networkMode: 'always',
   });
   const setFast = (on: boolean) => {
@@ -73,6 +85,12 @@ export function useFastMode(id?: string, enabled = true) {
 
 export function SessionModelOptions({ model, effort, pickModel, pickEffort, setFast, fast, modelBusy, effortBusy, fastDisabled, levels = EFFORTS }: ReturnType<typeof useSessionModel> & { levels?: readonly Effort[] }) {
   const t = useT(), { names, more, setAll } = useModelOptions(model);
+  const reason = fast?.reason;
+  let fastHint = t('fast.scope');
+  if (fast?.blocked) {
+    const key = reason && Object.hasOwn(fastReasons, reason) ? fastReasons[reason] : undefined;
+    fastHint = key ? t(key) : reason && reason !== 'unknown' ? t('fast.blockedReason', { reason }) : t('fast.blocked');
+  }
   return (
     <>
       <section className="composer-model-options" aria-busy={modelBusy || undefined}>
@@ -87,7 +105,7 @@ export function SessionModelOptions({ model, effort, pickModel, pickEffort, setF
         <Options label={t('effort.title')} value={effort} options={levels.map(id => ({ id, name: effortName(id, t) }))} onPick={pickEffort} disabled={effortBusy} />
       </section>
       <section className="composer-fast">
-        <div><h3>{t('fast.title')}</h3><p className="hint">{t(fast?.blocked ? 'fast.blocked' : 'fast.scope')}</p></div>
+        <div><h3>{t('fast.title')}</h3><p className="hint">{fastHint}</p></div>
         <Switch label={t('fast.title')} on={!!fast?.on} disabled={fastDisabled} onChange={setFast} />
       </section>
     </>

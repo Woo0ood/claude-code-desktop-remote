@@ -109,10 +109,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
           </svg>
         </button>}>
         <ContextSection {...context} />
-        {!cli && <section className="composer-plan">
-          <h3>{t('usage.plan')}</h3>
-          <PlanUsage summary />
-        </section>}
+        <PlanUsage summary />
       </ComposerPopover>}
       <ComposerPopover {...popover('model')} label={t('model.title')}
         trigger={<button type="button" className="composer-chip composer-model" disabled={startBusy} title={`${model} · ${effort}`}

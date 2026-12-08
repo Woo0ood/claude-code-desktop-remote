@@ -25,14 +25,47 @@ func (m *Manager) Script(ctx context.Context, name string, args ...any) (json.Ra
 	var err error
 	id := argString(args, 0)
 	switch name {
+	case "can_rewind":
+		value, err = m.canRewind(ctx, id, rewindTarget(args))
+	case "rewind_session":
+		value, err = m.rewind(ctx, id, rewindTarget(args))
+	case "undo_rewind":
+		value, err = m.undoRewind(ctx, id)
+	case "fork_session":
+		value, err = m.fork(ctx, id, rewindTarget(args))
+	case "read_connectors":
+		value, err = m.connectors(ctx, id)
+	case "reconnect_connector", "enable_connector":
+		value, err = m.changeConnector(ctx, name, id, argString(args, 1))
+	case "set_fast_mode":
+		var on bool
+		if decodeArg(args, 1, &on) != nil {
+			value = "THREW:BAD_REQUEST"
+		} else if err := m.setFast(ctx, id, on); err != nil {
+			value = "THREW:" + prefix(err.Error(), 200)
+		} else {
+			value = "OK"
+		}
+	case "read_repository_session":
+		value = m.repositorySession(ctx, id)
+	case "list_session_directory":
+		value, err = m.listSessionDirectory(ctx, id, argString(args, 1))
+	case "search_sessions":
+		value, err = m.searchSessions(ctx, id, args)
 	case "read_context_usage":
-		value, err = m.contextUsage(ctx, id)
+		value = m.contextUsage(ctx, id)
+	case "read_plan_usage":
+		value = m.readPlanUsage(ctx)
+	case "add_directories":
+		value = m.addDirectories(ctx, id, args)
 	case "read_task_output":
 		value = m.taskOutput(id, argString(args, 1))
 	case "stop_background_task":
 		value, err = m.stopTask(ctx, id, argString(args, 1))
 	case "start_session":
 		value, err = m.startSession(ctx, args)
+	case "create_scratch":
+		value, err = m.createScratch()
 	case "guard_send_attempt":
 		value = m.guardSend(args)
 	case "deliver_send":
@@ -40,7 +73,7 @@ func (m *Manager) Script(ctx context.Context, name string, args ...any) (json.Ra
 	case "send_background", "send_queued":
 		value, err = m.send(ctx, name, args)
 	case "cancel_queued", "promote_queued", "send_steered_now":
-		value = m.changeQueue(ctx, name, id, argString(args, 1))
+		value, err = m.changeQueue(ctx, name, id, argString(args, 1))
 	case "interrupt_session", "stop_session":
 		value = m.halt(ctx, id, name == "stop_session")
 	case "ccdr_halt":
@@ -62,6 +95,12 @@ func (m *Manager) Script(ctx context.Context, name string, args ...any) (json.Ra
 		return nil, err
 	}
 	return json.Marshal(value)
+}
+
+func rewindTarget(args []any) string {
+	var id string
+	_ = decodeArg(args, 1, &id)
+	return id
 }
 
 func argString(args []any, index int) string {

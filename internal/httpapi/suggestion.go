@@ -81,7 +81,7 @@ func (a *SuggestionAPI) load(ctx context.Context, id string, read *suggestionRea
 	read.err = a.reader.Read(ctx, "getSession", "read_suggestion", &read.suggestion, id)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if read.err != nil {
+	if read.err != nil || a.reader.UsesHost() {
 		delete(a.cache, id)
 	} else {
 		read.expires = time.Now().Add(suggestionTTL)

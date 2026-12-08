@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"ccdr/internal/platform"
@@ -520,6 +521,10 @@ func (s *Store) background(ctx context.Context, row Session, all bool) []Backgro
 // VisitTranscript visits complete JSONL lines from the start of the file.
 // The byte slice is valid until visit returns. Returning false stops the scan.
 func (s *Store) VisitTranscript(ctx context.Context, row Session, visit func([]byte) bool) error {
+	return s.visitTranscript(ctx, row, func(line []byte, _ int64) bool { return visit(line) })
+}
+
+func (s *Store) visitTranscript(ctx context.Context, row Session, visit func([]byte, int64) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -536,10 +541,92 @@ func (s *Store) VisitTranscript(ctx context.Context, row Session, visit func([]b
 	if err != nil {
 		return err
 	}
-	_, err = scanLinesWhile(ctx, io.NewSectionReader(file, 0, info.Size()), 0, transcriptVisitLineLimit, false, true, func(line []byte, _ int64) bool {
-		return visit(line)
-	})
+	_, err = scanLinesWhile(ctx, io.NewSectionReader(file, 0, info.Size()), 0, transcriptVisitLineLimit, false, true, visit)
 	return err
+}
+
+// HistoryPoint finds a main transcript message and the preceding resume point.
+// Prompt is nil for a row that is not an ordinary user prompt.
+type HistoryPoint struct {
+	Before          string
+	End             int64
+	Prompt          *string
+	Compacted, Bash bool
+}
+
+func (s *Store) HistoryPoint(ctx context.Context, row Session, id string) (HistoryPoint, bool, error) {
+	return s.historyPoint(ctx, row, id, false)
+}
+
+func (s *Store) RewindPoint(ctx context.Context, row Session, id string) (HistoryPoint, bool, error) {
+	return s.historyPoint(ctx, row, id, true)
+}
+
+func (s *Store) historyPoint(ctx context.Context, row Session, id string, rewind bool) (HistoryPoint, bool, error) {
+	var point HistoryPoint
+	var previous string
+	found, hadPrompt := false, false
+	positions := make(map[string]int64)
+	lastCompact, lastBash := int64(-1), int64(-1)
+	err := s.visitTranscript(ctx, row, func(line []byte, offset int64) bool {
+		var entry struct {
+			TranscriptRow
+			ParentUUID, LogicalParentUUID string
+			IsSidechain                   bool
+		}
+		if json.Unmarshal(line, &entry) != nil {
+			return true
+		}
+		if rewind {
+			if entry.Type == "system" && entry.Subtype == "compact_boundary" && !entry.IsSidechain {
+				lastCompact = offset
+			}
+			if entry.Type == "assistant" && entry.Message != nil {
+				if slices.ContainsFunc(contentBlocks(entry.Message.Content), func(b ContentBlock) bool {
+					return b.Type == "tool_use" && b.Name == "Bash"
+				}) {
+					lastBash = offset
+				}
+			}
+		}
+		if found || entry.IsSidechain || entry.UUID == "" ||
+			(entry.Type != "user" && entry.Type != "assistant" && entry.Type != "system" && entry.Type != "attachment") {
+			return true
+		}
+		var prompt *string
+		if entry.Type == "user" && (rewind || entry.UUID == id) {
+			if message := flatten(entry.TranscriptRow); message != nil && message.Role == "user" {
+				text := partText(entry.Message.Content)
+				prompt = &text
+			}
+		}
+		if entry.UUID != id {
+			previous = entry.UUID
+			if rewind {
+				positions[previous] = offset
+				hadPrompt = hadPrompt || prompt != nil
+			}
+			return true
+		}
+		found = true
+		point.Before = firstString(entry.ParentUUID, entry.LogicalParentUUID, previous)
+		if rewind && !hadPrompt {
+			point.Before = ""
+		}
+		point.End, point.Prompt = offset+int64(len(line))+1, prompt
+		return rewind && prompt != nil
+	})
+	if rewind && found {
+		before := int64(-1)
+		if at, ok := positions[point.Before]; ok {
+			before = at
+		} else if point.Before != "" {
+			// The CLI cannot fork at a missing predecessor.
+			return point, false, err
+		}
+		point.Compacted, point.Bash = lastCompact > before, lastBash > before
+	}
+	return point, found, err
 }
 
 // RewindPromptUUID reports whether a transcript line is an ordinary user
@@ -558,33 +645,45 @@ func RewindPromptUUID(line []byte, timestamp string) (string, bool) {
 
 // VisitTranscriptTail visits complete JSONL lines in the final window bytes.
 func (s *Store) VisitTranscriptTail(ctx context.Context, row Session, window int64, visit func([]byte)) error {
+	_, err := s.ScanTranscriptTail(ctx, row, window, visit)
+	return err
+}
+
+// ScanTranscriptTail also reports the size of the scanned window for shared byte budgets.
+func (s *Store) ScanTranscriptTail(ctx context.Context, row Session, window int64, visit func([]byte)) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	path, ok := s.TranscriptPath(row)
 	if !ok {
-		return nil
+		return 0, nil
 	}
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("transcript is not a regular file")
+	}
 	start := max(0, info.Size()-window)
 	skipFirst := false
 	if start > 0 {
 		prev, err := fingerprint(file, start-1, 1)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		skipFirst = prev != "\n"
 	}
 	_, err = scanLines(ctx, io.NewSectionReader(file, start, info.Size()-start), start, window, skipFirst, func(line []byte, _ int64) {
 		visit(line)
 	})
-	return err
+	return info.Size() - start, err
 }
 
 // TranscriptBoundary records the file and the bytes immediately before a send.

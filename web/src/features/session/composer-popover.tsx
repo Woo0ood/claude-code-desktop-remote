@@ -17,18 +17,21 @@ function moveRadioFocus(e: KeyboardEvent) {
   choices[(choices.length + index + step) % choices.length]?.focus();
 }
 
-export function ComposerPopover({ label, trigger, state, onChange, hover, anchor, children }: {
+export function ComposerPopover({ label, trigger, state, onChange, hover, anchor, initialFocus, children }: {
   label: string;
   trigger: ReactElement;
   state: State;
   onChange: (state: State) => void;
   hover?: boolean;
   anchor?: RefObject<HTMLElement | null>;
+  initialFocus?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  const pointerType = useRef('');
+  const touchOpen = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelClose = () => clearTimeout(closeTimer.current);
   useEffect(() => () => clearTimeout(closeTimer.current), [state]);
@@ -47,7 +50,10 @@ export function ComposerPopover({ label, trigger, state, onChange, hover, anchor
           if (!state) onChange('hover');
         }}
         onPointerLeave={leave}
+        onPointerDown={e => { pointerType.current = e.pointerType; }}
         onClick={e => {
+          touchOpen.current = e.detail !== 0 && pointerType.current === 'touch';
+          pointerType.current = '';
           if (state !== 'hover') return;
           e.preventDefault();
           onChange('click');
@@ -63,7 +69,10 @@ export function ComposerPopover({ label, trigger, state, onChange, hover, anchor
           onOpenAutoFocus={e => {
             e.preventDefault();
             restoreFocus.current = state === 'click';
-            if (restoreFocus.current) content.current?.focus({ preventScroll: true });
+            if (restoreFocus.current) {
+              const target = (!touchOpen.current && initialFocus?.current) || content.current;
+              target?.focus({ preventScroll: true });
+            }
           }}
           onCloseAutoFocus={e => {
             if (!restoreFocus.current || button.current?.closest('.cell:not([aria-current])')) e.preventDefault();

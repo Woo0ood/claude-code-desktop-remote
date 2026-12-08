@@ -69,6 +69,22 @@ func (s *Store) TranscriptContext(ctx context.Context, row Session, limit int, b
 		return fail(err.Error())
 	}
 	path, ok := s.TranscriptPath(row)
+	var forkEnd int64
+	if !ok && row.rewindParent != "" {
+		if row.rewindForkPoint == "" {
+			return Transcript{OK: true, Messages: []Message{}}
+		}
+		// Claude can defer writing the fork until its first prompt. Read only
+		// the retained prefix of the parent until then.
+		parent := Session{CLIID: row.rewindParent, CWD: row.CWD}
+		path, ok = s.TranscriptPath(parent)
+		point, found, err := s.HistoryPoint(ctx, parent, row.rewindForkPoint)
+		if err != nil {
+			return fail(err.Error())
+		}
+		ok = ok && found
+		forkEnd = point.End
+	}
 	if !ok {
 		return fail("no transcript on disk")
 	}
@@ -82,6 +98,9 @@ func (s *Store) TranscriptContext(ctx context.Context, row Session, limit int, b
 		return fail(err.Error())
 	}
 	total := info.Size()
+	if forkEnd != 0 {
+		total = min(total, forkEnd)
+	}
 	end := total
 	if before != nil {
 		end = max(0, min(end, *before))

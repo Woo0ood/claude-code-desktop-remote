@@ -39,18 +39,21 @@ type Session struct {
 	RecordPath                                           string
 	Parent                                               SessionParent
 	SideChat                                             bool
+	rewindParent, rewindForkPoint                        string
 }
 
 // Stamp is comparable, including across an atomic replacement with the same size and mtime.
 type Stamp struct {
-	Path     string
-	Size     int64
-	Modified time.Time
-	identity uint64
+	Path       string
+	Size       int64
+	Modified   time.Time
+	identity   uint64
+	rewindView string
 }
 
 type Store struct {
-	records, projects string
+	records, projects, scratch string
+	hidden                     func(string) bool
 
 	listMu     sync.Mutex
 	listAt     time.Time
@@ -91,10 +94,24 @@ type fileIdentity struct {
 }
 
 func New(appDir, configDir string) *Store {
+	return NewFiltered(appDir, configDir, nil)
+}
+
+// NewFiltered applies a live visibility rule on reads, including cached records.
+func NewFiltered(appDir, configDir string, hidden func(string) bool) *Store {
 	return &Store{
 		records: filepath.Join(appDir, "claude-code-sessions"), projects: filepath.Join(configDir, "projects"),
-		paths: make(map[string]pathEntry), stampInfo: make(map[string]fileIdentity), tails: make(map[string]*scanEntry),
+		scratch: filepath.Join(appDir, "scratch"),
+		hidden:  hidden,
+		paths:   make(map[string]pathEntry), stampInfo: make(map[string]fileIdentity), tails: make(map[string]*scanEntry),
 	}
+}
+
+// InvalidateList refreshes the record index on the next read.
+func (s *Store) InvalidateList() {
+	s.listMu.Lock()
+	defer s.listMu.Unlock()
+	s.listAt, s.missScanAt = time.Time{}, time.Time{}
 }
 
 func (s *Store) List(ctx context.Context, force bool) ([]Session, error) {
@@ -103,7 +120,11 @@ func (s *Store) List(ctx context.Context, force bool) ([]Session, error) {
 	if err := s.refresh(ctx, force); err != nil {
 		return nil, err
 	}
-	return slices.Clone(s.list), nil
+	rows := slices.Clone(s.list)
+	if s.hidden != nil {
+		rows = slices.DeleteFunc(rows, func(row Session) bool { return s.hidden(row.ID) })
+	}
+	return rows, nil
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Session, bool, error) {
@@ -114,6 +135,9 @@ func (s *Store) Get(ctx context.Context, id string) (Session, bool, error) {
 		return Session{}, false, err
 	}
 	if row, ok := s.byID[id]; ok {
+		if s.hidden != nil && s.hidden(id) {
+			return Session{}, false, nil
+		}
 		return row, true, nil
 	}
 	// One scan refreshes the negative result for every absent ID. A burst
@@ -128,6 +152,9 @@ func (s *Store) Get(ctx context.Context, id string) (Session, bool, error) {
 	}
 	s.missScanAt = s.listAt
 	row, ok := s.byID[id]
+	if ok && s.hidden != nil && s.hidden(id) {
+		return Session{}, false, nil
+	}
 	return row, ok, nil
 }
 
@@ -186,7 +213,7 @@ func (s *Store) refresh(ctx context.Context, force bool) error {
 				}
 				entry, ok := s.parsed[path]
 				if !ok || !sameVersion(entry.info, info) {
-					entry = recordEntry{info: info, row: readRecord(path)}
+					entry = recordEntry{info: info, row: s.readRecord(path)}
 				}
 				parsed[path] = entry
 				row := entry.row
@@ -236,7 +263,18 @@ func (s *Store) refresh(ctx context.Context, force bool) error {
 	return nil
 }
 
-func readRecord(path string) Session {
+func (s *Store) IsScratch(cwd string) bool {
+	if cwd == "" {
+		return false
+	}
+	if strings.Contains("/"+filepath.ToSlash(filepath.Clean(cwd))+"/", "/scratch-workspaces/") {
+		return true
+	}
+	rel, err := filepath.Rel(s.scratch, cwd)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
+
+func (s *Store) readRecord(path string) Session {
 	var raw struct {
 		SessionID, CLISessionID, Title, CWD, OriginCWD, Model, Effort string
 		PermissionMode, PromptSuggestion, LastAssistantUUID           string
@@ -245,6 +283,7 @@ func readRecord(path string) Session {
 		IsArchived                                                    bool
 		ForkedFromSessionID, DisplayParentSessionID                   string
 		LineageDetached                                               bool
+		RewindHistory                                                 []struct{ Parent, Child, ForkPoint string }
 		Lineage                                                       struct{ SessionID, Kind string }
 		SpawnedFrom                                                   struct {
 			SessionID                  string
@@ -264,6 +303,12 @@ func readRecord(path string) Session {
 		CWD: firstString(raw.CWD, raw.OriginCWD), Model: raw.Model, Effort: raw.Effort,
 		PermissionMode: raw.PermissionMode, Suggestion: raw.PromptSuggestion, TurnMark: raw.LastAssistantUUID,
 		CreatedAt: raw.CreatedAt, LastActivityAt: raw.LastActivityAt, Archived: raw.IsArchived, RecordPath: path,
+	}
+	if n := len(raw.RewindHistory); n != 0 {
+		edge := raw.RewindHistory[n-1]
+		if edge.Parent != "" && edge.Child != "" {
+			row.CLIID, row.rewindParent, row.rewindForkPoint = edge.Child, edge.Parent, edge.ForkPoint
+		}
 	}
 	if !raw.LineageDetached {
 		spawn := raw.SpawnedFrom
@@ -289,7 +334,7 @@ func readRecord(path string) Session {
 		}
 	}
 	if row.CWD != "" {
-		row.Scratch = strings.Contains("/"+filepath.ToSlash(filepath.Clean(row.CWD))+"/", "/scratch-workspaces/")
+		row.Scratch = s.IsScratch(row.CWD)
 		if !row.Scratch {
 			row.Project = raw.OriginCWD
 			if row.Project == "" {
@@ -450,4 +495,26 @@ func (s *Store) Stamp(row Session) (Stamp, bool) {
 		s.stampInfo[path] = identity
 	}
 	return Stamp{Path: path, Size: info.Size(), Modified: info.ModTime().UTC(), identity: identity.id}, true
+}
+
+// TranscriptStamp includes the read-only rewind view while Claude has yet to
+// write its new transcript.
+func (s *Store) TranscriptStamp(row Session) (Stamp, bool) {
+	if stamp, ok := s.Stamp(row); ok {
+		return stamp, true
+	}
+	if row.rewindParent == "" {
+		return Stamp{}, false
+	}
+	stamp := Stamp{}
+	if row.rewindForkPoint != "" {
+		rowForParent := Session{CLIID: row.rewindParent, CWD: row.CWD}
+		var ok bool
+		stamp, ok = s.Stamp(rowForParent)
+		if !ok {
+			return Stamp{}, false
+		}
+	}
+	stamp.rewindView = row.CLIID
+	return stamp, true
 }

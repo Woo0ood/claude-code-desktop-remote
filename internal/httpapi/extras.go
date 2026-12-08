@@ -99,9 +99,13 @@ type planTask struct {
 const cliPlanTool = "ccdr__update_plan"
 
 type planReplay struct {
-	list    []planItem
-	tasks   []planTask
-	waiting int
+	list              []planItem
+	tasks             []planTask
+	waiting           int
+	cliPlan           bool
+	assistantFinished bool
+	interrupted       bool
+	openTools         map[string]struct{}
 }
 
 func (a *ReadAPI) planOf(ctx context.Context, row sessions.Session) []planItem {
@@ -113,6 +117,19 @@ func (a *ReadAPI) planOf(ctx context.Context, row sessions.Session) []planItem {
 	if replay.list == nil {
 		return []planItem{}
 	}
+	if replay.cliPlan && a.reader != nil {
+		var state struct{ Exists, Running, Turn, Awaiting, TurnStopped bool }
+		check, cancel := context.WithTimeout(ctx, desktopReadBudget)
+		defer cancel()
+		if err := a.reader.Read(check, "getSession", "read_send_state", &state, row.ID); err == nil && state.Exists && !state.Running && !state.Turn && !state.Awaiting {
+			if state.TurnStopped || replay.interrupted || (!replay.assistantFinished && len(replay.openTools) != 0) {
+				return []planItem{}
+			}
+			if replay.assistantFinished {
+				replay.completeList()
+			}
+		}
+	}
 	return replay.list
 }
 
@@ -120,7 +137,8 @@ func (p *planReplay) feed(line []byte) {
 	if !bytes.Contains(line, []byte("ccd_turn__update_plan")) && !bytes.Contains(line, []byte("ccd_turn__wrap_up")) &&
 		!bytes.Contains(line, []byte(cliPlanTool)) &&
 		!bytes.Contains(line, []byte("TodoWrite")) && !bytes.Contains(line, []byte("TaskCreate")) &&
-		!bytes.Contains(line, []byte("TaskUpdate")) && !(p.waiting > 0 && bytes.Contains(line, []byte(`"task"`))) {
+		!bytes.Contains(line, []byte("TaskUpdate")) && !(p.waiting > 0 && bytes.Contains(line, []byte(`"task"`))) &&
+		!(p.cliPlan && (bytes.Contains(line, []byte(`"assistant"`)) || bytes.Contains(line, []byte(`"user"`)))) {
 		return
 	}
 	var row struct {
@@ -149,23 +167,34 @@ func (p *planReplay) feed(line []byte) {
 		}
 		p.showTasks()
 	}
+	if p.cliPlan && row.Type == "user" {
+		p.observeUser(line, row.Message.Content)
+	}
 	if row.Type != "assistant" {
 		return
 	}
 	var blocks []sessions.ContentBlock
-	_ = json.Unmarshal(row.Message.Content, &blocks)
+	if err := json.Unmarshal(row.Message.Content, &blocks); err != nil || blocks == nil {
+		p.assistantFinished = false
+		return
+	}
+	// Tool calls and the final reply can be separate assistant rows. Only
+	// the latest main-conversation assistant message can close a CLI plan.
+	p.assistantFinished = !slices.ContainsFunc(blocks, func(block sessions.ContentBlock) bool { return block.Type == "tool_use" })
 	for _, call := range blocks {
 		if call.Type != "tool_use" {
 			continue
 		}
 		switch {
-		case planTool(call.Name, "ccd_turn__update_plan"), planTool(call.Name, cliPlanTool):
+		case planTool(call.Name, "ccd_turn__update_plan"):
 			p.updateList(call.Input)
+			p.cliPlan = false
+		case planTool(call.Name, cliPlanTool):
+			p.updateList(call.Input)
+			p.cliPlan = true
 		case planTool(call.Name, "ccd_turn__wrap_up"):
 			if p.tasks == nil {
-				for i := range p.list {
-					p.list[i].Status = "completed"
-				}
+				p.completeList()
 			}
 		case call.Name == "TodoWrite":
 			var input struct{ Todos json.RawMessage }
@@ -180,6 +209,53 @@ func (p *planReplay) feed(line []byte) {
 			p.updateTask(call.Input)
 			p.showTasks()
 		}
+		if p.cliPlan && call.ID != "" {
+			if p.openTools == nil {
+				p.openTools = make(map[string]struct{})
+			}
+			p.openTools[call.ID] = struct{}{}
+		}
+	}
+}
+
+func (p *planReplay) observeUser(line []byte, content json.RawMessage) {
+	var text string
+	var blocks []sessions.ContentBlock
+	if json.Unmarshal(content, &text) == nil && interruptedText(text) {
+		p.interrupted = true
+		return
+	}
+	if json.Unmarshal(content, &blocks) == nil {
+		for _, block := range blocks {
+			switch block.Type {
+			case "text":
+				if interruptedText(block.Text) {
+					p.interrupted = true
+					return
+				}
+			case "tool_result":
+				delete(p.openTools, block.ToolUseID)
+				var resultText string
+				_ = json.Unmarshal(block.Content, &resultText)
+				if block.IsError && interruptedText(resultText) {
+					p.interrupted = true
+				}
+			}
+		}
+	}
+	if sessions.TranscriptSpokenText(line) != "" && !slices.ContainsFunc(blocks, func(block sessions.ContentBlock) bool { return block.Type == "tool_result" }) {
+		p.interrupted = false
+		clear(p.openTools)
+	}
+}
+
+func interruptedText(text string) bool {
+	return strings.HasPrefix(strings.TrimSpace(text), "[Request interrupted by user")
+}
+
+func (p *planReplay) completeList() {
+	for i := range p.list {
+		p.list[i].Status = "completed"
 	}
 }
 
@@ -226,12 +302,14 @@ func (p *planReplay) replaceList(raw json.RawMessage) {
 	}
 	p.list = make([]planItem, 0, len(items))
 	p.tasks, p.waiting = nil, 0
+	p.cliPlan = false
 	for _, item := range items {
 		p.list = append(p.list, item.item())
 	}
 }
 
 func (p *planReplay) showTasks() {
+	p.cliPlan = false
 	p.list = make([]planItem, 0, len(p.tasks))
 	for _, task := range p.tasks {
 		p.list = append(p.list, task.Item)

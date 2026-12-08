@@ -100,7 +100,11 @@ type PRAPI struct {
 }
 
 func NewPRAPI(store *sessions.Store, reader DesktopPageReader, system platform.Platform, configDir string) *PRAPI {
-	return &PRAPI{sessions: repositorySessions{store, reader, system, configDir}}
+	return &PRAPI{sessions: repositorySessions{store: store, reader: reader, system: system, configDir: configDir}}
+}
+
+func (a *PRAPI) SetCLIRepositoryOpener(open func(context.Context, platform.Platform, string) (*platform.Repository, error)) {
+	a.sessions.openCLI = open
 }
 
 func (a *PRAPI) Routes() map[string]http.HandlerFunc {

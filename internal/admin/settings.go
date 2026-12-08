@@ -7,11 +7,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"ccdr/internal/config"
 	"ccdr/internal/httpapi"
+	"ccdr/internal/platform"
 )
 
 // ErrInvalidSettings means a patch holds a value the admin page may not save.
@@ -28,6 +30,7 @@ var validEfforts = map[string]bool{"": true, "low": true, "medium": true, "high"
 
 // Settings are the live settings the admin page shows.
 type Settings struct {
+	SettingsPath     string                       `json:"settingsPath"`
 	PublicURL        string                       `json:"publicUrl"`
 	IdleGateSeconds  int                          `json:"idleGateSeconds"`
 	Notifications    httpapi.NotificationSettings `json:"notifications"`
@@ -45,8 +48,9 @@ type NotificationPatch struct {
 }
 
 type CLIPatch struct {
-	Command     *string `json:"command"`
-	IdleMinutes *int    `json:"idleMinutes"`
+	Command           *string `json:"command"`
+	IdleMinutes       *int    `json:"idleMinutes"`
+	ImportSDKSessions *bool   `json:"importSdkSessions"`
 }
 
 // SettingsPatch changes only the groups that are present; newSession is replaced whole.
@@ -92,6 +96,7 @@ func (s *settingsStore) Get() Settings {
 		models = []string{}
 	}
 	return Settings{
+		SettingsPath:     displaySettingsPath(s.home),
 		PublicURL:        s.runtime.PublicURL(),
 		IdleGateSeconds:  s.runtime.IdleGateSeconds(),
 		Notifications:    s.push.NotificationSettings(),
@@ -100,6 +105,19 @@ func (s *settingsStore) Get() Settings {
 		CLI:              s.runtime.CLI(),
 		CLICommandLocked: s.cliCommandLocked,
 	}
+}
+
+func displaySettingsPath(dataDir string) string {
+	path := config.SettingsPath(dataDir)
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if home := platform.HomeDir(); filepath.IsAbs(home) {
+		if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join("~", rel)
+		}
+	}
+	return path
 }
 
 func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, error) {
@@ -125,15 +143,14 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	}
 
 	cli := s.runtime.CLI()
-	var command *string
-	var idleMinutes *int
+	cliFile := map[string]any{}
 	if patch := p.CLI; patch != nil {
 		if patch.IdleMinutes != nil {
 			if !config.ValidCLIIdleMinutes(*patch.IdleMinutes) {
 				return Settings{}, ErrInvalidSettings
 			}
-			idleMinutes = patch.IdleMinutes
-			cli.IdleMinutes = *idleMinutes
+			cli.IdleMinutes = *patch.IdleMinutes
+			cliFile["idleMinutes"] = cli.IdleMinutes
 		}
 		if patch.Command != nil {
 			if s.cliCommandLocked {
@@ -146,7 +163,11 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 			if _, err := checkCLIVersion(ctx, s.probeCLI, cli.Command); err != nil {
 				return Settings{}, errCLICommandUnavailable
 			}
-			command = &cli.Command
+			cliFile["command"] = cli.Command
+		}
+		if patch.ImportSDKSessions != nil {
+			cli.ImportSDKSessions = *patch.ImportSDKSessions
+			cliFile["importSdkSessions"] = cli.ImportSDKSessions
 		}
 	}
 
@@ -160,7 +181,7 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	if err := ctx.Err(); err != nil {
 		return Settings{}, err
 	}
-	if err := config.SaveAdminSettings(s.home, file, publicURL, command, idleMinutes); err != nil {
+	if err := config.SaveAdminSettings(s.home, file, publicURL, cliFile); err != nil {
 		return Settings{}, err
 	}
 	if p.IdleGateSeconds != nil {
@@ -169,7 +190,7 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	if p.NewSession != nil {
 		s.runtime.SetNewSession(*p.NewSession)
 	}
-	if command != nil || idleMinutes != nil {
+	if len(cliFile) != 0 {
 		s.runtime.SetCLI(cli)
 	}
 	if publicURL != nil {

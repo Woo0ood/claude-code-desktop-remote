@@ -46,18 +46,23 @@ type sessionConnector struct {
 	ToolCount *float64 `json:"toolCount"`
 }
 
-func (a *MCPAPI) connectors(ctx context.Context, id string) ([]sessionConnector, error) {
+type sessionConnectors struct {
+	Connectors []sessionConnector `json:"connectors"`
+	NotRunning bool               `json:"notRunning,omitempty"`
+}
+
+func (a *MCPAPI) connectors(ctx context.Context, id string) (sessionConnectors, error) {
 	var result struct {
-		Connectors []sessionConnector
-		Missing    string
+		sessionConnectors
+		Missing string
 	}
 	if err := a.reader.Read(ctx, "getSessionCliMcpServers", "read_connectors", &result, id); err != nil {
-		return nil, err
+		return sessionConnectors{}, err
 	}
 	if result.Missing != "" {
-		return nil, &desktop.InterfaceUnavailable{Name: result.Missing}
+		return sessionConnectors{}, &desktop.InterfaceUnavailable{Name: result.Missing}
 	}
-	return result.Connectors, nil
+	return result.sessionConnectors, nil
 }
 
 func (a *MCPAPI) list(w http.ResponseWriter, r *http.Request) {
@@ -74,8 +79,8 @@ func (a *MCPAPI) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
-		OK         bool               `json:"ok"`
-		Connectors []sessionConnector `json:"connectors"`
+		OK bool `json:"ok"`
+		sessionConnectors
 	}{true, connectors})
 }
 
@@ -117,7 +122,7 @@ func (a *MCPAPI) change(script, expected string) http.HandlerFunc {
 			desktopFeatureError(w, err, "MCP_UNAVAILABLE")
 			return
 		}
-		if !connectorHasStatus(connectors, name, expected) {
+		if !connectorHasStatus(connectors.Connectors, name, expected) {
 			apiError(w, http.StatusConflict, "MCP_CHANGED")
 			return
 		}
@@ -128,7 +133,7 @@ func (a *MCPAPI) change(script, expected string) http.HandlerFunc {
 			verify, finish := context.WithTimeout(context.WithoutCancel(r.Context()), desktopReadBudget)
 			after, readErr := a.connectors(verify, id)
 			finish()
-			if readErr == nil && connectorHasStatus(after, name, "connected") {
+			if readErr == nil && connectorHasStatus(after.Connectors, name, "connected") {
 				reply = connectorReply{}
 				err = nil
 			}

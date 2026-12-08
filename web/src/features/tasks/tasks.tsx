@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { asFailure } from '../../api/errors';
 import { call } from '../../api/http';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { Button } from '../../ui/button';
 import { Elapsed } from '../../ui/elapsed';
 import { Icon } from '../../ui/icon';
@@ -55,7 +55,7 @@ function TaskOutput({ id, task, running }: { id: string; task: string; running: 
 
 function TaskRow({ id, task, running, open, toggle }: { id: string; task: Task; running: boolean; open: boolean; toggle: () => void }) {
   const t = useT(), q = useQueryClient(), outputId = useId(), [confirm, setConfirm] = useState(false);
-  const [firstSeen] = useState(Date.now);
+  const [firstSeen] = useState(Date.now), cli = useContext(CLIBackend);
   const row = useRef<HTMLButtonElement>(null), cancel = useRef<HTMLButtonElement>(null), stopButton = useRef<HTMLButtonElement>(null);
   const name = task.description || t('tasks.unnamed', { id: task.id });
   const stop = useMutation({
@@ -70,7 +70,7 @@ function TaskRow({ id, task, running, open, toggle }: { id: string; task: Task; 
       <button className="ln grow" type="button" aria-expanded={open} aria-controls={outputId} onClick={toggle} ref={row}>
         <span className="grow">
           <span className="tasks-command mono one" title={name}>{name}</span>
-          <small>{t(running ? 'tasks.running' : 'tasks.ended')}{running && <> · {t('tasks.observed')} <Elapsed since={firstSeen} /></>}</small>
+          <small>{t(running ? 'tasks.running' : 'tasks.ended')}{running && <> · {t(cli ? 'tasks.about' : 'tasks.observed')} <Elapsed since={cli ? task.started ?? firstSeen : firstSeen} /></>}</small>
         </span>
         <Icon name={open ? 'dn' : 'cv'} small />
       </button>

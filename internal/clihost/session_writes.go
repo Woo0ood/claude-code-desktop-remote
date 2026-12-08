@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,10 +12,12 @@ import (
 	"time"
 
 	"ccdr/internal/desktop"
+	"ccdr/internal/platform"
 )
 
 type startOptions struct {
 	CWD, Message, Model, Effort, PermissionMode string
+	SourceBranch                                string
 	UseWorktree                                 bool
 	SpawnedFrom                                 json.RawMessage
 	AdditionalDirectories                       []string
@@ -23,23 +26,75 @@ type startOptions struct {
 func (m *Manager) startSession(ctx context.Context, args []any) (map[string]any, error) {
 	var opts startOptions
 	refused := map[string]any{"refused": true}
-	if decodeArg(args, 0, &opts) != nil || opts.UseWorktree ||
-		(len(opts.SpawnedFrom) != 0 && string(opts.SpawnedFrom) != "null") || !filepath.IsAbs(opts.CWD) {
+	logWorktreeRefusal := func(err error) {
+		if opts.UseWorktree {
+			m.logger.Printf("refuse CLI worktree start in %q: %v", opts.CWD, err)
+		}
+	}
+	if err := decodeArg(args, 0, &opts); err != nil {
+		logWorktreeRefusal(err)
 		return refused, nil
 	}
-	info, err := os.Stat(opts.CWD)
-	if err != nil || !info.IsDir() {
+	if (len(opts.SpawnedFrom) != 0 && string(opts.SpawnedFrom) != "null") || !filepath.IsAbs(opts.CWD) {
+		logWorktreeRefusal(errors.New("expected an absolute working directory and no spawned task"))
+		return refused, nil
+	}
+	if err := checkWorkingDirectory(opts.CWD); err != nil {
+		logWorktreeRefusal(fmt.Errorf("check working directory: %w", err))
+		if errors.Is(err, desktop.ErrSessionFolderMissing) {
+			return nil, err
+		}
 		return refused, nil
 	}
 	now, id := time.Now().UnixMilli(), uuid()
+	cwd, origin, branch := opts.CWD, opts.CWD, ""
+	var worktree *platform.Worktree
+	keep := false
+	if opts.UseWorktree {
+		repo, err := platform.OpenCLIRepository(ctx, platform.Current(), opts.CWD)
+		if err != nil {
+			logWorktreeRefusal(fmt.Errorf("open repository: %w", err))
+			return refused, nil
+		}
+		unlock, err := m.worktrees.Lock(ctx, repo.Root())
+		if err != nil {
+			logWorktreeRefusal(fmt.Errorf("lock repository: %w", err))
+			return refused, err
+		}
+		defer unlock()
+		worktree, err = repo.CreateWorktree(ctx, "ccdr-"+uuid()[:13], opts.SourceBranch)
+		if err != nil {
+			logWorktreeRefusal(fmt.Errorf("create worktree: %w", err))
+			return refused, nil
+		}
+		defer func() {
+			if !keep {
+				if err := worktree.Remove(ctx); err != nil {
+					m.logger.Printf("remove unused CLI worktree: %v", err)
+				}
+			}
+		}()
+		cwd, origin, branch = worktree.Path, repo.Root(), worktree.Branch
+	}
 	s := &liveSession{record: record{
-		SessionID: "local_" + id, CLISessionID: id, CWD: opts.CWD, OriginCWD: opts.CWD, TitleSource: "prompt",
+		SessionID: "local_" + id, CLISessionID: id, CWD: cwd, OriginCWD: origin, Branch: branch, TitleSource: "prompt",
 		Title: promptTitle(firstPrompt(opts)), Model: opts.Model, Effort: opts.Effort, PermissionMode: opts.PermissionMode,
 		CreatedAt: now, LastActivityAt: now, AdditionalDirs: opts.AdditionalDirectories,
 	}}
 	p, err := m.ensureProcess(ctx, s)
+	if worktree != nil && s.lastProcess != nil {
+		defer func() {
+			if !keep {
+				s.lastProcess.stop()
+				<-s.lastProcess.done
+			}
+		}()
+	}
 	if err != nil {
 		m.logger.Printf("start CLI session %s: %v", id, err)
+		if errors.Is(err, desktop.ErrSessionFolderMissing) {
+			return nil, err
+		}
 		return refused, nil
 	}
 	s.op.Lock()
@@ -47,14 +102,17 @@ func (m *Manager) startSession(ctx context.Context, args []any) (map[string]any,
 	m.mu.Lock()
 	if m.closed || p.stopping() {
 		m.mu.Unlock()
+		logWorktreeRefusal(errors.New("session manager or CLI process is stopping"))
 		return refused, nil
 	}
 	if err := s.record.save(m.dir); err != nil {
 		m.mu.Unlock()
 		p.stop()
+		logWorktreeRefusal(fmt.Errorf("save session record: %w", err))
 		return refused, err
 	}
 	sessionID := s.record.SessionID
+	keep = true
 	m.records[sessionID] = s
 	s.queue = append(s.queue, userMessage{uuid: uuid(), body: opts.Message})
 	m.mu.Unlock()
@@ -92,6 +150,9 @@ func firstPrompt(opts startOptions) string {
 
 func (m *Manager) setSession(ctx context.Context, name, id, value string) (any, error) {
 	reply := func(err error) (any, error) {
+		if err != nil {
+			m.logger.Printf("%s for CLI session %s: %v", name, id, err)
+		}
 		if name == "set_permission_mode" {
 			return err == nil, err
 		}
@@ -184,11 +245,20 @@ func (m *Manager) haltProcess(ctx context.Context, s *liveSession, hard, wait bo
 	m.mu.Lock()
 	p := s.proc
 	if p == nil || (wait && !hard && !s.running()) {
+		previous := s.lastProcess
 		m.mu.Unlock()
+		if hard && wait && previous != nil {
+			return true, waitForHalt(ctx, previous.done, stopGrace+time.Second)
+		}
 		return true, nil
 	}
-	s.queuePaused = true
 	if hard {
+		s.queuePaused = true
+		p.hardStopped = true
+		for i := range s.queue {
+			s.queue[i].heldOnly = true
+		}
+		s.queueError = ""
 		p.stop()
 		m.mu.Unlock()
 		if wait {
@@ -202,6 +272,7 @@ func (m *Manager) haltProcess(ctx context.Context, s *liveSession, hard, wait bo
 		if s.turnDone == nil {
 			s.turnDone = make(chan struct{})
 		}
+		// Wait for this turn's result even if the CLI immediately starts another turn.
 		done = s.turnDone
 	}
 	m.mu.Unlock()
@@ -247,18 +318,25 @@ func (m *Manager) interrupt(ctx context.Context, s *liveSession, p *process) err
 	var reply struct {
 		StillQueued []string `json:"still_queued"`
 	}
+	m.mu.Lock()
+	if s.proc == p && s.running() {
+		s.interruptRequested = true
+	}
+	m.mu.Unlock()
 	err := p.control(ctx, controlTimeout, map[string]any{"subtype": "interrupt"}, &reply)
-	if err == nil && reply.StillQueued != nil {
-		m.mu.Lock()
-		if s.proc == p {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.proc == p {
+		if err != nil {
+			s.interruptRequested = false
+		} else if reply.StillQueued != nil {
 			// Keep only outstanding UUIDs that survived the interrupt.
-			for id := range s.submitted {
-				if !slices.Contains(reply.StillQueued, id) {
-					delete(s.submitted, id)
-				}
-			}
+			s.submitted = slices.DeleteFunc(s.submitted, func(msg userMessage) bool {
+				return !slices.Contains(reply.StillQueued, msg.uuid)
+			})
+			// The result may have arrived while these submissions still blocked the queue.
+			m.scheduleFlush(s, p)
 		}
-		m.mu.Unlock()
 	}
 	return err
 }
@@ -317,4 +395,16 @@ func (m *Manager) rename(id string, args []any) error {
 	r := s.record
 	r.Title, r.TitleSource = title, "user"
 	return m.updateRecord(s, r)
+}
+
+func (m *Manager) createScratch() (map[string]string, error) {
+	root := filepath.Join(m.home, "cli", "scratch")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	cwd, err := os.MkdirTemp(root, "scratch-"+time.Now().Format(time.DateOnly)+"-")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"cwd": cwd}, nil
 }

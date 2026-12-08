@@ -2,14 +2,20 @@ package clihost
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"ccdr/internal/config"
+	"ccdr/internal/desktop"
+	"ccdr/internal/httpapi"
 	"ccdr/internal/sessions"
 )
 
@@ -31,6 +37,9 @@ func writeImport(t *testing.T, dir, id string, rows ...map[string]any) {
 
 func TestImportSelectionAndRescan(t *testing.T) {
 	m := fakeManager(t)
+	cli := m.cliSettings()
+	cli.ImportSDKSessions = true
+	m.SetCLISettings(func() config.CLISettings { return cli }, nil)
 	project := filepath.Join(m.configDir, "projects", "work")
 	cwd := t.TempDir()
 	created := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
@@ -84,6 +93,125 @@ func TestImportSelectionAndRescan(t *testing.T) {
 	}
 }
 
+func TestSDKImportVisibilityChangesLive(t *testing.T) {
+	base := fakeManager(t)
+	cfg := &config.Config{Home: base.home, ClaudeConfigDir: base.configDir, CLI: base.cliSettings()}
+	project := filepath.Join(cfg.ClaudeConfigDir, "projects", "imports")
+	cwd, sdkCWD := t.TempDir(), t.TempDir()
+	ids := map[string]string{}
+	for name, entrypoint := range map[string]string{"managed": sdkEntrypoint, "legacy": sdkEntrypoint, "new": sdkEntrypoint, "terminal": "cli"} {
+		cliID := uuid()
+		id := "local_" + cliID
+		ids[name] = id
+		dir := cwd
+		if name == "legacy" || name == "new" {
+			dir = sdkCWD
+		}
+		writeImport(t, project, cliID, map[string]any{"type": "user", "entrypoint": entrypoint, "cwd": dir,
+			"message": map[string]string{"role": "user", "content": "visible needle"}})
+		if name == "managed" || name == "legacy" {
+			r := record{SessionID: id, CLISessionID: cliID, CWD: dir, Title: name, Imported: name == "legacy"}
+			if err := r.save(base.dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := config.NewRuntime(cfg)
+	m.SetCLISettings(rt.CLI, rt.CLIImportChanges())
+	// Pre-scan while disabled so enabling must reconsider unchanged transcript files.
+	m.scanImports(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	store := m.Sessions()
+	discovery := httpapi.NewDiscoveryAPI(nil, store)
+	discovery.FolderStatus = func(context.Context) map[string]httpapi.FolderSessionStatus {
+		return map[string]httpapi.FolderSessionStatus{
+			ids["legacy"]: {Running: true}, ids["new"]: {Awaiting: true},
+		}
+	}
+	assertVisible := func(allowSDK bool) {
+		t.Helper()
+		want := []string{ids["managed"], ids["terminal"]}
+		if allowSDK {
+			want = append(want, ids["legacy"], ids["new"])
+		}
+		slices.Sort(want)
+		rows, err := store.List(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := make([]string, 0, len(rows))
+		for _, row := range rows {
+			listed = append(listed, row.ID)
+		}
+		slices.Sort(listed)
+		if !slices.Equal(listed, want) {
+			t.Fatalf("listed %v, want %v", listed, want)
+		}
+		hits, err := m.searchSessions(t.Context(), "visible needle", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := make([]string, 0, len(hits))
+		for _, hit := range hits {
+			found = append(found, hit.SessionID)
+		}
+		slices.Sort(found)
+		if !slices.Equal(found, want) {
+			t.Fatalf("search found %v, want %v", found, want)
+		}
+		folders, running, awaiting, err := discovery.FolderSummaries(t.Context())
+		counts := map[string]int{}
+		for _, folder := range folders {
+			counts[folder.CWD] = folder.Count
+		}
+		wantSDK := 0
+		if allowSDK {
+			wantSDK = 2
+		}
+		if err != nil || counts[cwd] != 2 || counts[sdkCWD] != wantSDK || running != wantSDK/2 || awaiting != wantSDK/2 {
+			t.Fatalf("folders = %+v, running = %d, awaiting = %d, error = %v", folders, running, awaiting, err)
+		}
+		if _, ok, err := store.Get(t.Context(), ids["legacy"]); err != nil || ok != allowSDK {
+			t.Fatalf("legacy detail: found = %v, err = %v", ok, err)
+		}
+	}
+
+	assertVisible(false)
+	newRecordPath := filepath.Join(m.dir, ids["new"]+".json")
+	if _, err := os.Stat(newRecordPath); !os.IsNotExist(err) {
+		t.Fatalf("SDK transcript was already imported: %v", err)
+	}
+	cli := rt.CLI()
+	cli.ImportSDKSessions = true
+	rt.SetCLI(cli)
+	wake, stopWake := context.WithTimeout(ctx, 20*time.Second)
+	defer stopWake()
+	waitFor(t, func() bool {
+		_, found, _ := store.Get(wake, ids["new"])
+		return found || wake.Err() != nil
+	})
+	assertVisible(true)
+	cli.ImportSDKSessions = false
+	rt.SetCLI(cli)
+	assertVisible(false)
+	for _, name := range []string{"legacy", "new"} {
+		if _, err := os.Stat(filepath.Join(m.dir, ids[name]+".json")); err != nil {
+			t.Fatalf("hidden record %s was lost: %v", name, err)
+		}
+	}
+	cli.ImportSDKSessions = true
+	rt.SetCLI(cli)
+	assertVisible(true)
+}
+
 func TestImportCommandTitles(t *testing.T) {
 	m := fakeManager(t)
 	dir := filepath.Join(m.configDir, "projects", "commands")
@@ -128,15 +256,18 @@ func TestImportedSessionRefusesLiveCLIAndResumesWhenFree(t *testing.T) {
 	writeImport(t, dir, cliID, map[string]any{"type": "user", "entrypoint": "cli", "cwd": t.TempDir()})
 	m.scanImports(t.Context())
 	t.Setenv("CCDR_FAKE_AGENTS", `[{"sessionId":"`+cliID+`","pid":123,"status":"running"}]`)
-	if got := script(t, m, "send_queued", id, "conflict", "conflict"); got != `{"rejected":true}` {
-		t.Fatal(got)
+	if _, err := m.Script(t.Context(), "send_queued", id, "conflict", "conflict"); !errors.Is(err, desktop.ErrSessionActiveElsewhere) {
+		t.Fatalf("conflicting send = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(m.configDir, "received.jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("CLI received input after refused send: %v", err)
 	}
+	m.agentsMu.Lock()
+	m.agents.expires = time.Now().Add(fakeWaitLimit)
+	m.agentsMu.Unlock()
 	t.Setenv("CCDR_FAKE_AGENTS", `{"agents":[{"sessionId":"`+cliID+`","pid":123,"status":"completed"}]}`)
-	if got := script(t, m, "send_queued", id, "cached conflict", "cached"); got != `{"rejected":true}` {
-		t.Fatal(got)
+	if _, err := m.Script(t.Context(), "send_queued", id, "cached conflict", "cached"); !errors.Is(err, desktop.ErrSessionActiveElsewhere) {
+		t.Fatalf("cached conflicting send = %v", err)
 	}
 	assertAgentListings(t, m, 1)
 	m.agentsMu.Lock()
@@ -171,7 +302,7 @@ func TestImportedSessionRefusesLiveCLIAndResumesWhenFree(t *testing.T) {
 	p := liveProcess(t, m, id)
 	m.agentsMu.Lock()
 	m.agents.agents = []cliAgent{{SessionID: cliID, PID: p.cmd.Process.Pid, Status: "running"}}
-	m.agents.expires = time.Now().Add(agentListingTTL)
+	m.agents.expires = time.Now().Add(fakeWaitLimit)
 	m.agentsMu.Unlock()
 	p.stop()
 	queueFake(t, m, id, "after restart", "after-restart")

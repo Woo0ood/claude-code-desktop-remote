@@ -28,9 +28,9 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
   </section>;
 }
 
-export function PageHead({ title, hint, meta }: { title: string; hint: string; meta?: ReactNode }) {
+export function PageHead({ title, hint, meta }: { title: string; hint?: string; meta?: ReactNode }) {
   return <header className="page-head">
-    <div><h1>{title}</h1><p>{hint}</p></div>
+    <div><h1>{title}</h1>{hint && <p>{hint}</p>}</div>
     {meta && <div className="meta">{meta}</div>}
   </header>;
 }

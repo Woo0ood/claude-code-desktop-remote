@@ -20,6 +20,7 @@ type claudeStatus struct {
 	Version   string `json:"version,omitempty"`
 	Known     bool   `json:"known"`
 	Error     string `json:"error,omitempty"`
+	Missing   string `json:"missing,omitempty"`
 }
 
 type overview struct {
@@ -53,7 +54,7 @@ func (d Deps) overview(w http.ResponseWriter, r *http.Request, devices *auth.Dev
 	}
 	if d.Backend == config.BackendCLI && d.Connection != nil {
 		status := d.Connection.cliStatus(r.Context())
-		out.Claude = claudeStatus{Command: status.Command, Connected: status.Connected, Version: status.Version}
+		out.Claude = claudeStatus{Command: status.Command, Connected: status.Connected, Version: status.Version, Missing: status.Missing}
 	} else if d.CDP.Reader != nil {
 		status := d.CDP.status(r.Context())
 		out.Claude = claudeStatus{Port: status.Port, Connected: status.Connected, Version: status.Version, Error: status.Error}

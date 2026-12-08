@@ -194,6 +194,10 @@ func writeModels(w http.ResponseWriter, models Models, unavailable string) {
 }
 
 func discoveryDesktopError(w http.ResponseWriter, err error) {
+	if errors.Is(err, desktop.ErrSessionFolderMissing) {
+		apiError(w, http.StatusConflict, desktop.ErrSessionFolderMissing.Error())
+		return
+	}
 	var missing *desktop.InterfaceUnavailable
 	if errors.As(err, &missing) {
 		writeDiscoveryJSON(w, http.StatusServiceUnavailable, struct {

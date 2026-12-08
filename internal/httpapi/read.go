@@ -100,6 +100,7 @@ type SlimSession struct {
 	Group          *string                 `json:"group"`
 	Suggestion     *string                 `json:"suggestion"`
 	Running        bool                    `json:"running"`
+	ProcessCrashed bool                    `json:"processCrashed,omitempty"`
 	Awaiting       bool                    `json:"awaiting"`
 	Unread         bool                    `json:"unread"`
 	Active         bool                    `json:"active"`
@@ -277,6 +278,7 @@ func (a *ReadAPI) decorateSession(s sessions.Session, dot *desktop.SnapshotRow, 
 	}
 	if dot != nil {
 		row.Live, row.Running, row.Awaiting, row.Unread = true, dot.Running, dot.Awaiting, dot.Unread
+		row.ProcessCrashed = dot.ProcessCrashed
 		row.Group, row.Dot = optionalText(dot.Group), dot.StatusDot
 		if row.Dot == nil || *row.Dot == "" {
 			switch {

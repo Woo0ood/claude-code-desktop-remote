@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 
 	"ccdr/internal/desktop"
 )
@@ -27,7 +27,7 @@ func liveProcess(t *testing.T, m *Manager, id string) *process {
 
 func fakeControl(t *testing.T, p *process, subtype string) {
 	t.Helper()
-	if err := p.control(t.Context(), 2*time.Second, map[string]any{"subtype": subtype}, nil); err != nil {
+	if err := p.control(t.Context(), fakeWaitLimit, map[string]any{"subtype": subtype}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,72 +82,153 @@ func TestLargeSteerDrainsStdoutAndAllowsReads(t *testing.T) {
 	id := startFake(t, m, "hold-before-read")
 	queueFake(t, m, id, strings.Repeat("x", 1<<20), "large")
 	done := make(chan string, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), fakeWaitLimit)
 	defer cancel()
 	go func() {
 		raw, _ := m.Script(ctx, "send_steered_now", id, "large")
 		done <- string(raw)
 	}()
-	reading := make(chan struct{})
-	go func() {
-		for ctx.Err() == nil {
-			m.mu.Lock()
-			_, writing := m.records[id].submitted["large"]
-			m.mu.Unlock()
-			if writing {
-				close(reading)
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
-	select {
-	case <-reading:
-	case <-ctx.Done():
-		t.Fatal("the manager lock blocked a read during the large write")
-	}
+	waitRecord(t, m, id, func(s *liveSession) bool {
+		return slices.ContainsFunc(s.submitted, func(msg userMessage) bool { return msg.uuid == "large" })
+	})
 	if err := os.WriteFile(filepath.Join(m.configDir, "unblock-stdin"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-done; got != `{"ok":true}` {
-		t.Fatalf("steer = %s, want a successful write while draining stdout", got)
+	select {
+	case got := <-done:
+		if got != `{"ok":true}` {
+			t.Fatalf("steer = %s, want a successful write while draining stdout", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("large write did not finish after opening the gate")
 	}
 	waitRecord(t, m, id, func(s *liveSession) bool { return s.lastAssistant == "while-writing" })
 }
 
-func TestSoftInterruptLeavesHeldMessages(t *testing.T) {
-	for _, action := range []string{"send_queued", "promote_queued"} {
+func TestSoftInterruptFlushesHeldMessages(t *testing.T) {
+	for _, action := range []string{"interrupt_session", "Halt"} {
 		t.Run(action, func(t *testing.T) {
 			m := fakeManager(t)
 			id := startFake(t, m, "hold")
-			queueFake(t, m, id, "later", "held")
-			reader := desktop.NewHostReader(m, nil)
-			actions := desktop.NewSessionActions(desktop.NewWriter(reader), nil)
+			p := liveProcess(t, m, id)
+			queueFake(t, m, id, "hold", "first")
+			queueFake(t, m, id, "after the follow-up", "second")
+			if action == "Halt" {
+				actions := desktop.NewSessionActions(desktop.NewWriter(desktop.NewHostReader(m, nil)), nil)
+				if unchanged, err := actions.Halt(t.Context(), id, false); unchanged || err != nil {
+					t.Fatalf("Halt = %t, %v", unchanged, err)
+				}
+			} else if got := script(t, m, action, id); got != `{"ok":true}` {
+				t.Fatalf("%s = %s", action, got)
+			}
+			waitRecord(t, m, id, func(s *liveSession) bool {
+				return s.proc == p && s.record.CompletedTurns == 1 && s.turnRunning &&
+					len(s.submitted) == 0 && len(s.queue) == 1 && s.queue[0].uuid == "second"
+			})
+			fakeControl(t, p, "release")
+			waitRecord(t, m, id, func(s *liveSession) bool {
+				return s.proc == p && s.record.CompletedTurns == 3 && !s.running() && len(s.queue) == 0
+			})
+			var order []string
+			for _, input := range readFakeInputs(t, m) {
+				if input.Request.Subtype == "interrupt" || input.Request.Subtype == "release" {
+					order = append(order, input.Request.Subtype)
+				} else if input.UUID == "first" || input.UUID == "second" {
+					order = append(order, input.UUID)
+				}
+			}
+			if !slices.Equal(order, []string{"interrupt", "first", "release", "second"}) {
+				t.Fatalf("interrupt and queue input order = %v", order)
+			}
+		})
+	}
+}
+
+func TestSoftHaltWithLateInterruptReply(t *testing.T) {
+	for _, prompt := range []string{"hold", "hold-drop"} {
+		t.Run(prompt, func(t *testing.T) {
+			m := fakeManager(t)
+			t.Setenv("CCDR_FAKE_LATE_INTERRUPT_REPLY", "1")
+			id := startFake(t, m, prompt)
+			p := liveProcess(t, m, id)
+			queueFake(t, m, id, "hold", "submitted")
+			if got := script(t, m, "send_steered_now", id, "submitted"); got != `{"ok":true}` {
+				t.Fatal(got)
+			}
+			queueFake(t, m, id, "hold", "held")
+			actions := desktop.NewSessionActions(desktop.NewWriter(desktop.NewHostReader(m, nil)), nil)
 			if unchanged, err := actions.Halt(t.Context(), id, false); unchanged || err != nil {
 				t.Fatalf("Halt = %t, %v", unchanged, err)
 			}
-			held, err := desktop.NewSendBridge(desktop.NewWriter(reader)).Held(t.Context(), id)
-			if err != nil || !slices.Equal(held.UUIDs, []string{"held"}) {
-				t.Fatalf("Held = %+v, %v", held, err)
+			if prompt == "hold" {
+				// The CLI replayed its queued message before acknowledging the interrupt.
+				waitRecord(t, m, id, func(s *liveSession) bool {
+					return s.record.CompletedTurns == 1 && s.turnRunning && len(s.submitted) == 0 && len(s.queue) == 1
+				})
+				fakeControl(t, p, "release")
 			}
-			for _, input := range readFakeInputs(t, m) {
-				if input.UUID == "held" {
-					t.Fatal("interrupt sent a held message")
-				}
-			}
-			args := []any{id, "held"}
-			wantTurns := 2
-			if action == "send_queued" {
-				args = []any{id, "new message", "new"}
+			// The result alone cannot schedule a flush while a dropped UUID is still outstanding.
+			wantTurns := 1
+			if prompt == "hold" {
 				wantTurns++
 			}
-			if got := script(t, m, action, args...); got != `{"ok":true}` {
-				t.Fatal(got)
-			}
 			waitRecord(t, m, id, func(s *liveSession) bool {
-				return s.record.CompletedTurns == wantTurns && !s.running() && len(s.queue) == 0
+				return s.proc == p && s.record.CompletedTurns == wantTurns && s.turnRunning &&
+					len(s.submitted) == 0 && len(s.queue) == 0
 			})
 		})
+	}
+}
+
+func TestHardHaltRecoversUnstartedMessages(t *testing.T) {
+	m := fakeManager(t)
+	id := startFake(t, m, "hold")
+	p := liveProcess(t, m, id)
+	for _, msg := range []string{"held", "first", "second"} {
+		queueFake(t, m, id, "body for "+msg, msg)
+		if msg != "held" && script(t, m, "send_steered_now", id, msg) != `{"ok":true}` {
+			t.Fatalf("failed to steer %s", msg)
+		}
+	}
+	// A control round trip ensures the fake read both messages into its own queue.
+	fakeControl(t, p, "get_context_usage")
+	reader := desktop.NewHostReader(m, nil)
+	writer := desktop.NewWriter(reader)
+	actions, bridge := desktop.NewSessionActions(writer, nil), desktop.NewSendBridge(writer)
+	if unchanged, err := actions.Halt(t.Context(), id, true); unchanged || err != nil {
+		t.Fatalf("hard stop = %t, %v", unchanged, err)
+	}
+	if err := syscall.Kill(p.cmd.Process.Pid, 0); err != syscall.ESRCH {
+		t.Fatalf("old process %d is still present: %v", p.cmd.Process.Pid, err)
+	}
+	held, err := bridge.Held(t.Context(), id)
+	if err != nil || !slices.Equal(held.UUIDs, []string{"first", "second", "held"}) {
+		t.Fatalf("held after stop = %+v, %v", held, err)
+	}
+	queueFake(t, m, id, "a new turn", "new")
+	waitRecord(t, m, id, func(s *liveSession) bool { return s.record.CompletedTurns == 1 && !s.running() })
+	if ok, err := bridge.Cancel(t.Context(), id, "second"); err != nil || !ok {
+		t.Fatalf("cancel recovered message = %t, %v", ok, err)
+	}
+	if ok, err := bridge.Steer(t.Context(), id, "first"); err != nil || !ok {
+		t.Fatalf("send recovered message = %t, %v", ok, err)
+	}
+	waitRecord(t, m, id, func(s *liveSession) bool {
+		return s.record.CompletedTurns == 2 && !s.running() && len(s.queue) == 1 && s.queue[0].uuid == "held"
+	})
+	var ids, bodies []string
+	for _, input := range readFakeInputs(t, m) {
+		if input.Type == "user" && input.Message.Content != "hold" {
+			ids = append(ids, input.UUID)
+			bodies = append(bodies, input.Message.Content)
+		}
+		if input.Request.Subtype == "interrupt" {
+			t.Fatal("hard stop sent a soft interrupt that could start another turn")
+		}
+	}
+	if !slices.Equal(ids, []string{"first", "second", "new", "first"}) ||
+		!slices.Equal(bodies, []string{"body for first", "body for second", "a new turn", "body for first"}) {
+		t.Fatalf("received messages %v with bodies %v", ids, bodies)
 	}
 }
 

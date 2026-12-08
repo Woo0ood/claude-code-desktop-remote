@@ -192,7 +192,7 @@ func TestBackgroundTasksPanelAndReaper(t *testing.T) {
 	listURL := "/api/ext/tasks?id=" + id
 	call("GET", listURL, "", http.StatusOK, &list)
 	if len(list.Tasks) != 1 || list.Tasks[0].ID != fakeBackgroundTaskID || list.Tasks[0].Description != "Emit ticks" ||
-		list.Tasks[0].Status != "running" || list.Tasks[0].Started != nil {
+		list.Tasks[0].Status != "running" || list.Tasks[0].Started == nil {
 		t.Fatalf("task list = %+v", list.Tasks)
 	}
 	outputURL := "/api/ext/tasks/output?id=" + id + "&task=" + fakeBackgroundTaskID

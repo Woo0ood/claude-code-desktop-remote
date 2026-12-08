@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -12,118 +11,30 @@ import (
 	"ccdr/internal/sessions"
 )
 
-var secretName = regexp.MustCompile(`(?i)(^|[._-])(credentials?|secrets?|tokens?)([._-]|$)|^\.env(\..*)?$|^\.(envrc|npmrc|pypirc|pgpass|netrc)$|\.(keychain-db|pem|key|p12|pfx)$|^id_|_(rsa|ed25519)$|^credentials|^hosts\.yml$`)
-
-type pathForms struct{ configured, physical string }
-
-func filePathForms(path string) pathForms {
-	if path == "" {
-		return pathForms{}
-	}
-	physical, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		physical = path
-	}
-	return pathForms{path, physical}
-}
-
-// foldedRelative is used for privacy checks on both case-sensitive and
-// case-insensitive volumes. It does not grant filesystem access.
-func foldedRelative(root, path string) (string, bool) {
-	if root == "" {
-		return "", false
-	}
-	if strings.EqualFold(root, path) {
-		return ".", true
-	}
-	return strings.CutPrefix(strings.ToLower(path), strings.ToLower(strings.TrimSuffix(root, "/"))+"/")
-}
-
-func (p pathForms) contains(path string) bool {
-	_, lexical := foldedRelative(p.configured, path)
-	_, physical := foldedRelative(p.physical, path)
-	return lexical || physical
-}
-
-type fileScope struct {
-	home, data, uploads, claude pathForms
-	plans, projects             pathForms
-}
+type fileScope struct{ platform.FileScope }
 
 func (f *FileAPI) fileScope() fileScope {
-	s := fileScope{home: filePathForms(absoluteFilePath(platform.HomeDir())), claude: filePathForms(f.claudeConfigDir)}
-	if f.uploadsDir != "" {
-		s.data = filePathForms(filepath.Dir(f.uploadsDir))
-		s.uploads = pathForms{f.uploadsDir, filepath.Join(s.data.physical, filepath.Base(f.uploadsDir))}
+	return fileScope{platform.NewFileScope(f.uploadsDir, f.claudeConfigDir)}
+}
+
+func scopeDenial(err error) *fileFailure {
+	var private platform.PrivatePathError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &private):
+		return privateFile(string(private))
+	default:
+		return scopeFailure()
 	}
-	if f.claudeConfigDir != "" {
-		s.plans = pathForms{filepath.Join(s.claude.configured, "plans"), filepath.Join(s.claude.physical, "plans")}
-		s.projects = pathForms{filepath.Join(s.claude.configured, "projects"), filepath.Join(s.claude.physical, "projects")}
-	}
-	return s
 }
 
 func (s fileScope) denial(path string) *fileFailure {
-	for part := range strings.SplitSeq(filepath.Clean(path), "/") {
-		if secretName.MatchString(part) {
-			return privateFile(path)
-		}
-	}
-	if s.claude.contains(path) && !s.plans.contains(path) && !s.projects.contains(path) {
-		return privateFile(path)
-	}
-	if s.data.contains(path) && !s.uploads.contains(path) {
-		return privateFile(path)
-	}
-	for _, home := range []string{s.home.configured, s.home.physical} {
-		if rel, ok := foldedRelative(home, path); ok {
-			first, _, _ := strings.Cut(rel, "/")
-			switch first {
-			case ".ssh", ".gnupg", ".aws", ".config", ".docker", ".kube", "library", ".claude.json":
-				return privateFile(path)
-			}
-			if (first == ".ccdr" || strings.HasPrefix(first, ".ccdr-")) && !s.uploads.contains(path) {
-				return privateFile(path)
-			}
-		}
-	}
-	return nil
-}
-
-func (s fileScope) atOrAboveHome(path string) bool {
-	_, lexical := foldedRelative(path, s.home.configured)
-	_, physical := foldedRelative(path, s.home.physical)
-	return lexical || physical || filepath.Dir(path) == path
+	return scopeDenial(s.Denial(path))
 }
 
 func (s fileScope) openedDenial(path, actual string) *fileFailure {
-	if failure := s.denial(actual); failure != nil {
-		return failure
-	}
-	if s.atOrAboveHome(actual) {
-		return scopeFailure()
-	}
-	for _, restricted := range []pathForms{s.uploads, s.plans, s.projects} {
-		if restricted.contains(path) {
-			if _, ok := foldedRelative(restricted.physical, actual); !ok {
-				return scopeFailure()
-			}
-		}
-	}
-	return nil
-}
-
-func (s fileScope) visibleEntry(dir, physicalDir, name string, link bool) bool {
-	path := filepath.Join(dir, name)
-	actual := filepath.Join(physicalDir, name)
-	if s.denial(path) != nil || s.denial(actual) != nil {
-		return false
-	}
-	if link {
-		target, err := filepath.EvalSymlinks(actual)
-		return err == nil && s.openedDenial(path, target) == nil
-	}
-	return true
+	return scopeDenial(s.OpenedDenial(path, actual))
 }
 
 type fileRoots struct {
@@ -194,21 +105,21 @@ func (s fileScope) absoluteAlias(roots fileRoots, path string) (root, rel string
 }
 
 func (s fileScope) nearRoots(working []string) (ancestors, parents fileRoots) {
-	if s.home.configured == "" {
+	if s.Home.Configured == "" {
 		return ancestors, parents
 	}
 	for _, root := range working {
-		physical := filePathForms(root).physical
-		if s.atOrAboveHome(root) || s.atOrAboveHome(physical) ||
+		physical := platform.FilePathForms(root).Physical
+		if s.AtOrAboveHome(root) || s.AtOrAboveHome(physical) ||
 			s.denial(root) != nil || s.denial(physical) != nil ||
-			s.data.contains(root) || s.data.contains(physical) ||
-			s.claude.contains(root) || s.claude.contains(physical) {
+			s.Data.Contains(root) || s.Data.Contains(physical) ||
+			s.Claude.Contains(root) || s.Claude.Contains(physical) {
 			continue
 		}
 		for i := range 2 {
 			parent := filepath.Dir(root)
-			actual := filePathForms(parent).physical
-			if filepath.Dir(parent) == parent || s.atOrAboveHome(parent) || s.atOrAboveHome(actual) ||
+			actual := platform.FilePathForms(parent).Physical
+			if filepath.Dir(parent) == parent || s.AtOrAboveHome(parent) || s.AtOrAboveHome(actual) ||
 				s.denial(parent) != nil || s.openedDenial(parent, actual) != nil {
 				break
 			}
@@ -226,7 +137,7 @@ func (s fileScope) open(root, rel, path string) (*os.File, string, *fileFailure)
 	if failure := s.denial(path); failure != nil {
 		return nil, "", failure
 	}
-	if s.atOrAboveHome(root) || s.atOrAboveHome(path) {
+	if s.AtOrAboveHome(root) || s.AtOrAboveHome(path) {
 		return nil, "", scopeFailure()
 	}
 	file, actualRoot, actual, err := platform.OpenWithinPaths(root, rel)
@@ -258,12 +169,12 @@ func (s fileScope) resolveWorkFile(ref, cwd string, known []sessions.Session) (*
 
 func (s fileScope) resolve(ref string, roots fileRoots) (*os.File, string, string, *fileFailure) {
 	working := roots.order
-	roots.add(s.uploads.configured)
-	roots.add(s.plans.configured)
-	roots.add(s.projects.configured)
+	roots.add(s.Uploads.Configured)
+	roots.add(s.Plans.Configured)
+	roots.add(s.Projects.Configured)
 	// Support the canonical spelling of configured paths such as /var.
-	for _, special := range []pathForms{s.uploads, s.plans, s.projects} {
-		roots.add(special.physical)
+	for _, special := range []platform.PathForms{s.Uploads, s.Plans, s.Projects} {
+		roots.add(special.Physical)
 	}
 	absolute := filepath.IsAbs(ref)
 	candidates := []string{filepath.Clean(ref)}
@@ -273,7 +184,7 @@ func (s fileScope) resolve(ref string, roots fileRoots) (*os.File, string, strin
 		}
 		candidates = make([]string, 0, len(roots.order))
 		for _, root := range roots.order {
-			if s.atOrAboveHome(root) || s.denial(root) != nil {
+			if s.AtOrAboveHome(root) || s.denial(root) != nil {
 				continue
 			}
 			candidates = append(candidates, filepath.Join(root, ref))
@@ -420,12 +331,12 @@ func (s fileScope) directoryDenial(root, path string) *fileFailure {
 		if failure := s.denial(name); failure != nil {
 			return failure
 		}
-		if s.atOrAboveHome(name) {
+		if s.AtOrAboveHome(name) {
 			return scopeFailure()
 		}
 	}
-	actualRoot := filePathForms(root).physical
-	actual := filePathForms(path).physical
+	actualRoot := platform.FilePathForms(root).Physical
+	actual := platform.FilePathForms(path).Physical
 	if failure := s.openedDenial(root, actualRoot); failure != nil {
 		return failure
 	}

@@ -29,16 +29,17 @@ type Snapshot struct {
 }
 
 type SnapshotRow struct {
-	SessionID  string  `json:"sessionId"`
-	Title      string  `json:"title"`
-	Group      string  `json:"group,omitempty"`
-	Running    bool    `json:"running"`
-	Awaiting   bool    `json:"awaiting"`
-	Unread     bool    `json:"unread,omitempty"`
-	StatusDot  *string `json:"statusDot"`
-	IsArchived bool    `json:"isArchived,omitempty"`
-	CWD        string  `json:"cwd,omitempty"`
-	State      string  `json:"state,omitempty"`
+	SessionID      string  `json:"sessionId"`
+	Title          string  `json:"title"`
+	Group          string  `json:"group,omitempty"`
+	Running        bool    `json:"running"`
+	ProcessCrashed bool    `json:"processCrashed,omitempty"`
+	Awaiting       bool    `json:"awaiting"`
+	Unread         bool    `json:"unread,omitempty"`
+	StatusDot      *string `json:"statusDot"`
+	IsArchived     bool    `json:"isArchived,omitempty"`
+	CWD            string  `json:"cwd,omitempty"`
+	State          string  `json:"state,omitempty"`
 	// Summary is what Claude Code wrote when the session's last turn ended (nil before one, or from an
 	// older Claude). Claude Desktop builds its own notices from it.
 	Summary *TurnSummary `json:"summary,omitempty"`
@@ -204,7 +205,7 @@ func (s *Snapshots) Refresh(ctx context.Context) error {
 			}
 		}
 		entry := SnapshotRow{
-			SessionID: row.ID, Title: row.Title, Group: group, Running: row.Running,
+			SessionID: row.ID, Title: row.Title, Group: group, Running: row.Running, ProcessCrashed: row.ProcessCrashed,
 			Awaiting: row.Awaiting, Unread: row.Unread, IsArchived: row.Archived, State: state, Summary: row.Summary,
 		}
 		if row.Status != "" {
@@ -261,6 +262,7 @@ type sidebarSnapshot struct {
 type sidebarRow struct {
 	ID, Title, Group, Status                     string
 	Running, Awaiting, Unread, Archived, Errored bool
+	ProcessCrashed                               bool
 	Summary                                      *TurnSummary `json:"-"`
 }
 

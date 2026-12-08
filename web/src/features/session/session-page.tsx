@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { asFailure, failureText } from '../../api/errors';
@@ -13,7 +13,7 @@ import { nextBox } from '../../domain/next-box';
 import { drafts } from '../../domain/drafts';
 import { tokens } from '../../domain/format';
 import { language } from '../../domain/prefs';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { starting } from '../../domain/panel';
 import { useCurrent } from '../../shell';
 import { Button, IconButton } from '../../ui/button';
@@ -86,12 +86,13 @@ function permission(meta: SlimSession | null, mode: SlimSession['permissionMode'
 }
 
 function Session({ id, deck, head, tools, aside, single, mainRef, headStart, headEnd, titleId, showSide }: SessionProps & HeaderSlots & { single?: boolean; mainRef?: Ref<HTMLElement> }) {
-  const cell = useCell(), focused = cell?.focused ?? true;
+  const cli = useContext(CLIBackend), cell = useCell(), focused = cell?.focused ?? true;
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
   const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
   const messages = log.data?.messages ?? NONE, going = useOutgoing(id).length, [answered, setAnswered] = useState('');
   const tail = messages.at(-1), extras = useExtras(id, !!meta?.running, `${messages.length}|${tail?.ts ?? ''}`);
   const s = permission(meta, extras.permissionMode);
+  const processCrashed = (log.data?.meta ?? meta)?.processCrashed;
   const asked = useMemo(() => nextBox(messages), [messages]), box = asked && asked.id !== answered && !going && !s?.running && !asking(live) ? asked : null;
   const suggestion = useSuggestion(s ?? null), [spent, setSpent] = useState<string | null>(null), wide = useWide();
   const paneKey = usePaneKey(id), { width, measure } = useCellWidth();
@@ -125,6 +126,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   if (coming) return wrap(<>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
   if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
   const last = messages.findLast(m => m.role === 'assistant' && !!m.text?.trim()), running = !!s?.running && !asking(live);
+  const logState = running ? 'run' : live?.approval || (cli && (s?.awaiting || s?.running || live?.question)) ? 'wait' : 'idle';
   const waiting = new Set(queue.map(i => i.text.replace(/\s+/g, ' ').trim().slice(0, 60)));
   const hide = (b: Block) => b.k === 'prompt' && b.queued && waiting.has(b.text.replace(/\s+/g, ' ').trim().slice(0, 60));   // it is in the queue below
   const focusInput = () => setTimeout(() => {
@@ -145,11 +147,12 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
       {header(s?.title ?? '', sub, s && head?.(s), parentLink)}
       <Banner inSession />
       {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div> : (
-        <Log id={id} state={running ? 'run' : live?.approval ? 'wait' : 'idle'} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt}>
+        <Log id={id} state={logState} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt}>
           {!running && !card && last && <div className="mb"><IconButton icon="copy" label={t('copy.label')} onClick={() => void copyText(last.text!).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }))} /><IconButton icon="reply" label={t('quote.label')} onClick={() => setQuote(last.text!)} /><ReadAloud reply={last.text!} /></div>}
           {box && <NextBox id={id} box={box} onSent={onSent} />}
           {!running && <Chips id={id} chips={extras.chips} />}
           <Outgoing id={id} />
+          {processCrashed && <div className="nt" role="status">{t('log.processCrashed')}</div>}
           {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
         </Log>
       )}

@@ -22,6 +22,7 @@ type command struct {
 }
 
 type initialization struct {
+	fastStatus
 	Models []struct {
 		ResolvedModel string `json:"resolvedModel"`
 	} `json:"models"`
@@ -45,9 +46,11 @@ type pendingPermission struct {
 }
 
 type event struct {
+	fastStatus
 	Type       string          `json:"type"`
 	Subtype    string          `json:"subtype"`
 	UUID       string          `json:"uuid"`
+	SessionID  string          `json:"session_id"`
 	IsReplay   bool            `json:"isReplay"`
 	RequestID  string          `json:"request_id"`
 	Message    json.RawMessage `json:"message"`
@@ -55,10 +58,9 @@ type event struct {
 	Model      string          `json:"model"`
 	Mode       string          `json:"permissionMode"`
 	Suggestion string          `json:"suggestion"`
-	ModelUsage map[string]struct {
-		ContextWindow int64 `json:"contextWindow"`
-	} `json:"modelUsage"`
-	Request struct {
+	RateLimits planRates       `json:"rate_limits"`
+	RateLimit  rateLimitInfo   `json:"rate_limit_info"`
+	Request    struct {
 		Subtype     string           `json:"subtype"`
 		ToolName    string           `json:"tool_name"`
 		ToolUseID   string           `json:"tool_use_id"`
@@ -72,8 +74,9 @@ type event struct {
 }
 
 type userMessage struct {
-	uuid string
-	body any
+	uuid     string
+	body     any
+	heldOnly bool // After a hard stop, require an explicit Send now.
 }
 
 func uuid() string {
@@ -120,6 +123,22 @@ func (p *process) user(ctx context.Context, msg userMessage) error {
 }
 
 func (p *process) control(ctx context.Context, budget time.Duration, request map[string]any, out any) error {
+	raw, err := p.request(ctx, budget, request)
+	if err == nil && out != nil {
+		err = json.Unmarshal(raw, out)
+	}
+	return err
+}
+
+type controlRejection struct {
+	subtype, message string
+}
+
+func (e *controlRejection) Error() string {
+	return fmt.Sprintf("Claude Code %s: %s", e.subtype, e.message)
+}
+
+func (p *process) request(ctx context.Context, budget time.Duration, request map[string]any) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	id := uuid()
@@ -133,21 +152,19 @@ func (p *process) control(ctx context.Context, budget time.Duration, request map
 		p.waitMu.Unlock()
 	}()
 	if err := p.write(ctx, map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
-		return err
+		return nil, err
 	}
 	select {
 	case r := <-reply:
 		if r.Subtype != "success" {
-			return fmt.Errorf("Claude Code %s: %s", request["subtype"], r.Error)
+			subtype, _ := request["subtype"].(string)
+			return nil, &controlRejection{subtype, r.Error}
 		}
-		if out != nil {
-			return json.Unmarshal(r.Response, out)
-		}
-		return nil
+		return r.Response, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	case <-p.exited:
-		return errors.New("Claude Code process exited")
+		return nil, errors.New("Claude Code process exited")
 	}
 }
 

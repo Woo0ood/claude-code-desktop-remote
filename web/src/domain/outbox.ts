@@ -1,12 +1,13 @@
 // Messages on their way to the computer. Each is stored before it is sent and leaves only when the server says it
-// reached Claude. Every try carries the same cmid and the server types a cmid once, so a lost answer cannot become a
-// second send. The storage key and fields are compatible with previously saved outboxes.
+// reached Claude. A cmid deduplicates sends, and a manual retry names the failed job it replaces.
+// The storage key and fields are compatible with previously saved outboxes.
 import { asFailure } from '../api/errors';
 import type { Message, SendResult } from '../api/types';
 
 export type OutItem = {
   cmid: string; sid: string; text: string; atts: string[]; at: number; tries: number; next: number; error: string;
   state: 'new' | 'sending' | 'accepted' | 'waiting' | 'stuck'; jobId?: string | null; acceptedAt?: number; pcFail?: number;
+  retryJobId?: string | null; // null means a manual retry needs to check which job failed
   after?: string;    // the newest entry the session showed when this was first sent, by the computer's clock
   twin?: boolean;    // the same words were sent from here just before, so seeing them proves nothing
 };
@@ -20,13 +21,18 @@ type Deps = {
 };
 export interface Outbox {
   add(sid: string, text: string, atts?: string[]): OutItem;
-  retry(cmid: string): void; remove(cmid: string): void; wake(): void;
+  retry(cmid: string, manual?: boolean): void; remove(cmid: string): void; wake(): void;
   onResult(r: SendResult): void; seen(sid: string, messages: Message[]): void;
   list(sid?: string): OutItem[]; subscribe(fn: () => void): () => void; dispose(): void;
 }
 
 const HARD_MS = 35000, ASK_AFTER_MS = 45000, MAX_REFUSED = 3;
 export const blockedByDialog = (error?: string | null): boolean => error?.includes('blocked-by-dialog') === true;
+const permanentErrors = new Set([
+  'BAD_CLIENT', 'BAD_CWD', 'BRIDGE_REJECTED', 'DESKTOP_INTERFACE_UNAVAILABLE', 'EMPTY_MESSAGE',
+  'INVALID_ATTACHMENT', 'NO_SUCH_MESSAGE', 'NO_SUCH_SESSION', 'SESSION_ACTIVE_ELSEWHERE', 'TEXT_TOO_LONG',
+]);
+export const needsManualRetry = (i: OutItem): boolean => i.state === 'stuck' || (i.state === 'waiting' && permanentErrors.has(i.error));
 const pause = (n: number, cap: number) => Math.min(cap, 3000 * 2 ** Math.max(0, n - 1));
 const flat = (s: string | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim();
 /** The part that tells one message from another. Replies quote the same start, so there it is the end. */
@@ -70,16 +76,22 @@ export function createOutbox(d: Deps): Outbox {
 
   function failed(i: OutItem, code: string, how: 'connection' | 'restarting' | 'refused'): void {
     const now = Date.now();
-    if (how === 'refused') {
+    if (permanentErrors.has(code)) {
+      refused(i, code);
+    } else if (how === 'refused') {
       const pcFail = (i.pcFail ?? 0) + 1;
       patch(i.cmid, { pcFail, error: code, state: pcFail >= MAX_REFUSED ? 'stuck' : 'waiting', next: now + pause(pcFail * 3, 60000) });
     } else patch(i.cmid, { error: code, state: 'waiting', next: now + (how === 'restarting' ? 10000 : pause(i.tries, 20000)) });
   }
+  function refused(i: OutItem, code: string, jobId = i.jobId): void {
+    patch(i.cmid, { error: code.split(':', 1)[0]!, state: 'stuck', next: 0, jobId, retryJobId: undefined });
+  }
   function onResult(r: SendResult): void {
     load();
     const i = items.find(x => (r.cmid ? x.cmid === r.cmid : !!r.jobId && x.jobId === r.jobId));
-    if (!i) return;
-    if (r.ok) drop(i.cmid); else failed(i, r.error ?? 'refused', 'refused');
+    if (!i || i.retryJobId === null) return;
+    if (r.jobId && (r.jobId === i.retryJobId || (i.retryJobId === undefined && i.jobId && r.jobId !== i.jobId))) return;
+    if (r.ok) drop(i.cmid); else refused(i, r.error ?? 'refused', r.jobId);
     void flush();
   }
   const within = <V,>(p: Promise<V>) => { let t: ReturnType<typeof setTimeout>; return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error('hung')), HARD_MS); })]).finally(() => clearTimeout(t)); };
@@ -90,20 +102,35 @@ export function createOutbox(d: Deps): Outbox {
     const after = i.after ?? (i.tries ? undefined : newest(i.sid));
     patch(i.cmid, { state: 'sending', tries: i.tries + 1, ...(after === undefined ? {} : { after }) }); inFlight.add(i.cmid);
     try {
+      if (i.retryJobId === null) {
+        const s = await within(d.status(i.cmid));
+        if (gone) return false;
+        load();
+        if (items.find(x => x.cmid === i.cmid)?.state !== 'sending') return true;
+        if (s.result?.ok) { drop(i.cmid); return true; }
+        i = { ...i, retryJobId: s.done ? s.result?.jobId ?? undefined : undefined };
+        patch(i.cmid, { retryJobId: i.retryJobId });
+      }
       const r = await within(d.post({ ...i, tries: i.tries + 1 }));
       if (gone) return false;
-      if (r.already) { if (!r.result || r.result.ok) drop(i.cmid); else failed(i, r.result.error ?? 'refused', 'refused'); return true; }
+      if (r.already) { if (!r.result || r.result.ok) drop(i.cmid); else refused(i, r.result.error ?? 'refused', r.result.jobId); return true; }
       load();
       // A duplicate may have been admitted by the page we just reloaded.
       // Its result goes to that page's stream, so ask for it now.
       if (items.find(x => x.cmid === i.cmid)?.state === 'sending') {
-        patch(i.cmid, { state: 'accepted', jobId: r.jobId ?? null, acceptedAt: r.again ? 0 : Date.now(), error: '', next: 0 });
+        patch(i.cmid, { state: 'accepted', jobId: r.jobId ?? null, acceptedAt: r.again ? 0 : Date.now(), error: '', next: 0, retryJobId: undefined });
       }
       return true;
     } catch (e) {
       if (gone) return false;
+      load();
+      if (items.find(x => x.cmid === i.cmid)?.state !== 'sending') return true;
       const f = asFailure(e), hung = e instanceof Error && e.message === 'hung';
       const code = blockedByDialog(f.code) || blockedByDialog(f.detail) ? 'blocked-by-dialog' : f.code ?? f.kind;
+      if (f.data?.failed === true) {
+        refused(i, code, typeof f.data.jobId === 'string' ? f.data.jobId : undefined);
+        return true;
+      }
       const how = f.code === 'DESKTOP_RESTARTING' ? 'restarting' : hung || f.kind !== 'refused' ? 'connection' : 'refused';
       failed({ ...i, tries: i.tries + 1 }, hung ? 'timeout' : code, how);
       return how === 'refused';
@@ -114,14 +141,14 @@ export function createOutbox(d: Deps): Outbox {
     if (arrived(i)) return drop(i.cmid);
     try {
       const s = await within(d.status(i.cmid));
-      if (s.known && s.done && s.result) { if (s.result.ok) drop(i.cmid); else failed(i, s.result.error ?? 'refused', 'refused'); }
+      if (s.known && s.done && s.result) { if (s.result.ok) drop(i.cmid); else refused(i, s.result.error ?? 'refused', s.result.jobId); }
       else if (s.known && s.running) {
         const now = Date.now();
         const recovering = i.acceptedAt === 0 && now - i.at < ASK_AFTER_MS;
         patch(i.cmid, { next: now + (recovering ? 1000 : 15000) });
       }
       else if (arrived(i)) drop(i.cmid);
-      else patch(i.cmid, { state: 'waiting', next: 0 });
+      else patch(i.cmid, { state: 'waiting', next: 0, jobId: undefined });
     } catch { patch(i.cmid, { next: Date.now() + 12000 }); }
   }
   async function work(): Promise<void> {
@@ -132,7 +159,7 @@ export function createOutbox(d: Deps): Outbox {
       load();
       const heads = new Map<string, OutItem>(); for (const i of items) if (!heads.has(i.sid)) heads.set(i.sid, i);
       const now = Date.now(), all = [...heads.values()].filter(i => !inFlight.has(i.cmid));
-      const due = all.filter(i => ['new', 'waiting', 'sending'].includes(i.state) && now >= (i.next || 0));
+      const due = all.filter(i => ['new', 'waiting', 'sending'].includes(i.state) && !needsManualRetry(i) && now >= (i.next || 0));
       const old = all.filter(i => i.state === 'accepted' && now - (i.acceptedAt ?? 0) > ASK_AFTER_MS && now >= (i.next || 0));
       if (!due.length && !old.length) return;
       const reached = await Promise.all([...due.map(send), ...old.map(i => ask(i).then(() => true))]);
@@ -152,7 +179,7 @@ export function createOutbox(d: Deps): Outbox {
     clearTimeout(timer);
     load();
     const heads = new Map<string, OutItem>(); for (const i of items) if (!heads.has(i.sid)) heads.set(i.sid, i);
-    const at = [...heads.values()].filter(i => i.state !== 'stuck').map(i => (i.state === 'accepted' ? Math.max((i.acceptedAt ?? 0) + ASK_AFTER_MS + 1, i.next || 0) : i.next || 0));
+    const at = [...heads.values()].filter(i => !needsManualRetry(i)).map(i => (i.state === 'accepted' ? Math.max((i.acceptedAt ?? 0) + ASK_AFTER_MS + 1, i.next || 0) : i.next || 0));
     if (at.length) timer = setTimeout(() => void flush(), Math.max(mine ? 250 : 1500, Math.min(...at) - Date.now()));
   }
 
@@ -166,7 +193,13 @@ export function createOutbox(d: Deps): Outbox {
       items.push(i); save(); void flush();
       return i;
     },
-    retry(cmid) { patch(cmid, { state: 'waiting', next: 0, pcFail: 0, error: '' }); void flush(); },
+    retry(cmid, manual = true) {
+      load();
+      const i = items.find(x => x.cmid === cmid);
+      if (!i || (i.state !== 'waiting' && i.state !== 'stuck')) return;
+      patch(cmid, { state: 'waiting', next: 0, pcFail: 0, error: '', ...(manual ? { retryJobId: i.retryJobId ?? null } : {}) });
+      void flush();
+    },
     remove(cmid) { drop(cmid); void flush(); },
     wake() {
       load(); let n = 0;

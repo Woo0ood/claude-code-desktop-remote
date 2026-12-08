@@ -46,8 +46,9 @@ func ValidCLIIdleMinutes(minutes int) bool { return minutes >= 1 && minutes <= 1
 
 // CLISettings configures the managed Claude Code processes.
 type CLISettings struct {
-	Command     string `json:"command"`
-	IdleMinutes int    `json:"idleMinutes"`
+	Command           string `json:"command"`
+	IdleMinutes       int    `json:"idleMinutes"`
+	ImportSDKSessions bool   `json:"importSdkSessions"`
 }
 
 type Config struct {
@@ -112,7 +113,7 @@ func LoadWithBackend(backend *string) (*Config, error) {
 			ClaudeConfigDir: p.ClaudeConfigDir(),
 		},
 	}
-	if err := store.ReadJSON(filepath.Join(home, "settings.json"), &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := store.ReadJSON(SettingsPath(home), &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 
@@ -182,23 +183,19 @@ func SaveSettings(home string, patch map[string]any) error {
 }
 
 // SaveAdminSettings applies a single settings update, merging the supplied cli and remote fields.
-func SaveAdminSettings(home string, patch map[string]any, publicURL, command *string, idleMinutes *int) error {
+func SaveAdminSettings(home string, patch map[string]any, publicURL *string, cli map[string]any) error {
 	nested := make(map[string]map[string]any)
 	if publicURL != nil {
 		nested["remote"] = map[string]any{"publicUrl": *publicURL}
 	}
-	if command != nil || idleMinutes != nil {
-		cli := make(map[string]any)
-		if command != nil {
-			cli["command"] = *command
-		}
-		if idleMinutes != nil {
-			cli["idleMinutes"] = *idleMinutes
-		}
+	if len(cli) != 0 {
 		nested["cli"] = cli
 	}
 	return saveSettings(home, patch, nested)
 }
+
+// SettingsPath is the file used to load and save settings in the data directory.
+func SettingsPath(home string) string { return filepath.Join(home, "settings.json") }
 
 // Serialize the read-modify-write, including merges with keys this version does not use.
 var settingsMu sync.Mutex
@@ -209,7 +206,7 @@ func saveSettings(home string, patch map[string]any, nested map[string]map[strin
 	}
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
-	path := filepath.Join(home, "settings.json")
+	path := SettingsPath(home)
 	settings := map[string]json.RawMessage{}
 	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -289,7 +286,7 @@ func NormalizePublicURL(raw string) (string, error) {
 
 // SavePublicURL sets remote.publicUrl in settings.json and keeps every other key, inside remote too.
 func SavePublicURL(home, publicURL string) error {
-	return SaveAdminSettings(home, nil, &publicURL, nil, nil)
+	return SaveAdminSettings(home, nil, &publicURL, nil)
 }
 
 const WindowsPushOrigin = "https://wns2-*.notify.windows.com"

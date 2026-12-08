@@ -106,7 +106,7 @@ export function stepsSummary(steps: Step[], t: T, lang: string): string {
   const english = lang.startsWith('en');
   const parts = order.map((id, i) => { const p = phrase(id, groups.get(id)!); return english && i > 0 ? p.charAt(0).toLowerCase() + p.slice(1) : p; });
   let line = new Intl.ListFormat(lang, { type: 'conjunction' }).format(parts);
-  const failed = steps.filter(s => s.error).length, running = steps.filter(s => !s.done).length;
+  const failed = steps.filter(s => s.error || s.stopped).length, running = steps.filter(s => !s.done && !s.stopped).length;
   if (failed) line += say('sum.sep') + say('sum.failed', { count: failed });
   if (running) line += say('sum.sep') + say('sum.running', { count: running });
   return line;

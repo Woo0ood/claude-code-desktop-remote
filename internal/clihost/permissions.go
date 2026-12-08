@@ -8,6 +8,21 @@ import (
 	"strings"
 )
 
+func allowRuleSuggestions(suggestions []map[string]any) []map[string]any {
+	updates := []map[string]any{}
+	for _, suggestion := range suggestions {
+		if suggestion["type"] == "addRules" && suggestion["behavior"] == "allow" {
+			updates = append(updates, suggestion)
+		}
+	}
+	return updates
+}
+
+func (p pendingPermission) clientView() pendingPermission {
+	p.Suggestions = allowRuleSuggestions(p.Suggestions)
+	return p
+}
+
 func (m *Manager) respond(ctx context.Context, id string, args []any) string {
 	var expected pendingPermission
 	var patch map[string]any
@@ -24,7 +39,7 @@ func (m *Manager) respond(ctx context.Context, id string, args []any) string {
 	m.mu.Lock()
 	i := slices.IndexFunc(s.pending, func(p pendingPermission) bool { return p.RequestID == expected.RequestID })
 	p := s.proc
-	if i < 0 || p == nil || p.stopping() || !reflect.DeepEqual(s.pending[i], expected) {
+	if i < 0 || p == nil || p.stopping() || !reflect.DeepEqual(s.pending[i].clientView(), expected) {
 		m.mu.Unlock()
 		return "changed"
 	}
@@ -76,11 +91,9 @@ func permissionResponse(p pendingPermission, decision string, patch map[string]a
 		return response, mode
 	}
 	if decision == "always" {
-		updates := []map[string]any{}
-		for _, suggestion := range p.Suggestions {
-			if suggestion["type"] == "addRules" {
-				updates = append(updates, suggestion)
-			}
+		updates := allowRuleSuggestions(p.Suggestions)
+		if len(updates) == 0 {
+			return nil, ""
 		}
 		response["updatedPermissions"] = updates
 	}

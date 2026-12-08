@@ -718,7 +718,8 @@ func (a *ControlsAPI) changeFast(ctx context.Context, id string, want bool) (map
 	}
 	report(before)
 	optedIn := before.on() || (before.Reason != nil && *before.Reason != "sdk_opt_in_required")
-	if optedIn == want && before.on() == want {
+	host, _ := a.reader.(interface{ UsesHost() bool })
+	if (host == nil || !host.UsesHost()) && optedIn == want && before.on() == want {
 		fields["confirmed"], fields["unchanged"] = true, true
 		return fields, nil
 	}
@@ -745,7 +746,7 @@ func (a *ControlsAPI) changeFast(ctx context.Context, id string, want bool) (map
 		}
 		if row := next.Sessions[handle]; err == nil && row.State != nil {
 			after = row
-			if row.on() == want || fastStateChanged(before, row) {
+			if row.on() == want || fastStateChanged(before, row) || (want && row.blocked()) {
 				break
 			}
 		}

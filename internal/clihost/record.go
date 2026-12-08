@@ -8,31 +8,68 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"ccdr/internal/store"
 )
 
 type record struct {
-	SessionID        string           `json:"sessionId"`
-	CLISessionID     string           `json:"cliSessionId"`
-	Title            string           `json:"title"`
-	TitleSource      string           `json:"titleSource"`
-	CWD              string           `json:"cwd"`
-	OriginCWD        string           `json:"originCwd"`
-	Model            string           `json:"model"`
-	Effort           string           `json:"effort"`
-	PermissionMode   string           `json:"permissionMode"`
-	CreatedAt        int64            `json:"createdAt"`
-	LastActivityAt   int64            `json:"lastActivityAt"`
-	IsArchived       bool             `json:"isArchived"`
-	CompletedTurns   int              `json:"completedTurns"`
-	LastAssistant    string           `json:"lastAssistantUUID"`
-	PromptSuggestion string           `json:"promptSuggestion"`
-	PostTurnSummary  *turnSummary     `json:"postTurnSummary"`
-	AdditionalDirs   []string         `json:"additionalDirectories,omitempty"`
-	Imported         bool             `json:"imported,omitempty"`
-	ContextWindows   map[string]int64 `json:"contextWindows,omitempty"`
+	SessionID        string         `json:"sessionId"`
+	CLISessionID     string         `json:"cliSessionId"`
+	Title            string         `json:"title"`
+	TitleSource      string         `json:"titleSource"`
+	CWD              string         `json:"cwd"`
+	OriginCWD        string         `json:"originCwd"`
+	Model            string         `json:"model"`
+	Effort           string         `json:"effort"`
+	PermissionMode   string         `json:"permissionMode"`
+	CreatedAt        int64          `json:"createdAt"`
+	LastActivityAt   int64          `json:"lastActivityAt"`
+	IsArchived       bool           `json:"isArchived"`
+	TurnStopped      bool           `json:"turnStopped,omitempty"`
+	CompletedTurns   int            `json:"completedTurns"`
+	LastAssistant    string         `json:"lastAssistantUUID"`
+	PromptSuggestion string         `json:"promptSuggestion"`
+	PostTurnSummary  *turnSummary   `json:"postTurnSummary"`
+	AdditionalDirs   []string       `json:"additionalDirectories,omitempty"`
+	Imported         bool           `json:"imported,omitempty"`
+	ImportEntrypoint string         `json:"importEntrypoint,omitempty"`
+	ContextUsage     *contextUsage  `json:"contextUsage,omitempty"`
+	Connectors       []connector    `json:"connectors"`
+	Branch           string         `json:"branch,omitempty"`
+	PRs              []repositoryPR `json:"prs,omitempty"`
+	ForkedFrom       string         `json:"forkedFromSessionId,omitempty"`
+	ForkResumeID     string         `json:"forkResumeId,omitempty"`
+	ForkResumeAt     string         `json:"forkResumeAt,omitempty"`
+	RewindHistory    []rewindEdge   `json:"rewindHistory,omitempty"`
+}
+
+type rewindEdge struct {
+	Parent              string `json:"parent"`
+	Child               string `json:"child"`
+	ForkPoint           string `json:"forkPoint"`
+	At                  int64  `json:"at"`
+	FilesRestoredPartly bool   `json:"filesRestoredPartly,omitempty"`
+}
+
+func (r record) activeCLI() string {
+	if n := len(r.RewindHistory); n != 0 {
+		return r.RewindHistory[n-1].Child
+	}
+	return r.CLISessionID
+}
+
+func (r record) ownsCLI(id string) bool {
+	return r.SessionID == "local_"+id || r.CLISessionID == id ||
+		slices.ContainsFunc(r.RewindHistory, func(edge rewindEdge) bool {
+			return edge.Parent == id || edge.Child == id
+		})
+}
+
+func (r record) validIdentity() bool {
+	root, ok := strings.CutPrefix(r.SessionID, "local_")
+	return ok && validUUID(root) && validUUID(r.CLISessionID) && validUUID(r.activeCLI())
 }
 
 type turnSummary struct {
@@ -57,7 +94,7 @@ func validUUID(id string) bool {
 }
 
 func (r record) save(dir string) error {
-	if !validUUID(r.CLISessionID) || r.SessionID != "local_"+r.CLISessionID {
+	if !r.validIdentity() {
 		return fmt.Errorf("invalid CLI session identity %q", r.SessionID)
 	}
 	return store.WriteJSON(filepath.Join(dir, r.SessionID+".json"), r)
@@ -78,7 +115,7 @@ func loadRecords(dir string, logger *log.Logger) ([]record, error) {
 		}
 		var r record
 		err := store.ReadJSON(filepath.Join(dir, entry.Name()), &r)
-		if err != nil || !validUUID(r.CLISessionID) || r.SessionID != "local_"+r.CLISessionID ||
+		if err != nil || !r.validIdentity() ||
 			r.SessionID+".json" != entry.Name() || !filepath.IsAbs(r.CWD) {
 			logger.Printf("skip CLI record %s: invalid session record (%v)", entry.Name(), err)
 			continue

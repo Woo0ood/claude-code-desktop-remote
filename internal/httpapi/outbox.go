@@ -209,11 +209,20 @@ func (b *outbox) get(id string) (outboxEntry, <-chan struct{}) {
 	return b.entries[i], b.changed
 }
 
-func (b *outbox) add(e outboxEntry) (outboxEntry, bool, error) {
+func (e outboxEntry) canRetry(jobID string) bool {
+	return jobID != "" && e.JobID == jobID && e.State == "failed" && !e.Accepted && e.Result != nil && !e.Result.OK
+}
+
+func (b *outbox) add(e outboxEntry, retryJobID string) (outboxEntry, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if existing, ok := b.lookupLocked(e.Origin, e.CMID); ok {
-		return existing, true, nil
+	key := sendKey{e.Origin.DeviceID, e.CMID}
+	i, exists := b.dedup[key]
+	if exists && !b.entries[i].canRetry(retryJobID) {
+		return b.entries[i], true, nil
+	}
+	if !exists && retryJobID != "" {
+		return outboxEntry{}, false, &sendProblem{404, "NO_SUCH_MESSAGE"}
 	}
 	pending := 0
 	for _, entry := range b.entries {
@@ -225,7 +234,14 @@ func (b *outbox) add(e outboxEntry) (outboxEntry, bool, error) {
 		return outboxEntry{}, false, &sendProblem{429, "OUTBOX_FULL"}
 	}
 	e.Version = 1
-	return e, false, b.commitLocked(append(slices.Clone(b.entries), e))
+	next := slices.Clone(b.entries)
+	if exists {
+		// Keep the outbox identity and invalidate any snapshots of the previous attempt.
+		// A retry joins the queue after messages admitted in the meantime.
+		e.ID, e.Version = next[i].ID, next[i].Version+1
+		next = slices.Delete(next, i, i+1)
+	}
+	return e, false, b.commitLocked(append(next, e))
 }
 
 var errOutboxChanged = errors.New("outbox record changed")

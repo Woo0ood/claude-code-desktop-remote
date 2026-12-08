@@ -3,7 +3,7 @@ import type { Message } from '../../api/types';
 import { toBlocks, toolKind, type Block, type Step } from '../../domain/blocks';
 import { language } from '../../domain/prefs';
 import { stepsSummary, stepVerb } from '../../domain/steps-summary';
-import { useT, type T } from '../../i18n';
+import { CLIBackend, useT, type T } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { Spark } from '../../ui/spark';
 import { AttachedFiles, splitAttachments } from '../attach/sent';
@@ -22,7 +22,7 @@ const State = createContext<LogState>('run'), Session = createContext('');
 const WidgetPrompt = createContext<((text: string) => void) | undefined>(undefined);
 
 function StepRow({ s }: { s: Step }) {
-  const t = useT(), [open, setOpen] = useState(false), id = useContext(Session), state = useContext(State), now = !s.done && state === 'run';
+  const t = useT(), [open, setOpen] = useState(false), id = useContext(Session), state = useContext(State), now = !s.done && !s.stopped && state === 'run';
   const label = s.done && !toolKind(s.tool) ? stepVerb(s, t) ?? toolName(s.tool, t) : toolName(s.tool, t, now);
   const line = <>{now ? <Spark /> : <i />}<b>{s.done || now ? label : state === 'wait' ? t('live.waiting') : t('log.unfinished')}</b><span className="mono one">{s.meta}</span>{s.error && <span className="dim">{t('log.failed')}</span>}</>;
   if (!s.output && !(s.id && id)) return <div className={s.done || now ? 'st' : 'st no'}>{line}</div>;
@@ -70,6 +70,7 @@ const One = memo(({ b }: { b: Block }) => {
 }, (a, b) => a.b.key === b.b.key && JSON.stringify(a.b) === JSON.stringify(b.b));
 
 export function Blocks({ messages, hide, state = 'run', id = '', onWidgetPrompt }: { state?: LogState; id?: string; messages: Message[]; hide?: (b: Block) => boolean; onWidgetPrompt?: (text: string) => void }) {
-  const blocks = useMemo(() => toBlocks(messages), [messages]);
+  const cliIdle = useContext(CLIBackend) && state === 'idle';
+  const blocks = useMemo(() => toBlocks(messages, cliIdle), [messages, cliIdle]);
   return <Session.Provider value={id}><State.Provider value={state}><WidgetPrompt.Provider value={onWidgetPrompt}>{blocks.filter(b => !hide?.(b)).map(b => <div key={b.key} data-key={b.key}><One b={b} /></div>)}</WidgetPrompt.Provider></State.Provider></Session.Provider>;
 }

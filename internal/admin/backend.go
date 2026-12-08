@@ -3,10 +3,16 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"ccdr/internal/config"
@@ -19,12 +25,16 @@ type BackendControl struct {
 	CLI      func() config.CLISettings
 	ProbeCLI func(context.Context, string) (string, error)
 	Restart  func()
+
+	probeMu      sync.Mutex
+	lastCLIError string
 }
 
 type cliStatus struct {
 	Command   string `json:"command"`
 	Connected bool   `json:"connected"`
 	Version   string `json:"version,omitempty"`
+	Missing   string `json:"missing,omitempty"`
 }
 
 func checkCLIVersion(ctx context.Context, probe func(context.Context, string) (string, error), command string) (string, error) {
@@ -37,7 +47,28 @@ func (c *BackendControl) cliStatus(ctx context.Context) cliStatus {
 	command := c.CLI().Command
 	version, err := checkCLIVersion(ctx, c.ProbeCLI, command)
 	version = strings.TrimSuffix(strings.TrimSpace(version), " (Claude Code)")
-	return cliStatus{Command: command, Connected: err == nil, Version: version}
+	status := cliStatus{Command: command, Connected: err == nil, Version: version}
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		status.Missing = "path"
+		if !strings.ContainsRune(command, filepath.Separator) {
+			status.Missing = "path-search"
+		}
+	}
+	var diagnostic string
+	if err != nil && ctx.Err() == nil {
+		raw := errors.Unwrap(err)
+		if raw == nil {
+			raw = err
+		}
+		diagnostic = raw.Error()
+	}
+	c.probeMu.Lock()
+	if diagnostic != "" && diagnostic != c.lastCLIError {
+		log.Printf("control page Claude Code probe: %s", diagnostic)
+	}
+	c.lastCLIError = diagnostic
+	c.probeMu.Unlock()
+	return status
 }
 
 type backendStatus struct {

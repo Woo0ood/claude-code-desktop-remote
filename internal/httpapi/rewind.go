@@ -154,21 +154,24 @@ func (a *RewindAPI) change(script string) http.HandlerFunc {
 				apiError(w, http.StatusConflict, "REWIND_RUNNING")
 				return
 			}
-			can, err := a.canRewindTo(ctx, input.ID, *input.UUID)
-			if err != nil {
-				rewindError(w, err)
-				return
-			}
-			if !can {
-				apiError(w, http.StatusConflict, "REWIND_UNAVAILABLE")
-				return
+			if !a.reader.UsesHost() {
+				can, err := a.canRewindTo(ctx, input.ID, *input.UUID)
+				if err != nil {
+					rewindError(w, err)
+					return
+				}
+				if !can {
+					apiError(w, http.StatusConflict, "REWIND_UNAVAILABLE")
+					return
+				}
 			}
 		}
 
 		var result struct {
-			Missing, Error string
-			Prefill        *string
-			SessionID      string
+			Missing, Error      string
+			Prefill             *string
+			SessionID           string
+			FilesRestoredPartly bool
 		}
 		args := []any{input.ID}
 		if script != "undo_rewind" {
@@ -198,10 +201,11 @@ func (a *RewindAPI) change(script string) http.HandlerFunc {
 
 		a.refresh(ctx)
 		writeDiscoveryJSON(w, http.StatusOK, struct {
-			OK        bool    `json:"ok"`
-			Prefill   *string `json:"prefill,omitempty"`
-			SessionID string  `json:"sessionId,omitempty"`
-		}{true, result.Prefill, result.SessionID})
+			OK                  bool    `json:"ok"`
+			Prefill             *string `json:"prefill,omitempty"`
+			SessionID           string  `json:"sessionId,omitempty"`
+			FilesRestoredPartly bool    `json:"filesRestoredPartly,omitempty"`
+		}{true, result.Prefill, result.SessionID, result.FilesRestoredPartly})
 	}
 }
 

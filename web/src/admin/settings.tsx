@@ -1,11 +1,12 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Failure } from '../api/errors';
-import { failureText } from '../api/errors';
+import { asFailure, failureText } from '../api/errors';
 import { useT } from '../i18n';
 import { Switch } from '../ui/controls';
 import { keys, read, write, type BackendStatus, type CDPStatus, type NewSession, type Settings, type SettingsPatch } from './api';
 import { Connection } from './backend';
-import { PageHead, Problem, Section, Skeleton, useAutoSave } from './ui';
+import { PageHead, Problem, Section, Skeleton, useAutoSave, useSavedFlash } from './ui';
 
 const efforts = [
   ['', 'admin.effort.follow'], ['low', 'effort.low'], ['medium', 'effort.medium'],
@@ -14,15 +15,21 @@ const efforts = [
 
 function useSettingsWriter() {
   const cache = useQueryClient();
-  return async (patch: SettingsPatch) => {
+  const { mutateAsync } = useMutation({ scope: { id: 'admin-settings' }, mutationFn: async (patch: SettingsPatch) => {
     const next = await write<Settings>('/settings', patch);
     await cache.cancelQueries({ queryKey: keys.settings });
     cache.setQueryData(keys.settings, next);
     if (patch.cli?.command !== undefined) {
       void cache.invalidateQueries({ queryKey: keys.backend });
+    }
+    if (patch.cli?.command !== undefined || patch.cli?.importSdkSessions !== undefined) {
       void cache.invalidateQueries({ queryKey: keys.overview });
     }
-  };
+    if (patch.cli?.importSdkSessions !== undefined) {
+      void cache.invalidateQueries({ queryKey: keys.sessions });
+    }
+  } });
+  return mutateAsync;
 }
 
 function useDescribe(invalidKey: string, invalidCode: string) {
@@ -156,17 +163,50 @@ function IdleGate({ value }: { value: number }) {
   </Row>;
 }
 
-function Toggle({ s, name, label, desc }: { s: Settings; name: 'enabled' | 'awaiting' | 'done'; label: string; desc?: string }) {
-  const save = useSettingsWriter();
+function SettingSwitch({ value, save, label, desc, disabled }: {
+  value: boolean; save: (on: boolean) => Promise<void>; label: string; desc?: string; disabled?: boolean;
+}) {
   const t = useT();
-  const field = useAutoSave(s.notifications[name], async on => { await save({ notifications: { [name]: on } }); }, f => failureText(f, t));
+  const [draft, setDraft] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+  const [flash, showFlash] = useSavedFlash();
+  const latest = useRef<boolean | null>(null);
+  const saving = useRef(false);
+  const change = async (on: boolean) => {
+    latest.current = on;
+    setDraft(on);
+    setError('');
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      while (latest.current !== null) {
+        const next: boolean = latest.current;
+        latest.current = null;
+        try {
+          await save(next);
+          if (latest.current === next) latest.current = null;
+          if (latest.current === null) {
+            setDraft(null);
+            showFlash();
+          }
+        } catch (e) {
+          if (latest.current === null) setError(failureText(asFailure(e), t));
+        }
+      }
+    } finally { saving.current = false; }
+  };
   return <Row label={label} desc={desc}>
     <div className="ctl-col"><div className="ctl">
-      {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
-      <Switch label={label} on={field.value} disabled={field.busy || (name !== 'enabled' && !s.notifications.enabled)}
-        onChange={on => { field.set(on); void field.commit(on); }} />
-    </div>{field.error && <div className="field-error">{field.error}</div>}</div>
+      {flash && draft === null && <span className="saved">{t('admin.settings.saved')}</span>}
+      <Switch label={label} on={draft ?? value} disabled={disabled} onChange={on => void change(on)} />
+    </div>{error && <div className="field-error">{error}</div>}</div>
   </Row>;
+}
+
+function Toggle({ s, name, label, desc }: { s: Settings; name: 'enabled' | 'awaiting' | 'done'; label: string; desc?: string }) {
+  const save = useSettingsWriter();
+  return <SettingSwitch value={s.notifications[name]} save={on => save({ notifications: { [name]: on } })}
+    label={label} desc={desc} disabled={name !== 'enabled' && !s.notifications.enabled} />;
 }
 
 function NewSessionField({ s, part, label, desc }: { s: Settings; part: keyof NewSession; label: string; desc?: string }) {
@@ -198,12 +238,13 @@ function NewSessionField({ s, part, label, desc }: { s: Settings; part: keyof Ne
 
 export function SettingsPage() {
   const t = useT();
+  const save = useSettingsWriter();
   const connection = useQuery({ queryKey: keys.backend, queryFn: read<BackendStatus>('/backend'), refetchInterval: 4000 });
   const settings = useQuery({ queryKey: keys.settings, queryFn: read<Settings>('/settings') });
   const s = settings.data;
   const backend = connection.data?.active;
   return <div className="col narrow">
-    <PageHead title={t('admin.nav.settings')} hint={t('admin.settings.hint')} />
+    <PageHead title={t('admin.nav.settings')} hint={s && t('admin.settings.hint', { path: s.settingsPath })} />
     {connection.isError && !connection.data
       ? <Problem text={t('admin.backend.failed')} retry={() => void connection.refetch()} />
       : <Connection status={connection.data} />}
@@ -211,7 +252,12 @@ export function SettingsPage() {
       <div className="panel rows">
         {backend === 'desktop' && <DebuggerPort />}
         {backend === 'desktop' && s && <IdleGate value={s.idleGateSeconds} />}
-        {backend === 'cli' && s && <><CLICommand settings={s} /><CLIIdle value={s.cli.idleMinutes} /></>}
+        {backend === 'cli' && s && <>
+          <CLICommand settings={s} />
+          <CLIIdle value={s.cli.idleMinutes} />
+          <SettingSwitch value={s.cli.importSdkSessions} label={t('admin.cli.importSdkSessions')}
+            save={on => save({ cli: { importSdkSessions: on } })} />
+        </>}
         {!s && <div className="item" aria-busy="true"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
       </div>
     </Section>}

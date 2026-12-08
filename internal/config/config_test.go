@@ -180,12 +180,12 @@ func TestLoadBackendSettings(t *testing.T) {
 	if err != nil || cfg.Backend != defaultBackend(runtime.GOOS) || cfg.BackendLock != "" || cfg.CLI != (CLISettings{Command: "claude", IdleMinutes: 30}) {
 		t.Fatalf("default backend config = %+v, %v", cfg, err)
 	}
-	if err := SaveSettings(dir, map[string]any{"backend": "cli", "cli": map[string]any{"idleMinutes": 12}}); err != nil {
+	if err := SaveSettings(dir, map[string]any{"backend": "cli", "cli": map[string]any{"idleMinutes": 12, "importSdkSessions": true}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CCDR_CLAUDE_COMMAND", "/tmp/fake-claude")
 	cfg, err = Load()
-	if err != nil || cfg.Backend != BackendCLI || !cfg.CLICommandLocked || cfg.CLI != (CLISettings{Command: "/tmp/fake-claude", IdleMinutes: 12}) {
+	if err != nil || cfg.Backend != BackendCLI || !cfg.CLICommandLocked || cfg.CLI != (CLISettings{Command: "/tmp/fake-claude", IdleMinutes: 12, ImportSDKSessions: true}) {
 		t.Fatalf("CLI config = %+v, %v", cfg, err)
 	}
 	t.Setenv("CCDR_BACKEND", "cli")

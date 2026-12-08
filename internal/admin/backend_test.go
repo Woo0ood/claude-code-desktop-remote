@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,49 @@ import (
 	"testing"
 	"time"
 
+	"ccdr/internal/clihost"
 	"ccdr/internal/config"
 	"ccdr/internal/store"
 )
+
+func TestMissingCLIStatus(t *testing.T) {
+	folder := t.TempDir()
+	command := filepath.Join(folder, "fake-claude")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '2.1.328 (Claude Code)\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", folder)
+	control := &BackendControl{
+		GOOS: "linux", ProbeCLI: clihost.ProbeVersion,
+		CLI: func() config.CLISettings { return config.CLISettings{Command: command} },
+	}
+	handler := New(testAdminAddr, nil, nil, nil, nil, Deps{Backend: config.BackendCLI, Connection: control})
+	for _, tc := range []struct {
+		command, missing, version string
+	}{
+		{command, "", "2.1.328"},
+		{filepath.Join(folder, "missing"), "path", ""},
+		{"missing", "path-search", ""},
+	} {
+		command = tc.command
+		for _, route := range []string{"backend", "overview"} {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://"+testAdminAddr+"/api/admin/"+route, nil))
+			var response struct{ CLI, Claude cliStatus }
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			status := response.CLI
+			if route == "overview" {
+				status = response.Claude
+			}
+			if rec.Code != http.StatusOK || status.Command != tc.command || status.Missing != tc.missing ||
+				status.Version != tc.version || status.Connected != (tc.version != "") || strings.Contains(rec.Body.String(), "fork/exec") {
+				t.Fatalf("%s: %d %s", route, rec.Code, rec.Body.String())
+			}
+		}
+	}
+}
 
 func TestBackendSwitch(t *testing.T) {
 	for _, target := range []string{config.BackendCLI, config.BackendDesktop} {
@@ -188,7 +229,7 @@ func TestSaveCLISettings(t *testing.T) {
 		code int
 	}{
 		{`{"cli":{"idleMinutes":0}}`, 400}, {`{"cli":{"idleMinutes":1441}}`, 400},
-		{`{"cli":{"command":"missing","idleMinutes":1}}`, 400},
+		{`{"cli":{"command":"missing","idleMinutes":1}}`, 400}, {`{"cli":{"importSdkSessions":"true"}}`, 400},
 	} {
 		if rec := ta.post(t, "/api/admin/settings", test.body, true); rec.Code != test.code {
 			t.Fatalf("settings: %d %s", rec.Code, rec.Body)
@@ -203,7 +244,15 @@ func TestSaveCLISettings(t *testing.T) {
 	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"idleMinutes":1440}}`, true); rec.Code != 200 {
 		t.Fatalf("idle: %d %s", rec.Code, rec.Body)
 	}
-	want := config.CLISettings{Command: "/tmp/fake claude", IdleMinutes: 1440}
+	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"importSdkSessions":true}}`, true); rec.Code != 200 {
+		t.Fatalf("enable SDK imports: %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-rt.CLIImportChanges():
+	default:
+		t.Fatal("saving the import setting did not wake the worker")
+	}
+	want := config.CLISettings{Command: "/tmp/fake claude", IdleMinutes: 1440, ImportSDKSessions: true}
 	if rt.CLI() != want || probes != 2 {
 		t.Fatalf("CLI = %+v, probes = %d", rt.CLI(), probes)
 	}
@@ -219,6 +268,35 @@ func TestSaveCLISettings(t *testing.T) {
 	}
 	if saved.Backend != "cli" || saved.CLI.CLISettings != want || !saved.CLI.Future {
 		t.Fatalf("saved = %+v", saved)
+	}
+	if rec := ta.post(t, "/api/admin/settings", `{"cli":{"importSdkSessions":false}}`, true); rec.Code != 200 {
+		t.Fatalf("disable SDK imports: %d %s", rec.Code, rec.Body)
+	}
+	want.ImportSDKSessions = false
+	if err := store.ReadJSON(config.SettingsPath(cfg.Home), &saved); err != nil || saved.CLI.CLISettings != want || rt.CLI() != want {
+		t.Fatalf("disabled SDK imports: saved = %+v, runtime = %+v, err = %v", saved, rt.CLI(), err)
+	}
+}
+
+func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, tc := range []struct{ dir, want string }{
+		{filepath.Join(home, "custom"), "~/custom/settings.json"},
+		{home + "-outside", home + "-outside/settings.json"},
+	} {
+		t.Setenv("CCDR_HOME", tc.dir)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings := NewSettingsStore(cfg, config.NewRuntime(cfg), &fakeNotifications{}, nil, func() []string { return nil }, nil, nil)
+		ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
+		var got Settings
+		ta.get(t, "/api/admin/settings", &got)
+		if got.SettingsPath != tc.want {
+			t.Fatalf("settingsPath = %q, want %q", got.SettingsPath, tc.want)
+		}
 	}
 }
 

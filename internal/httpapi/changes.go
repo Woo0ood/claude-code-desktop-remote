@@ -29,11 +29,14 @@ type repositorySession struct {
 	}
 }
 
+type repositoryOpener func(context.Context, platform.Platform, string) (*platform.Repository, error)
+
 type repositorySessions struct {
 	store     *sessions.Store
 	reader    DesktopPageReader
 	system    platform.Platform
 	configDir string
+	openCLI   repositoryOpener
 }
 
 var (
@@ -67,8 +70,12 @@ func (s repositorySessions) read(ctx context.Context, id string) (*repositorySes
 	if live.CWD == "" || row.CWD == "" {
 		return nil, platform.ErrNoRepository
 	}
-	recorded, first := platform.RepositoryFolder(row.CWD)
-	effective, second := platform.RepositoryFolder(live.CWD)
+	folder := platform.RepositoryFolder
+	if s.openCLI != nil {
+		folder = platform.CLIRepositoryFolder
+	}
+	recorded, first := folder(row.CWD)
+	effective, second := folder(live.CWD)
 	if first != nil || second != nil || effective != recorded {
 		return nil, errRepositoryFolder
 	}
@@ -77,6 +84,9 @@ func (s repositorySessions) read(ctx context.Context, id string) (*repositorySes
 }
 
 func (s repositorySessions) open(ctx context.Context, cwd string) (*platform.Repository, error) {
+	if s.openCLI != nil {
+		return s.openCLI(ctx, s.system, cwd)
+	}
 	return platform.OpenTrustedRepository(ctx, s.system, cwd, s.configDir)
 }
 
@@ -104,7 +114,11 @@ type ChangesAPI struct {
 }
 
 func NewChangesAPI(store *sessions.Store, reader DesktopPageReader, system platform.Platform, configDir string) *ChangesAPI {
-	return &ChangesAPI{sessions: repositorySessions{store, reader, system, configDir}}
+	return &ChangesAPI{sessions: repositorySessions{store: store, reader: reader, system: system, configDir: configDir}}
+}
+
+func (a *ChangesAPI) SetCLIRepositoryOpener(open func(context.Context, platform.Platform, string) (*platform.Repository, error)) {
+	a.sessions.openCLI = open
 }
 
 func (a *ChangesAPI) Routes() map[string]http.HandlerFunc {

@@ -3,7 +3,7 @@ import type { Message, ToolUse } from '../api/types';
 import { easelOutput } from './easel';
 import { isTurnTool } from './next-box';
 
-export type Step = { key: string; tool: string; meta: string; path: string | null; done: boolean; error: boolean; output: string | null; id: string | null; images: Pics | null; action?: string; input?: string };
+export type Step = { key: string; tool: string; meta: string; path: string | null; done: boolean; error: boolean; output: string | null; id: string | null; images: Pics | null; action?: string; input?: string; stopped?: boolean };
 export type Pics = { row: string; n: number };
 export type NoteKind = 'peer' | 'compact' | 'attachment' | 'notice' | 'system' | 'other' | 'output' | 'retry';
 export type Block =
@@ -97,7 +97,9 @@ function shown(t: ToolUse, key: string, result?: ToolResult): Extract<Block, { k
 
 const NOTES: Record<string, NoteKind> = { peer: 'peer', compact: 'compact', attachment: 'attachment', notice: 'notice', system: 'system' };
 
-export function toBlocks(messages: Message[]): Block[] {
+export function toBlocks(messages: Message[], cliIdle = false): Block[] {
+  const lastPrompt = cliIdle ? messages.findLastIndex(m => m.role === 'user' && !m.queued && !m.midTurn) : -1;
+  const answered = new Set<string>();
   const out: Block[] = [], byId = new Map<string, Step>(), pages = new Map<string, Extract<Block, { k: 'page' }>>(), seen = new Map<string, number>();
   let group: Extract<Block, { k: 'steps' }> | null = null;
   const keyOf = (m: Message) => { const b = `${m.ts ?? ''}|${m.role}`, n = seen.get(b) ?? 0; seen.set(b, n + 1); return n ? `${b}|${n}` : b; };
@@ -105,11 +107,14 @@ export function toBlocks(messages: Message[]): Block[] {
   // Rich cards occupy the position of their tool call, even when the result follows other blocks.
   const results = new Map<string, ToolResult>();
   for (const m of messages) {
+    if (m.role !== 'result' && m.role !== 'answered') continue;
+    for (const id of m.forTools ?? []) answered.add(id);
+    for (const result of m.toolResults ?? []) answered.add(result.id);
     if (m.role !== 'result') continue;
     if (m.toolResults) for (const result of m.toolResults) results.set(result.id, result);
     else if (m.forTools?.length === 1) results.set(m.forTools[0]!, { text: m.text ?? '', error: m.error });
   }
-  for (const m of messages) {
+  for (const [index, m] of messages.entries()) {
     const key = keyOf(m), text = m.text ?? '';
     if (m.role === 'user' || (m.role === 'system' && /<command-name>|^\s*<local-command-stdout/.test(text))) {
       const x = typed(text), images = pics(m);
@@ -128,10 +133,14 @@ export function toBlocks(messages: Message[]): Block[] {
       if (text.trim()) push({ k: 'text', key, md: text, ts: m.ts });
       (m.tools ?? []).forEach((t, i) => {
         if (isTurnTool(t.name)) return;
-        const card = shown(t, `${key}|${i}`, t.id ? results.get(t.id) : undefined);
+        const stopped = cliIdle && index > lastPrompt && t.id != null && !answered.has(t.id);
+        const card = stopped ? null : shown(t, `${key}|${i}`, t.id ? results.get(t.id) : undefined);
         if (card) { push(card); if (card.k === 'page' && !card.url && t.id) pages.set(t.id, card); return; }
         if (!group) { group = { k: 'steps', key: `${key}|steps`, steps: [], collapsed: false }; out.push(group); }
-        const s = toStep(t, `${key}|${i}`); group.steps.push(s); if (t.id) byId.set(t.id, s);
+        const s = toStep(t, `${key}|${i}`);
+        if (stopped) { s.done = false; s.stopped = true; }
+        group.steps.push(s);
+        if (t.id) byId.set(t.id, s);
       });
       continue;
     }

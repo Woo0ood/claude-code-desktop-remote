@@ -127,7 +127,7 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
   const mode = describePermissionMode(pick.mode, t).selected ?? 'bypassPermissions';
 
   const options = useQuery({
-    queryKey: projectOptionsKey(cwd), enabled: !!cwd && boot?.backend !== 'cli', staleTime: 60000,
+    queryKey: projectOptionsKey(cwd), enabled: !!cwd, staleTime: 60000,
     queryFn: ({ signal }) => call<StartOptions>(`${optionsPath}?${new URLSearchParams({ cwd })}`, { signal }),
   });
   const validBranch = !branch || options.data?.branches?.includes(branch);

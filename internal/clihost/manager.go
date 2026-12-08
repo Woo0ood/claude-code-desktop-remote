@@ -19,29 +19,32 @@ import (
 	"ccdr/internal/desktop"
 	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
+	"ccdr/internal/store"
 )
 
 type liveSession struct {
 	op sync.Mutex // Serializes process startup and session mutations that wait on the CLI.
 
 	// The manager mutex covers live state and all record writes.
-	record        record
-	proc          *process
-	lastProcess   *process // Wait for group teardown before resuming this ID.
-	turnRunning   bool
-	turnDone      chan struct{}       // Set by Halt, closed on the next result or process exit.
-	submitted     map[string]struct{} // Written or being written, awaiting a replay.
-	tasks         map[string]cliTask
-	taskOutputs   map[string]taskOutputPath
-	taskOutputDir string
-	taskResults   map[string]string // Tool results received before their task_started event.
-	pending       []pendingPermission
-	queue         []userMessage
-	queuePaused   bool
-	queueError    string // UUID of the held message whose write failed.
-	flushing      bool
-	lastActivity  time.Time
-	lastAssistant string
+	record             record
+	proc               *process
+	lastProcess        *process // Wait for process tree teardown before resuming this ID.
+	turnRunning        bool
+	processCrashed     bool
+	interruptRequested bool
+	turnDone           chan struct{} // Set by Halt, closed on the next result or process exit.
+	submitted          []userMessage // Written or being written, awaiting a replay, in submission order.
+	tasks              map[string]cliTask
+	taskOutputs        map[string]taskOutputPath
+	taskOutputDir      string
+	taskResults        map[string]string // Tool results received before their task_started event.
+	pending            []pendingPermission
+	queue              []userMessage
+	queuePaused        bool
+	queueError         string // UUID of the held message whose write failed.
+	flushing           bool
+	lastActivity       time.Time
+	lastAssistant      string
 }
 
 func (s *liveSession) running() bool {
@@ -50,23 +53,31 @@ func (s *liveSession) running() bool {
 
 // Manager owns the CLI session records and child processes for one server.
 type Manager struct {
-	configDir, dir string
-	identity       string
-	defaults       func() config.NewSessionDefaults
-	cliSettings    func() config.CLISettings
-	logger         *log.Logger
-	transcripts    *sessions.Store
+	configDir, dir, home string
+	identity             string
+	defaults             func() config.NewSessionDefaults
+	cliSettings          func() config.CLISettings
+	logger               *log.Logger
+	transcripts          *sessions.Store
 
 	mu                  sync.Mutex
 	closed              bool
 	records             map[string]*liveSession
 	processes           map[*process]struct{}
+	trackingProcesses   bool
 	catalog             *initialization
 	catalogProbe        chan struct{}
 	versionCheck        *cliVersionCheck
 	attempts            map[string]*sendAttempt
 	importStats         map[string]os.FileInfo // Owned by the import worker.
+	importsIncludedSDK  bool                   // Settings used by the last scan.
+	importChanges       <-chan struct{}
 	unsupportedRequests map[string]bool
+	planLimits          map[string]planWindow // nil until the CLI confirms plan availability.
+
+	fastMu      sync.Mutex // Serializes global changes with process setup.
+	fastSetting *bool
+	worktrees   platform.RepositoryWriteLocks
 
 	agentsMu sync.Mutex
 	agents   agentListing
@@ -88,18 +99,27 @@ func New(cfg *config.Config, logger *log.Logger) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{
-		configDir: configDir, dir: dir,
+		configDir: configDir, dir: dir, home: cfg.Home,
 		logger: logger, identity: fmt.Sprintf("%d:%d", os.Getpid(), time.Now().UnixNano()),
 		defaults: func() config.NewSessionDefaults { return cfg.NewSession }, attempts: make(map[string]*sendAttempt),
 		cliSettings: func() config.CLISettings { return cfg.CLI },
-		transcripts: sessions.New(appDir, configDir),
 		records:     make(map[string]*liveSession), processes: make(map[*process]struct{}),
 	}
+	m.transcripts = sessions.NewFiltered(appDir, configDir, m.importHidden)
+	var fast struct{ Enabled *bool }
+	if err := store.ReadJSON(m.fastSettingsPath(), &fast); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	m.fastSetting = fast.Enabled
 	for _, r := range records {
 		m.records[r.SessionID] = &liveSession{record: r}
 	}
+	m.classifyLegacyImports()
 	return m, nil
 }
+
+// Sessions supplies the shared record and transcript store for the CLI backend.
+func (m *Manager) Sessions() *sessions.Store { return m.transcripts }
 
 // SetDefaults supplies the runtime settings before the server starts.
 func (m *Manager) SetDefaults(defaults func() config.NewSessionDefaults) {
@@ -107,8 +127,9 @@ func (m *Manager) SetDefaults(defaults func() config.NewSessionDefaults) {
 }
 
 // SetCLISettings supplies the live settings source before the server starts.
-func (m *Manager) SetCLISettings(settings func() config.CLISettings) {
+func (m *Manager) SetCLISettings(settings func() config.CLISettings, importChanges <-chan struct{}) {
 	m.cliSettings = settings
+	m.importChanges = importChanges
 }
 
 // Run initializes the catalog, reaps idle sessions, and shuts down all children on cancellation.
@@ -125,6 +146,8 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-imports.C:
+			m.scanImports(ctx)
+		case <-m.importChanges:
 			m.scanImports(ctx)
 		case now := <-ticker.C:
 			m.reap(now)
@@ -153,9 +176,10 @@ func (m *Manager) reap(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.records {
-		if s.proc != nil && !s.running() && len(s.pending) == 0 && len(s.queue) == 0 && len(s.tasks) == 0 &&
-			now.Sub(s.lastActivity) >= idle {
-			s.proc.stop()
+		elapsed := now.Sub(s.lastActivity)
+		if p := s.liveProcess(); p != nil && !s.running() && len(s.pending) == 0 && len(s.queue) == 0 && len(s.tasks) == 0 && elapsed >= idle {
+			p.stop()
+			m.logger.Printf("stopped idle Claude Code process for %s after %d min", s.record.activeCLI()[:8], elapsed/time.Minute)
 		}
 	}
 }
@@ -189,7 +213,7 @@ func (m *Manager) handshakeProbe(ctx context.Context) error {
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		cwd = os.TempDir()
 	}
-	p, err := m.launch(record{CLISessionID: uuid(), CWD: cwd}, false, nil)
+	p, err := m.launch(record{CLISessionID: uuid(), CWD: cwd}, resumeOptions{}, nil)
 	if err != nil {
 		return err
 	}
@@ -204,6 +228,10 @@ func (m *Manager) handshakeProbe(ctx context.Context) error {
 func (m *Manager) Probe(ctx context.Context) (string, error) {
 	version, err := m.cliVersion(ctx, m.cliSettings().Command)
 	if err != nil {
+		var missing *commandNotFound
+		if errors.As(err, &missing) {
+			m.logger.Printf("probe Claude Code: %v", missing.err)
+		}
 		return "", err
 	}
 	if err := m.handshakeProbe(ctx); err != nil {
@@ -218,11 +246,14 @@ func ProbeVersion(ctx context.Context, command string) (string, error) {
 	cmd.Env = cliEnv(cmd)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		return platform.NewProcessTree(cmd.Process).Stop(nil)
 	}
 	cmd.WaitDelay = 250 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return "", &commandNotFound{command, err}
+		}
 		return "", fmt.Errorf("Claude Code --version: %w", err)
 	}
 	version := strings.TrimSpace(string(out))
@@ -232,12 +263,29 @@ func ProbeVersion(ctx context.Context, command string) (string, error) {
 	return version, nil
 }
 
+type commandNotFound struct {
+	command string
+	err     error
+}
+
+func (e *commandNotFound) Error() string {
+	if strings.ContainsRune(e.command, filepath.Separator) {
+		return "Claude Code was not found at " + e.command
+	}
+	return "Claude Code was not found on PATH"
+}
+
+func (e *commandNotFound) Unwrap() error { return e.err }
+
 func (m *Manager) initialize(ctx context.Context, p *process) error {
 	var catalog initialization
 	if err := p.control(ctx, handshakeTimeout, map[string]any{"subtype": "initialize"}, &catalog); err != nil {
 		return err
 	}
 	m.mu.Lock()
+	if p.fastRevision == 0 {
+		p.fast = catalog.fastStatus
+	}
 	m.catalog = &catalog
 	m.mu.Unlock()
 	return nil
@@ -300,31 +348,47 @@ func (m *Manager) Health(ctx context.Context) (desktop.Health, error) {
 	if err != nil {
 		return desktop.Health{}, fmt.Errorf("%w: %w", cdp.ErrUnavailable, err)
 	}
-	return desktop.Health{Version: strings.TrimSuffix(version, " (Claude Code)"), Capabilities: cliCapabilities()}, nil
+	return desktop.Health{Version: strings.TrimSuffix(version, " (Claude Code)"), Capabilities: m.Capabilities()}, nil
 }
 
-func cliCapabilities() map[string]bool {
+// Capabilities describes the scripts the CLI host can answer without probing the binary.
+func (m *Manager) Capabilities() map[string]bool {
 	return map[string]bool{
 		"LocalSessions": true, "sendMessage": true, "cancelQueuedMessage": true, "sendSteeredNow": true,
 		"promoteQueuedMessage": true, "interrupt": true, "stop": true, "getSupportedCommands": true, "setModel": true,
 		"setEffort": true, "setPermissionMode": true, "getSession": true, "getDetectedProjects": true,
 		"start": true, "respondToToolPermission": true, "contextUsage": true,
 		"getTaskOutput": true, "stopTask": true,
+		"listSessionDirectory": true, "searchSessions": true, "planUsage": true, "addDirectories": true,
+		"getSessionCliMcpServers": true, "mcpReconnect": true, "mcpEnableServer": true,
+		"getAll": true, "setFastMode": true, "canRewindTo": true, "rewindV2": true, "undoRewind": true, "forkSession": true,
+	}
+}
+
+// liveProcess returns the session process while m.mu is held.
+func (s *liveSession) liveProcess() *process {
+	p := s.proc
+	if p == nil || p.stopping() {
+		return nil
+	}
+	select {
+	case <-p.exited:
+		return nil
+	default:
+		return p
 	}
 }
 
 // ensureProcess runs with the session's operation lock held.
 func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, error) {
 	m.mu.Lock()
-	p, old, r := s.proc, s.lastProcess, s.record
-	m.mu.Unlock()
-	if p != nil && !p.stopping() {
-		select {
-		case <-p.exited:
-		default:
-			return p, nil
-		}
+	p, old, r := s.liveProcess(), s.lastProcess, s.record
+	if p != nil {
+		s.lastActivity = time.Now()
+		m.mu.Unlock()
+		return p, nil
 	}
+	m.mu.Unlock()
 	if old != nil {
 		select {
 		case <-old.done:
@@ -332,8 +396,20 @@ func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, 
 			return nil, ctx.Err()
 		}
 	}
-	_, resume := m.transcripts.TranscriptPath(sessions.Session{CLIID: r.CLISessionID, CWD: r.CWD})
-	if r.Imported && !resume {
+	if r.Imported {
+		// The active-session check also executes the CLI in this directory.
+		if err := checkWorkingDirectory(r.CWD); err != nil {
+			return nil, err
+		}
+	}
+	_, exists := m.transcripts.TranscriptPath(transcriptSession(r))
+	var resume resumeOptions
+	if exists {
+		resume.id = r.activeCLI()
+	} else {
+		resume = r.pendingFork()
+	}
+	if r.Imported && resume.id == "" {
 		return nil, fmt.Errorf("%w: CLI transcript is missing", errImportedUnavailable)
 	}
 	var previousPID int
@@ -346,6 +422,11 @@ func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	return m.startProcess(ctx, s, r, resume)
+}
+
+// startProcess runs with s.op held, or before a new session is published.
+func (m *Manager) startProcess(ctx context.Context, s *liveSession, r record, resume resumeOptions) (*process, error) {
 	p, err := m.launch(r, resume, s)
 	if err != nil {
 		return nil, err
@@ -357,10 +438,23 @@ func (m *Manager) ensureProcess(ctx context.Context, s *liveSession) (*process, 
 		p.stop()
 		return nil, err
 	}
+	m.fastMu.Lock()
+	defer m.fastMu.Unlock()
+	if m.fastSetting != nil {
+		if err := m.applyFast(ctx, p, *m.fastSetting); err != nil {
+			p.stop()
+			return nil, fmt.Errorf("apply global fast mode: %w", err)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || p.stopping() {
 		return nil, fmt.Errorf("Claude Code process stopped during initialization")
+	}
+	p.fastReady = true
+	if r.activeCLI() != r.CLISessionID {
+		p.rewindID = r.activeCLI()
+		m.confirmRewindID(s, p)
 	}
 	s.proc, s.lastActivity, s.lastAssistant = p, time.Now(), ""
 	return p, nil

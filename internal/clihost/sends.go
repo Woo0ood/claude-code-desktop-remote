@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"ccdr/internal/desktop"
 )
 
 type sendAttempt struct {
@@ -97,6 +99,9 @@ func (m *Manager) send(ctx context.Context, script string, args []any) (sendRepl
 	p, err := m.ensureProcess(ctx, s)
 	if err != nil {
 		m.logger.Printf("send to CLI session %s: %v", id, err)
+		if errors.Is(err, desktop.ErrSessionFolderMissing) || errors.Is(err, desktop.ErrSessionActiveElsewhere) {
+			return sendReply{}, err
+		}
 		if errors.Is(err, errImportedUnavailable) {
 			return sendReply{Rejected: true}, nil
 		}
@@ -107,26 +112,26 @@ func (m *Manager) send(ctx context.Context, script string, args []any) (sendRepl
 		m.mu.Unlock()
 		return sendReply{Unwritten: true}, nil
 	}
-	index := len(s.queue)
 	s.queue = append(s.queue, msg)
 	s.queuePaused = false
 	busy := s.running() || len(s.pending) > 0
+	index := s.nextQueued()
 	m.mu.Unlock()
-	if !busy && m.writeQueued(ctx, s, p, 0) != nil {
+	if !busy && m.writeQueued(ctx, s, p, index) != nil {
 		// This send was rejected. Keep any previously accepted held messages.
 		m.mu.Lock()
-		s.removeQueued(index)
+		s.removeQueued(len(s.queue) - 1)
 		m.mu.Unlock()
 		return sendReply{Threw: true}, nil
 	}
 	return sendReply{OK: true}, nil
 }
 
-func (m *Manager) changeQueue(ctx context.Context, name, id, uuid string) map[string]bool {
+func (m *Manager) changeQueue(ctx context.Context, name, id, uuid string) (map[string]bool, error) {
 	reply := map[string]bool{"ok": false}
 	s := m.session(id)
 	if s == nil {
-		return reply
+		return reply, nil
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -134,28 +139,31 @@ func (m *Manager) changeQueue(ctx context.Context, name, id, uuid string) map[st
 	index := slices.IndexFunc(s.queue, func(msg userMessage) bool { return msg.uuid == uuid })
 	if index < 0 {
 		m.mu.Unlock()
-		return reply
+		return reply, nil
 	}
 	if name == "cancel_queued" {
 		s.removeQueued(index)
 		m.mu.Unlock()
 		reply["ok"] = true
-		return reply
+		return reply, nil
 	}
 	m.mu.Unlock()
 	p, err := m.ensureProcess(ctx, s)
 	if err != nil {
 		m.logger.Printf("deliver queue for CLI session %s: %v", id, err)
+		if errors.Is(err, desktop.ErrSessionFolderMissing) || errors.Is(err, desktop.ErrSessionActiveElsewhere) {
+			return nil, err
+		}
 		if errors.Is(err, errImportedUnavailable) {
 			reply["rejected"] = true
 		} else {
 			reply["threw"] = true
 		}
-		return reply
+		return reply, nil
 	}
 	if err := m.writeQueued(ctx, s, p, index); err != nil {
 		reply["threw"] = true
-		return reply
+		return reply, nil
 	}
 	m.mu.Lock()
 	s.queuePaused = false
@@ -163,7 +171,7 @@ func (m *Manager) changeQueue(ctx context.Context, name, id, uuid string) map[st
 	m.scheduleFlush(s, p)
 	m.mu.Unlock()
 	reply["ok"] = true
-	return reply
+	return reply, nil
 }
 
 // writeQueued runs under s.op, keeping the queue stable while stdout advances
@@ -172,10 +180,7 @@ func (m *Manager) writeQueued(ctx context.Context, s *liveSession, p *process, i
 	m.mu.Lock()
 	id, msg := s.record.SessionID, s.queue[index]
 	if s.proc == p {
-		if s.submitted == nil {
-			s.submitted = make(map[string]struct{})
-		}
-		s.submitted[msg.uuid] = struct{}{}
+		s.submitted = append(s.submitted, msg)
 	}
 	m.mu.Unlock()
 	err := p.user(ctx, msg)
@@ -184,7 +189,7 @@ func (m *Manager) writeQueued(ctx context.Context, s *liveSession, p *process, i
 		s.removeQueued(index)
 		s.lastActivity = time.Now()
 	} else {
-		delete(s.submitted, msg.uuid)
+		s.removeSubmitted(msg.uuid)
 		s.queueError = msg.uuid
 	}
 	m.mu.Unlock()
@@ -192,6 +197,14 @@ func (m *Manager) writeQueued(ctx context.Context, s *liveSession, p *process, i
 		m.logger.Printf("write to CLI session %s: %v", id, err)
 	}
 	return err
+}
+
+func (s *liveSession) removeSubmitted(id string) {
+	s.submitted = slices.DeleteFunc(s.submitted, func(msg userMessage) bool { return msg.uuid == id })
+}
+
+func (s *liveSession) nextQueued() int {
+	return slices.IndexFunc(s.queue, func(msg userMessage) bool { return !msg.heldOnly })
 }
 
 // removeQueued runs with both s.op and m.mu held.
@@ -204,7 +217,7 @@ func (s *liveSession) removeQueued(index int) {
 
 func (s *liveSession) canFlush(p *process) bool {
 	return s.proc == p && !p.stopping() && !s.running() && len(s.pending) == 0 &&
-		len(s.queue) > 0 && !s.queuePaused && s.queueError == ""
+		!s.queuePaused && s.queueError == "" && s.nextQueued() >= 0
 }
 
 // scheduleFlush runs under m.mu. The stdout reader must keep draining stdout
@@ -222,9 +235,10 @@ func (m *Manager) scheduleFlush(s *liveSession, p *process) {
 		// A new process may have replaced the one that scheduled this flush.
 		current := s.proc
 		ready := current != nil && s.canFlush(current)
+		index := s.nextQueued()
 		m.mu.Unlock()
 		if ready {
-			_ = m.writeQueued(context.Background(), s, current, 0)
+			_ = m.writeQueued(context.Background(), s, current, index)
 		}
 	}()
 }

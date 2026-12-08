@@ -11,12 +11,13 @@ export async function write<T>(path: string, body: unknown): Promise<T> {
 export const read = <T>(path: string) => ({ signal }: { signal: AbortSignal }) => call<T>(adminPath + path, { signal });
 
 export type Backend = 'desktop' | 'cli';
+export type MissingCLI = 'path' | 'path-search';
 export type BackendStatus = {
   active: Backend;
   lock?: '--backend' | 'CCDR_BACKEND';
   desktopSupported: boolean;
   desktop?: CDPStatus;
-  cli: { command: string; connected: boolean; version?: string };
+  cli: { command: string; connected: boolean; version?: string; missing?: MissingCLI };
 };
 
 export type Overview = {
@@ -26,7 +27,7 @@ export type Overview = {
   uptimeSeconds: number;
   phoneAddr: string;
   publicUrl: string;
-  claude: { port: number; command?: string; connected: boolean; version?: string; known: boolean; error?: string };
+  claude: { port: number; command?: string; connected: boolean; version?: string; known: boolean; error?: string; missing?: MissingCLI };
   devices: { total: number; online: number };
   sessions: { running: number; awaiting: number; error?: boolean };
 };
@@ -41,8 +42,9 @@ export type AdminDevice = {
 
 export type NewSession = { model: string; effort: string; instructions: string };
 export type Notifications = { enabled: boolean; awaiting: boolean; done: boolean };
-export type CLISettings = { command: string; idleMinutes: number };
+export type CLISettings = { command: string; idleMinutes: number; importSdkSessions: boolean };
 export type Settings = {
+  settingsPath: string;
   publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[];
   cli: CLISettings; cliCommandLocked: boolean;
 };

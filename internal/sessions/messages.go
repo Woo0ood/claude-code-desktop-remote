@@ -189,6 +189,31 @@ func ParseRow(line []byte) (TranscriptRow, bool) {
 	return row, err == nil && row.Type != ""
 }
 
+// TranscriptSpokenText returns searchable text from a main-conversation message.
+func TranscriptSpokenText(line []byte) string {
+	var row struct {
+		TranscriptRow
+		IsSidechain, IsMeta bool
+		ParentToolUseID     string `json:"parent_tool_use_id"`
+	}
+	if json.Unmarshal(line, &row) != nil || row.IsSidechain || row.IsMeta || row.IsCompactSummary ||
+		row.ParentToolUseID != "" || row.Origin.Kind == "peer" || row.Message == nil {
+		return ""
+	}
+	switch row.Type {
+	case "user":
+		text, notice := unwrap(caveat.ReplaceAllString(partText(row.Message.Content), ""))
+		if notice {
+			return ""
+		}
+		return text
+	case "assistant":
+		return partText(row.Message.Content)
+	default:
+		return ""
+	}
+}
+
 func (row TranscriptRow) Blocks() []ContentBlock {
 	switch {
 	case row.Message != nil:

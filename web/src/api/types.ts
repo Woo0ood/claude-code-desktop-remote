@@ -6,6 +6,7 @@ export type SlimSession = {
   project?: string | null; projectName?: string | null; scratch?: boolean;
   dot: string | null; group: string | null; running: boolean; awaiting: boolean; unread: boolean; archived: boolean;
   at: number; turns?: number; stalled: boolean; quietFor: number; bgJobs?: number; bgWhat?: string;
+  processCrashed?: boolean;
   permissionMode?: PermissionMode | null;
   parent?: { id: string; kind: 'fork' | 'side_session' | 'suggested_task' } | null;
   parentTitle?: string;

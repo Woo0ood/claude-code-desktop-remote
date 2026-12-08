@@ -37,6 +37,7 @@ type StartAPI struct {
 	reader    DesktopPageReader
 	writer    controlWriter
 	homePaths bool
+	openCLI   repositoryOpener
 	// resolve and uploads let a new task's first message carry files sent from the client.
 	resolve AttachmentResolver
 	uploads string
@@ -57,6 +58,10 @@ func (a *StartAPI) AcceptUploads(resolve AttachmentResolver, dir string) {
 
 // AllowHomePaths enables ~/ paths relative to the server user's home.
 func (a *StartAPI) AllowHomePaths() { a.homePaths = true }
+
+func (a *StartAPI) SetCLIRepositoryOpener(open func(context.Context, platform.Platform, string) (*platform.Repository, error)) {
+	a.openCLI = open
+}
 
 func (a *StartAPI) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
@@ -117,8 +122,15 @@ func (a *StartAPI) options(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *StartAPI) openRepository(ctx context.Context, cwd string) (*platform.Repository, error) {
+	if a.openCLI != nil {
+		return a.openCLI(ctx, a.system, cwd)
+	}
+	return platform.OpenRepository(ctx, a.system, cwd)
+}
+
 func (a *StartAPI) branchOptions(ctx context.Context, cwd string) ([]string, *string, *string, error) {
-	repo, err := platform.OpenRepository(ctx, a.system, cwd)
+	repo, err := a.openRepository(ctx, cwd)
 	switch {
 	case errors.Is(err, platform.ErrNoRepository), errors.Is(err, platform.ErrOutsideRoot), errors.Is(err, os.ErrNotExist):
 		return []string{}, nil, nil, nil
@@ -220,7 +232,7 @@ func (a *StartAPI) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if args.SourceBranch != "" {
-		repo, err := platform.OpenRepository(ctx, a.system, args.CWD)
+		repo, err := a.openRepository(ctx, args.CWD)
 		if err != nil {
 			apiError(w, 400, "BAD_START_OPTIONS")
 			return
@@ -367,7 +379,7 @@ func (a *StartAPI) dispatch(ctx context.Context, args startArgs) (string, error)
 	var reply startReply
 	if err := a.writer.Write(ctx, "start_session", &reply, args); err != nil {
 		var missing *desktop.InterfaceUnavailable
-		if errors.Is(err, cdp.ErrUnavailable) || errors.As(err, &missing) {
+		if errors.Is(err, cdp.ErrUnavailable) || errors.As(err, &missing) || errors.Is(err, desktop.ErrSessionFolderMissing) {
 			return "", err
 		}
 		return "", errStartUncertain

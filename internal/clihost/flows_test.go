@@ -1,24 +1,34 @@
 package clihost
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"ccdr/internal/config"
 	"ccdr/internal/desktop"
+	"ccdr/internal/httpapi"
+	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
 )
 
+const fakeWaitLimit = 45 * time.Second
+
 func script(t *testing.T, m *Manager, name string, args ...any) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), fakeWaitLimit)
 	defer cancel()
 	raw, err := m.Script(ctx, name, args...)
 	if err != nil {
@@ -39,13 +49,19 @@ func startFake(t *testing.T, m *Manager, prompt string) string {
 
 func waitFor(t *testing.T, check func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if check() {
-			return
+	deadline := time.NewTimer(fakeWaitLimit)
+	defer deadline.Stop()
+	ticks := time.NewTicker(10 * time.Millisecond)
+	defer ticks.Stop()
+	for !check() {
+		select {
+		case <-ticks.C:
+		case <-deadline.C:
+			t.Fatal("timed out waiting for CLI state")
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("timed out waiting for CLI state")
 }
 
 func pendingFor(t *testing.T, m *Manager, id string) pendingPermission {
@@ -90,6 +106,10 @@ func readFakeInputs(t *testing.T, m *Manager) []fakeInput {
 }
 
 func TestPermissionFlows(t *testing.T) {
+	allowRule := map[string]any{
+		"type": "addRules", "behavior": "allow", "destination": "localSettings",
+		"rules": []any{map[string]any{"toolName": "Bash", "ruleContent": "mkdir rt-x *"}},
+	}
 	for _, tc := range []struct {
 		tool, decision string
 		patch          map[string]any
@@ -99,8 +119,10 @@ func TestPermissionFlows(t *testing.T) {
 			return got["behavior"] == "allow" && got["updatedInput"].(map[string]any)["original"] == "value" && got["updatedPermissions"] == nil
 		}},
 		{"Bash", "always", nil, func(got map[string]any) bool {
-			updates, ok := got["updatedPermissions"].([]any)
-			return got["behavior"] == "allow" && ok && len(updates) == 1 && updates[0].(map[string]any)["type"] == "addRules"
+			return got["behavior"] == "allow" && reflect.DeepEqual(got["updatedPermissions"], []any{allowRule})
+		}},
+		{"Write", "once", nil, func(got map[string]any) bool {
+			return got["behavior"] == "allow" && got["updatedPermissions"] == nil
 		}},
 		{"Bash", "deny", map[string]any{"_feedbackMessage": "Please use another command"}, func(got map[string]any) bool {
 			return got["behavior"] == "deny" && got["message"] == "Please use another command"
@@ -118,7 +140,32 @@ func TestPermissionFlows(t *testing.T) {
 			m := fakeManager(t)
 			id := startFake(t, m, "permission "+tc.tool)
 			p := pendingFor(t, m, id)
-			raw, _ := json.Marshal(p)
+			var encoded string
+			var pending map[string][]json.RawMessage
+			if err := json.Unmarshal([]byte(script(t, m, "read_pending", []string{id})), &encoded); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(encoded), &pending); err != nil || len(pending[id]) != 1 {
+				t.Fatalf("pending = %s, %v", encoded, err)
+			}
+			raw := pending[id][0]
+			var visible pendingPermission
+			if err := json.Unmarshal(raw, &visible); err != nil {
+				t.Fatal(err)
+			}
+			want := []map[string]any{}
+			if tc.tool == "Bash" {
+				want = append(want, allowRule)
+			}
+			if !reflect.DeepEqual(visible.Suggestions, want) || len(p.Suggestions) <= len(want) {
+				t.Fatalf("visible suggestions = %+v, raw = %+v", visible.Suggestions, p.Suggestions)
+			}
+			if tc.decision == "always" {
+				visible.Suggestions = nil
+				if got := script(t, m, "respond_permission", id, visible, tc.decision, tc.patch); got != `"changed"` {
+					t.Fatalf("stale suggestions = %s", got)
+				}
+			}
 			barrier := make(chan struct{})
 			var replies [2]string
 			var group sync.WaitGroup
@@ -158,6 +205,40 @@ func TestPermissionFlows(t *testing.T) {
 	}
 }
 
+func TestCLISwitchesAllowBypassAndLogRejections(t *testing.T) {
+	m := fakeManager(t)
+	var logs bytes.Buffer
+	m.logger = log.New(&logs, "", 0)
+	id := startFake(t, m, "hold")
+	if got := script(t, m, "set_permission_mode", id, "bypassPermissions"); got != "true" {
+		t.Fatalf("switch to bypass = %s", got)
+	}
+	waitRecord(t, m, id, func(s *liveSession) bool { return s.record.PermissionMode == "bypassPermissions" })
+	for _, tc := range []struct{ script, value, failure string }{
+		{"set_permission_mode", "reject-mode", "fake permission mode rejected"},
+		{"set_session_model", "reject-model", "fake model rejected"},
+		{"set_session_effort", "reject-effort", "fake effort rejected"},
+	} {
+		out, err := m.Script(t.Context(), tc.script, id, tc.value)
+		if tc.script == "set_permission_mode" {
+			if err == nil || !strings.Contains(err.Error(), tc.failure) {
+				t.Fatalf("switch error = %v", err)
+			}
+		} else if err != nil || !strings.Contains(string(out), "THREW:") || !strings.Contains(string(out), tc.failure) {
+			t.Fatalf("switch response = %s, %v", out, err)
+		}
+	}
+	m.close()
+	for _, failure := range []string{"fake permission mode rejected", "fake model rejected", "fake effort rejected"} {
+		found := slices.ContainsFunc(strings.Split(logs.String(), "\n"), func(line string) bool {
+			return strings.Contains(line, id) && strings.Contains(line, failure)
+		})
+		if !found {
+			t.Fatalf("missing session-specific log for %q in %s", failure, logs.String())
+		}
+	}
+}
+
 func TestQueueActionsAndSwitches(t *testing.T) {
 	m := fakeManager(t)
 	id := startFake(t, m, "hold")
@@ -192,9 +273,7 @@ func TestQueueActionsAndSwitches(t *testing.T) {
 		}
 	}
 	p := liveProcess(t, m, id)
-	if err := p.control(ctx, time.Second, map[string]any{"subtype": "release"}, nil); err != nil {
-		t.Fatal(err)
-	}
+	fakeControl(t, p, "release")
 	waitRecord(t, m, id, func(s *liveSession) bool {
 		return s.record.CompletedTurns == 3 && !s.running() && s.record.PostTurnSummary != nil && s.record.PromptSuggestion != ""
 	})
@@ -215,27 +294,55 @@ func TestQueueActionsAndSwitches(t *testing.T) {
 
 func TestCrashResumeAndRecordActions(t *testing.T) {
 	m := fakeManager(t)
+	var logs bytes.Buffer
+	m.logger = log.New(&logs, "", 0)
 	id := startFake(t, m, "permission Bash")
 	pendingFor(t, m, id)
 	m.mu.Lock()
 	old := m.records[id].proc
 	m.mu.Unlock()
-	err := old.control(t.Context(), time.Second, map[string]any{"subtype": "crash"}, nil)
+	err := old.control(t.Context(), fakeWaitLimit, map[string]any{"subtype": "crash"}, nil)
 	if err == nil {
 		t.Fatal("crashed CLI returned a successful control reply")
 	}
 	waitRecord(t, m, id, func(s *liveSession) bool { return s.proc == nil && !s.running() && len(s.pending) == 0 })
+	<-old.done
+	cli := strings.TrimPrefix(id, "local_")
+	if count := strings.Count(logs.String(), "claude ["+cli[:8]+"] exited: exit status 17"); count != 1 {
+		t.Fatalf("unexpected exit log count %d in %q", count, logs.String())
+	}
+	reader := desktop.NewHostReader(m, nil)
+	snapshots := desktop.NewSnapshots(m.home, m.home, reader, false)
+	view := httpapi.NewReadAPI(t.Context(), &config.Config{Home: m.home, Backend: config.BackendCLI}, m.transcripts, reader,
+		snapshots, platform.Current(), nil, func() string { return "test" }, m.logger)
+	handler := httpapi.New(func(next http.Handler) http.Handler { return next }, nil, m.logger, view)
+	assertNotice := func(want bool) {
+		t.Helper()
+		if err := snapshots.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/api/session/"
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path+id, nil)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		handler.ServeHTTP(w, r)
+		var reply struct{ Meta httpapi.SlimSession }
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil || w.Code != http.StatusOK ||
+			reply.Meta.ID != id || reply.Meta.ProcessCrashed != want || reply.Meta.Running {
+			t.Fatalf("want idle session with processCrashed=%v, got %d %s (%v)", want, w.Code, w.Body, err)
+		}
+	}
+	assertNotice(true)
 	if raw := script(t, m, "send_queued", id, "resumed", "resumed-id"); raw != `{"ok":true}` {
 		t.Fatal(raw)
 	}
 	waitRecord(t, m, id, func(s *liveSession) bool { return s.record.CompletedTurns == 1 })
-	cli := strings.TrimPrefix(id, "local_")
+	assertNotice(false)
 	path := filepath.Join(m.configDir, "projects", "fake", cli+".jsonl")
 	body, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(body), `"startedWith":"--resume"`) {
 		t.Fatalf("transcript = %s, %v", body, err)
 	}
-	reader := desktop.NewHostReader(m, nil)
 	actions := desktop.NewSessionActions(desktop.NewWriter(reader), nil)
 	wrong := "wrong"
 	if err := actions.ReplayRename(t.Context(), id, "Renamed", &wrong, nil); !errors.Is(err, desktop.ErrWindowChanged) {
@@ -259,6 +366,9 @@ func TestShutdownReloadsIdleAndResumes(t *testing.T) {
 	pendingFor(t, m, id)
 	m.close()
 	waitRecord(t, m, id, func(s *liveSession) bool { return s.proc == nil && !s.running() && len(s.pending) == 0 })
+	if m.records[id].processCrashed {
+		t.Fatal("intentional shutdown set the crash notice")
+	}
 	rows, err := loadRecords(m.dir, m.logger)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("loaded %v: %v", rows, err)

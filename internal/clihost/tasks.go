@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -65,6 +66,10 @@ func (s *liveSession) updateTasks(e event) {
 
 func (s *liveSession) mergeTask(previous, update cliTask) cliTask {
 	task := mergeTask(previous, update)
+	if task.StartedAt == nil {
+		started := time.Now().UnixMilli()
+		task.StartedAt = &started
+	}
 	s.rememberTaskOutput(task.ID, update.OutputFile, false)
 	if path, ok := s.taskResults[task.ToolUseID]; ok {
 		s.rememberTaskOutput(task.ID, path, false)
@@ -77,7 +82,6 @@ func mergeTask(task, update cliTask) cliTask {
 	task.ID = cmp.Or(update.ID, task.ID)
 	task.ToolUseID = cmp.Or(update.ToolUseID, task.ToolUseID)
 	task.Description = cmp.Or(update.Description, task.Description)
-	task.StartedAt = cmp.Or(update.StartedAt, task.StartedAt)
 	return task
 }
 

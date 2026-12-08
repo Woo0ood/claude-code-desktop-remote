@@ -3,6 +3,8 @@ package clihost
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -37,7 +39,7 @@ func TestScriptReplies(t *testing.T) {
 		{"read_start_defaults", nil, true, `{"model":null,"effort":null}`},
 		{"read_commands", []any{id}, false, `[]`},
 		{"read_model_catalog", nil, false, `{"managerKnown":false,"ids":[]}`},
-		{"read_detected_projects", nil, false, `{"scratchAvailable":false,"projects":[{"cwd":"/tmp/project","name":"project"}]}`},
+		{"read_detected_projects", nil, false, `{"scratchAvailable":true,"projects":[{"cwd":"/tmp/project","name":"project"}]}`},
 		{"read_held_uuids", []any{id}, false, `{"managerKnown":true,"known":true,"pending":1,"uuids":["held-id"],"process":"` + m.identity + `"}`},
 		{"read_tier", []any{id, true}, false, `{"model":"","effort":"","getEffort":null,"running":true,"ultracode":false,"permissionMode":"plan"}`},
 		{"read_extras", []any{id}, true, `{"prs":[],"chips":[],"permissionMode":"plan"}`},
@@ -72,12 +74,66 @@ func TestScriptReplies(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"read_dialog", "search_sessions", "create_scratch"} {
+	for _, name := range []string{"read_dialog", "read_start_chip", "start_chip"} {
 		_, err := m.Script(ctx, name, id)
 		var missing *desktop.InterfaceUnavailable
 		if !errors.As(err, &missing) || missing.Name != name {
 			t.Fatalf("%s returned %v", name, err)
 		}
+	}
+}
+
+func TestDetectedProjectsUseProjectRoots(t *testing.T) {
+	m := fakeManager(t)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+
+	repo := filepath.Join(home, "repo")
+	managed := filepath.Join(home, "managed")
+	plain := filepath.Join(home, "plain")
+	linked := filepath.Join(home, "linked-checkout")
+	linkedSubdir := filepath.Join(linked, "subdir")
+	gitDir := filepath.Join(repo, ".git", "worktrees", "linked-checkout")
+	for _, dir := range []string{gitDir, linkedSubdir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture(t, filepath.Join(linked, ".git"), "gitdir: "+gitDir+"\n")
+	writeFixture(t, filepath.Join(gitDir, "gitdir"), filepath.Join(linked, ".git")+"\n")
+	writeFixture(t, filepath.Join(gitDir, "commondir"), "../..\n")
+
+	scratch := filepath.Join(m.home, "cli", "scratch", "scratch-test")
+	for _, r := range []record{
+		{CWD: repo, LastActivityAt: 10},
+		{CWD: plain, LastActivityAt: 20},
+		{CWD: filepath.Join(managed, ".claude", "worktrees", "ccdr-test"), OriginCWD: managed + "/./", LastActivityAt: 30},
+		{CWD: plain + "/./", LastActivityAt: 40},
+		{CWD: linkedSubdir, LastActivityAt: 50},
+		{CWD: scratch, OriginCWD: scratch, LastActivityAt: 60},
+		{CWD: filepath.Join(scratch, "subdir"), OriginCWD: managed, LastActivityAt: 70},
+	} {
+		r.CLISessionID = uuid()
+		r.SessionID = "local_" + r.CLISessionID
+		m.records[r.SessionID] = &liveSession{record: r}
+	}
+	got, err := m.Script(t.Context(), "read_detected_projects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := jsonString(map[string]any{
+		"scratchAvailable": true,
+		"projects": []map[string]string{
+			{"cwd": repo, "name": "repo"},
+			{"cwd": plain, "name": "plain"},
+			{"cwd": managed, "name": "managed"},
+		},
+	})
+	if string(got) != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 

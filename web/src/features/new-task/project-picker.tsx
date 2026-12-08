@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { CLIBackend, useT } from '../../i18n';
 import { Options } from '../../ui/controls';
@@ -32,6 +32,7 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
 }) {
   const t = useT();
   const cli = useContext(CLIBackend);
+  const filterField = useRef<HTMLInputElement>(null);
   const [details, setDetails] = useState(false), [filter, setFilter] = useState('');
   const selected = folders.find(f => f.cwd === cwd);
   const current = options.data?.currentBranch;
@@ -44,9 +45,9 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
   const path = filter.trim();
   const usePath = cli && (path.startsWith('/') || path.startsWith('~/'));
   const projectOptions = [
-    ...(scratchAvailable ? [{ id: SCRATCH, name: t('start.scratch') }] : []),
-    ...projects.filter(f => !usePath || f.cwd !== path).map(f => ({ id: f.cwd, name: f.name, description: f.ambiguous ? f.cwd : undefined })),
     ...(usePath ? [{ id: path, name: t('start.usePath', { path }) }] : []),
+    ...(scratchAvailable && !usePath ? [{ id: SCRATCH, name: t('start.scratch') }] : []),
+    ...projects.filter(f => !usePath || f.cwd !== path).map(f => ({ id: f.cwd, name: f.name, description: f.ambiguous ? f.cwd : undefined })),
   ];
   const focusBranch = useCallback((section: HTMLElement | null) => {
     section?.querySelector<HTMLButtonElement>('button[role=radio][aria-checked=true]')?.focus({ preventScroll: true });
@@ -55,7 +56,7 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
   const close = () => { popover.onChange(null); showProjects(); };
   const select = (next: string) => {
     onProject(next);
-    if (next && !cli) setDetails(true);
+    if (next) setDetails(true);
     else close();
   };
   const branchOptions = [
@@ -64,7 +65,7 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
   ];
 
   return (
-    <ComposerPopover {...popover} label={t('filter.project')} onChange={state => { showProjects(); popover.onChange(state); }}
+    <ComposerPopover {...popover} initialFocus={filterField} label={t('filter.project')} onChange={state => { showProjects(); popover.onChange(state); }}
       trigger={<button type="button" className="composer-chip start-project-chip" disabled={busy}
         title={label} aria-label={t('compose.setting', { setting: t('filter.project'), value: label })}>
         <Icon name="box" /><span className="one">{label}</span><Icon name="dn" small />
@@ -78,11 +79,17 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
           onPick={next => { onBranch(next); close(); }} />
       </section> : <section className="start-project-options">
         <h3>{t('filter.project')}</h3>
-        {(cli || folders.length > 8) && <input className="tf" type="search" value={filter} onChange={e => setFilter(e.target.value)}
+        {(cli || folders.length > 8) && <input ref={filterField} className="tf" type="search" value={filter} onChange={e => setFilter(e.target.value)}
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing || !usePath) return;
+            e.preventDefault();
+            if (!busy) select(path);
+          }}
           aria-label={t('start.filterProjects')} placeholder={t('start.filterProjects')} />}
         {discoveryPending && <p className="hint" role="status">{t('start.projectsLoading')}</p>}
         {!discoveryPending && !projects.length && !usePath && <p className="hint">{t(query ? 'start.noMatchingProjects' : 'new.noFolders')}</p>}
-        <Options list label={t('filter.project')} value={cwd || (scratchAvailable ? SCRATCH : null)} options={projectOptions} disabled={busy} onPick={select} />
+        <Options list label={t('filter.project')} value={usePath ? path : cwd || (scratchAvailable ? SCRATCH : null)}
+          options={projectOptions} disabled={busy} onPick={select} />
       </section>}
     </ComposerPopover>
   );
