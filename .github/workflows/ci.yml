@@ -12,9 +12,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GOTOOLCHAIN: local
+  GOCACHE: ${{ github.workspace }}/.gocache
+
 jobs:
   test:
-    # ccdr builds only for macOS for now.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,8 +42,36 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Build Linux
+        run: GOOS=linux go build ./...
+
       - name: Test
         run: make test
 
       - name: Leak check
         run: make leak
+
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web assets
+        run: npm ci && npm run build
+        working-directory: web
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...

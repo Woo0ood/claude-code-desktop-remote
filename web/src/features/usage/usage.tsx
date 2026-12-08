@@ -1,9 +1,10 @@
+import { useContext } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch } from 'react-router';
 import { call } from '../../api/http';
 import { ago, limitResetTime, tokens } from '../../domain/format';
 import { language } from '../../domain/prefs';
-import { useT, type Key } from '../../i18n';
+import { CLIBackend, useT, type Key } from '../../i18n';
 import { Switch } from '../../ui/controls';
 import { useWide } from '../../ui/wide';
 import { useCell } from '../split/cell';
@@ -103,6 +104,7 @@ export function PlanUsage({ summary }: { summary?: boolean }) {
 }
 
 export function LimitResume({ id }: { id: string }) {
+  const cli = useContext(CLIBackend);
   const t = useT(), client = useQueryClient(), location = useLocation(), wide = useWide();
   const session = useMatch('/s/:id'), controls = useMatch('/s/:id/controls');
   const cell = useCell();
@@ -115,10 +117,10 @@ export function LimitResume({ id }: { id: string }) {
       client.setQueryData(['usage', RESUME], answer);
     },
   });
-  const query = useUsage<ResumeAnswer>(RESUME, shown && !change.isPending);
+  const query = useUsage<ResumeAnswer>(RESUME, !cli && shown && !change.isPending);
   const { state } = query.data ?? {};
   const waiting = state?.windows.find(w => w.id === id);
-  if ((cell && !shown) || (!waiting && !query.isError && !change.isError)) return null;
+  if (cli || (cell && !shown) || (!waiting && !query.isError && !change.isError)) return null;
   const reset = waiting?.resetMs;
   return (
     <div className="usage-resume">

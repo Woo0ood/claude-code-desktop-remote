@@ -30,12 +30,13 @@ var noStartEffort = regexp.MustCompile(`(?i)haiku[- ]?4`)
 
 // StartAPI creates tasks through Claude Desktop and verifies the resulting sessions.
 type StartAPI struct {
-	sessions *sessions.Store
-	models   *ModelsCache
-	defaults func() config.NewSessionDefaults
-	system   platform.Platform
-	reader   DesktopPageReader
-	writer   controlWriter
+	sessions  *sessions.Store
+	models    *ModelsCache
+	defaults  func() config.NewSessionDefaults
+	system    platform.Platform
+	reader    DesktopPageReader
+	writer    controlWriter
+	homePaths bool
 	// resolve and uploads let a new task's first message carry files sent from the client.
 	resolve AttachmentResolver
 	uploads string
@@ -54,6 +55,9 @@ func (a *StartAPI) AcceptUploads(resolve AttachmentResolver, dir string) {
 	a.resolve, a.uploads = resolve, dir
 }
 
+// AllowHomePaths enables ~/ paths relative to the server user's home.
+func (a *StartAPI) AllowHomePaths() { a.homePaths = true }
+
 func (a *StartAPI) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /api/ext/start/options": a.options,
@@ -71,9 +75,20 @@ func validStartPath(cwd string) bool {
 	return filepath.IsAbs(cwd) && !strings.ContainsRune(cwd, 0)
 }
 
+func (a *StartAPI) startPath(cwd string) string {
+	if a.homePaths && strings.HasPrefix(cwd, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			return ""
+		}
+		return filepath.Join(home, cwd[2:])
+	}
+	return cwd
+}
+
 func (a *StartAPI) options(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	cwd := r.URL.Query().Get("cwd")
+	cwd := a.startPath(r.URL.Query().Get("cwd"))
 	if r.URL.Query().Has("cwd") && !validStartPath(cwd) {
 		apiError(w, 400, "BAD_CWD")
 		return
@@ -231,8 +246,14 @@ func (a *StartAPI) startOptions(fields map[string]json.RawMessage, scratch bool)
 		if _, present := fields["cwd"]; present {
 			return args, "BAD_START_OPTIONS"
 		}
-	} else if !startField(fields, "cwd", &args.CWD) || !validStartPath(args.CWD) {
-		return args, "BAD_CWD"
+	} else {
+		if !startField(fields, "cwd", &args.CWD) {
+			return args, "BAD_CWD"
+		}
+		args.CWD = a.startPath(args.CWD)
+		if !validStartPath(args.CWD) {
+			return args, "BAD_CWD"
+		}
 	}
 	if !startField(fields, "attachments", &args.files) || len(args.files) > maxSendAttachments {
 		return args, "BAD_START_OPTIONS"

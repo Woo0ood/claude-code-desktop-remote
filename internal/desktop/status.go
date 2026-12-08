@@ -59,6 +59,12 @@ func (r *Reader) status(ctx context.Context, clock func() time.Time, check func(
 	}
 
 	state := DesktopState{State: "ok", At: desktopTimestamp(now)}
+	if r.host != nil && !link.up {
+		state.State = "link-off"
+		state.Title = "Claude Code is not available"
+		state.Text = "Install claude or set cli.command."
+		return false, state
+	}
 	if link.up || (!link.downSince.IsZero() && now.Sub(link.downSince) < linkGrace) {
 		return true, state
 	}

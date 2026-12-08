@@ -65,6 +65,14 @@ func (a *SessionActions) Halt(ctx context.Context, id string, hard bool) (unchan
 	if id == "" {
 		return false, errors.New("NO_SESSION_ID")
 	}
+	if r := a.writer.reader; r.host != nil {
+		method := "interrupt"
+		if hard {
+			method = "stop"
+		}
+		err := r.hostScript(ctx, method, "ccdr_halt", &unchanged, id, hard)
+		return unchanged, err
+	}
 	before, err := a.sessionState(ctx, id, false)
 	if err != nil {
 		return false, err
@@ -147,6 +155,9 @@ func (w *Window) sessionSidebar(ctx context.Context, id string) (sessionSidebar,
 }
 
 func (a *SessionActions) Archive(ctx context.Context, id string, force bool) error {
+	if r := a.writer.reader; r.host != nil {
+		return r.hostScript(ctx, "", "ccdr_archive", nil, id, force)
+	}
 	return a.ui.Run(ctx, func(ctx context.Context) error {
 		w := WindowFromContext(ctx)
 		initial, err := w.sessionSidebar(ctx, id)
@@ -395,6 +406,26 @@ func (a *SessionActions) ReplayRename(ctx context.Context, id, title string, exp
 	title, err := NormalizeTitle(title)
 	if err != nil {
 		return err
+	}
+	if r := a.writer.reader; r.host != nil {
+		before, err := a.sessionState(ctx, id, false)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !before.Found:
+			return errNoSuchSession
+		case titleKey(before.Title) == titleKey(title):
+			return nil
+		case expectedTitle != nil && titleKey(before.Title) != titleKey(*expectedTitle):
+			return ErrWindowChanged
+		}
+		if beforeCommit != nil {
+			if err := beforeCommit(); err != nil {
+				return err
+			}
+		}
+		return r.hostScript(ctx, "", "ccdr_rename", nil, id, title, before.Title)
 	}
 	return a.ui.Run(ctx, func(ctx context.Context) error {
 		w := WindowFromContext(ctx)

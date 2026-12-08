@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"ccdr/internal/config"
 	"ccdr/internal/sessions"
 )
 
@@ -157,6 +158,9 @@ func (a *ReadAPI) live(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ReadAPI) pcIdle() bool {
+	if a.cfg != nil && a.cfg.Backend == config.BackendCLI {
+		return true
+	}
 	a.idleMu.Lock()
 	defer a.idleMu.Unlock()
 	if !time.Now().Before(a.idleUntil) {

@@ -6,18 +6,30 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"time"
 
 	"ccdr/internal/cdp"
+	"ccdr/internal/clihost"
 	"ccdr/internal/config"
+	"ccdr/internal/planmcp"
+	"ccdr/internal/platform"
 )
 
 // version is set at build time: -ldflags "-X main.version=<git describe>".
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp-plan" {
+		if err := planmcp.Serve(os.Stdin, os.Stdout, version); err != nil {
+			fmt.Fprintln(os.Stderr, "ccdr mcp-plan:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	showProbe := flag.Bool("probe", false, "report the Claude chat window ID and sidebar row count")
+	showProbe := flag.Bool("probe", false, "check the Claude backend and exit")
+	backend := backendFlag(flag.CommandLine)
 	cdpPort := flag.Int("cdp-port", 0, "override the local Claude debugger port for --probe")
 	clientPort := flag.Int("client-port", 0, "port for the client (default from settings, 8790)")
 	adminPort := flag.Int("admin-port", 0, "port for the control page, always on 127.0.0.1 (default from settings, 8791)")
@@ -26,32 +38,49 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if *showProbe {
-		if err := probeWithSettings(*cdpPort); err != nil {
-			fmt.Fprintln(os.Stderr, "ccdr:", err)
-			os.Exit(1)
-		}
-		return
+	cfg, err := config.LoadWithBackend(backend())
+	if err == nil && cfg.Backend == config.BackendDesktop && !config.DesktopSupported(runtime.GOOS) {
+		err = fmt.Errorf("the desktop backend needs Claude Desktop on macOS; use --backend cli")
 	}
-	if err := run(*clientPort, *adminPort); err != nil {
+	if err == nil {
+		if *showProbe {
+			port := cfg.CDPPort
+			flag.Visit(func(f *flag.Flag) {
+				if f.Name == "cdp-port" {
+					port = *cdpPort
+				}
+			})
+			err = probeBackend(cfg, port)
+		} else {
+			err = run(cfg, *clientPort, *adminPort, platform.Restart)
+		}
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "ccdr:", err)
 		os.Exit(1)
 	}
 }
 
-func probeWithSettings(port int) error {
-	overridden := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "cdp-port" {
-			overridden = true
-		}
+func backendFlag(flags *flag.FlagSet) func() *string {
+	var backend *string
+	flags.Func("backend", "Claude backend (desktop or cli)", func(value string) error {
+		backend = &value
+		return nil
 	})
-	if !overridden {
-		cfg, err := config.Load()
+	return func() *string { return backend }
+}
+
+func probeBackend(cfg *config.Config, port int) error {
+	if cfg.Backend == config.BackendCLI {
+		manager, err := clihost.New(cfg, nil)
 		if err != nil {
 			return err
 		}
-		port = cfg.CDPPort
+		version, err := manager.Probe(context.Background())
+		if err == nil {
+			fmt.Println(version)
+		}
+		return err
 	}
 	return probe(port)
 }

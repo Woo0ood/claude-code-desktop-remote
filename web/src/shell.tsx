@@ -15,7 +15,7 @@ import { updatePush } from './features/notify/push';
 import { Overview } from './features/overview/overview';
 import { splitDrag } from './features/split/drag';
 import { dispatchSplitKey, splitKey } from './features/split/keys';
-import { useT } from './i18n';
+import { CLIBackend, useT } from './i18n';
 import { installed, iPhone } from './domain/install';
 import { reportSizes } from './domain/sizes';
 import { typingIn, viewportBox } from './domain/viewport';
@@ -23,7 +23,7 @@ import { leave } from './ui/leave';
 import { Toaster } from './ui/toast';
 import { useWide } from './ui/wide';
 
-export type Boot = { host: string; build: string; cdp: boolean; desktop: DesktopState; models: string[]; moreModels: string[] | null; startDefaults: { model?: string; effort?: string } | null; vapid?: string; version?: string };
+export type Boot = { host: string; backend?: 'desktop' | 'cli'; build: string; cdp: boolean; desktop: DesktopState; models: string[]; moreModels: string[] | null; startDefaults: { model?: string; effort?: string } | null; vapid?: string; version?: string };
 export const useBoot = () => useQuery({ queryKey: ['boot'], staleTime: 5 * 60000, queryFn: ({ signal }) => call<Boot>('/api/bootstrap', { signal }) });
 
 /** The session on screen: the one in the address, or on a desktop the one that needs you most when the app opens. */
@@ -195,9 +195,9 @@ export function Shell({ quick, notices }: { quick?: React.ComponentProps<typeof 
   useWiring(watched); useShortcuts(wide, splitEnabled, current); useVisibleHeight(); useOutside();
   useLayoutEffect(() => { const c = document.documentElement.classList; c.toggle('d', wide); c.toggle('m', !wide); c.toggle('home', home); c.toggle('over', over); c.toggle('noside', wide && !side); }, [wide, home, over, side]);
   return (
-    <>
+    <CLIBackend.Provider value={boot?.backend === 'cli'}>
       <div id="app"><aside id="side" aria-label={t('list.title')} inert={wide ? !side : over}><Overview current={current} host={boot?.host ?? t('app.name')} off={!!list && !list.cdp} notices={notices} quick={quick} /></aside><Outlet /></div>
       <Toaster />
-    </>
+    </CLIBackend.Provider>
   );
 }

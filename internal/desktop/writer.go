@@ -87,11 +87,17 @@ func (w *Writer) Write(ctx context.Context, script string, out any, args ...any)
 
 func (w *Writer) write(ctx context.Context, spec writeScript, script string, out any, args ...any) error {
 	if spec.window {
+		if w.reader.host != nil {
+			return ErrWindowRequired
+		}
 		job := WindowFromContext(ctx)
 		if job == nil || job.ui.writer != w {
 			return ErrWindowRequired
 		}
 		return job.write(ctx, spec, script, out, args...)
+	}
+	if w.reader.host != nil {
+		return w.reader.hostScript(ctx, spec.capability, script, out, args...)
 	}
 	checked, err := w.reader.checked(ctx)
 	if err != nil {

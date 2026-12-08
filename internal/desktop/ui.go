@@ -51,6 +51,9 @@ func (u *UI) minIdle() time.Duration {
 }
 
 func (u *UI) Idle() bool {
+	if u.writer != nil && u.writer.reader.host != nil {
+		return true
+	}
 	_, idle := u.sampleIdle()
 	return idle
 }
@@ -96,6 +99,9 @@ func WindowFromContext(ctx context.Context) *Window {
 // Run serializes window jobs across the process. Bridge calls use Writer
 // directly and can proceed while a window job waits for idle.
 func (u *UI) Run(ctx context.Context, run func(context.Context) error) error {
+	if u.writer != nil && u.writer.reader.host != nil {
+		return &InterfaceUnavailable{Name: "window"}
+	}
 	deadline := time.Now().Add(idleMaxWait)
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()

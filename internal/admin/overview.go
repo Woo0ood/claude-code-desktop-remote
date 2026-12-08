@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"ccdr/internal/auth"
+	"ccdr/internal/config"
 	"ccdr/internal/httpapi"
 )
 
 type claudeStatus struct {
 	Port      int    `json:"port"`
+	Command   string `json:"command,omitempty"`
 	Connected bool   `json:"connected"`
 	Version   string `json:"version,omitempty"`
 	Known     bool   `json:"known"`
@@ -23,6 +25,7 @@ type claudeStatus struct {
 type overview struct {
 	OK            bool         `json:"ok"`
 	Version       string       `json:"version"`
+	Backend       string       `json:"backend"`
 	StartedAt     int64        `json:"startedAt"`
 	UptimeSeconds int64        `json:"uptimeSeconds"`
 	PhoneAddr     string       `json:"phoneAddr"`
@@ -40,7 +43,7 @@ type overview struct {
 }
 
 func (d Deps) overview(w http.ResponseWriter, r *http.Request, devices *auth.Devices) {
-	out := overview{OK: true, Version: d.Version, PhoneAddr: d.PhoneAddr}
+	out := overview{OK: true, Version: d.Version, Backend: d.Backend, PhoneAddr: d.PhoneAddr}
 	if d.PublicURL != nil {
 		out.PublicURL = d.PublicURL()
 	}
@@ -48,10 +51,13 @@ func (d Deps) overview(w http.ResponseWriter, r *http.Request, devices *auth.Dev
 		out.StartedAt = d.Started.UnixMilli()
 		out.UptimeSeconds = int64(time.Since(d.Started) / time.Second)
 	}
-	if d.CDP.Reader != nil {
+	if d.Backend == config.BackendCLI && d.Connection != nil {
+		status := d.Connection.cliStatus(r.Context())
+		out.Claude = claudeStatus{Command: status.Command, Connected: status.Connected, Version: status.Version}
+	} else if d.CDP.Reader != nil {
 		status := d.CDP.status(r.Context())
 		out.Claude = claudeStatus{Port: status.Port, Connected: status.Connected, Version: status.Version, Error: status.Error}
-		out.Claude.Known = status.Connected && d.KnownVersion != nil && d.KnownVersion(status.Version)
+		out.Claude.Known = d.Backend != config.BackendCLI && status.Connected && d.KnownVersion != nil && d.KnownVersion(status.Version)
 	}
 	if devices != nil {
 		for _, device := range devices.ListStatus() {

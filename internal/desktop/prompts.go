@@ -146,6 +146,9 @@ func DialogHash(identity string) string {
 }
 
 func (r *Reader) DialogGone(ctx context.Context, key, hash string) (bool, error) {
+	if r.host != nil {
+		return true, nil
+	}
 	var state dialogState
 	err := r.Read(ctx, "", "read_dialog", &state, key)
 	return state.Status == "gone" || state.Status == "present" && DialogHash(state.Identity) != hash, err

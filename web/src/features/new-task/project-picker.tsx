@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { Options } from '../../ui/controls';
 import { Icon } from '../../ui/icon';
 import { ComposerPopover } from '../session/composer-popover';
@@ -31,6 +31,7 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
   onBranch: (branch: string) => void;
 }) {
   const t = useT();
+  const cli = useContext(CLIBackend);
   const [details, setDetails] = useState(false), [filter, setFilter] = useState('');
   const selected = folders.find(f => f.cwd === cwd);
   const current = options.data?.currentBranch;
@@ -40,9 +41,12 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
     : t(scratchAvailable ? 'start.scratch' : discoveryPending ? 'start.projectsLoading' : 'start.pickProject');
   const query = filter.trim().toLowerCase();
   const projects = folders.filter(f => !query || f.name.toLowerCase().includes(query) || f.cwd.toLowerCase().includes(query));
+  const path = filter.trim();
+  const usePath = cli && (path.startsWith('/') || path.startsWith('~/'));
   const projectOptions = [
     ...(scratchAvailable ? [{ id: SCRATCH, name: t('start.scratch') }] : []),
-    ...projects.map(f => ({ id: f.cwd, name: f.name, description: f.ambiguous ? f.cwd : undefined })),
+    ...projects.filter(f => !usePath || f.cwd !== path).map(f => ({ id: f.cwd, name: f.name, description: f.ambiguous ? f.cwd : undefined })),
+    ...(usePath ? [{ id: path, name: t('start.usePath', { path }) }] : []),
   ];
   const focusBranch = useCallback((section: HTMLElement | null) => {
     section?.querySelector<HTMLButtonElement>('button[role=radio][aria-checked=true]')?.focus({ preventScroll: true });
@@ -51,7 +55,7 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
   const close = () => { popover.onChange(null); showProjects(); };
   const select = (next: string) => {
     onProject(next);
-    if (next) setDetails(true);
+    if (next && !cli) setDetails(true);
     else close();
   };
   const branchOptions = [
@@ -74,10 +78,10 @@ export function ProjectPicker({ popover, folders, cwd, branch, options, scratchA
           onPick={next => { onBranch(next); close(); }} />
       </section> : <section className="start-project-options">
         <h3>{t('filter.project')}</h3>
-        {folders.length > 8 && <input className="tf" type="search" value={filter} onChange={e => setFilter(e.target.value)}
+        {(cli || folders.length > 8) && <input className="tf" type="search" value={filter} onChange={e => setFilter(e.target.value)}
           aria-label={t('start.filterProjects')} placeholder={t('start.filterProjects')} />}
         {discoveryPending && <p className="hint" role="status">{t('start.projectsLoading')}</p>}
-        {!discoveryPending && !projects.length && <p className="hint">{t(query ? 'start.noMatchingProjects' : 'new.noFolders')}</p>}
+        {!discoveryPending && !projects.length && !usePath && <p className="hint">{t(query ? 'start.noMatchingProjects' : 'new.noFolders')}</p>}
         <Options list label={t('filter.project')} value={cwd || (scratchAvailable ? SCRATCH : null)} options={projectOptions} disabled={busy} onPick={select} />
       </section>}
     </ComposerPopover>

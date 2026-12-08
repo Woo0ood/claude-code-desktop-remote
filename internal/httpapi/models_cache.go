@@ -34,8 +34,12 @@ type ModelsCache struct {
 }
 
 func NewModelsCache(home string) *ModelsCache {
+	return newModelsCache(home, "models.json")
+}
+
+func newModelsCache(home, name string) *ModelsCache {
 	return &ModelsCache{
-		path: filepath.Join(home, "state", "models.json"),
+		path: filepath.Join(home, "state", name),
 		last: Models{Models: []string{}, More: []string{}, IDs: map[string]string{}},
 	}
 }
@@ -233,6 +237,25 @@ func modelCatalog(ids []string, now time.Time) Models {
 	return catalog
 }
 
+// cliModelCatalog keeps every resolved CLI model in handshake order.
+func cliModelCatalog(ids []string, now time.Time) Models {
+	at := now.UnixMilli()
+	catalog := Models{Models: []string{}, More: []string{}, IDs: map[string]string{}, At: &at}
+	for _, id := range ids {
+		label := id
+		if match := versionedModel.FindStringSubmatch(modelKey(id)); match != nil {
+			family := match[1]
+			friendly := strings.ToUpper(family[:1]) + family[1:] + " " + strings.ReplaceAll(match[2], "-", ".")
+			if catalog.IDs[friendly] == "" {
+				label = friendly
+			}
+		}
+		catalog.Models = append(catalog.Models, label)
+		catalog.IDs[label] = id
+	}
+	return catalog
+}
+
 func isModelFamily(value string) bool {
 	switch value {
 	case "opus", "sonnet", "haiku", "fable":
@@ -245,6 +268,9 @@ func isModelFamily(value string) bool {
 // catalogModel resolves an offered ID or label. Bare families select the newest
 // numeric version, including entries from the legacy more list.
 func catalogModel(value string, models Models) string {
+	if id := models.IDs[value]; id != "" {
+		return id
+	}
 	key := modelKey(value)
 	bare := isModelFamily(key)
 	var best, bestKey string

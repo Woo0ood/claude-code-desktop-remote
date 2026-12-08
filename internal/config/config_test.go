@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -169,5 +170,48 @@ func TestRuntimePublicURL(t *testing.T) {
 	rt.SetPublicURL("https://b.example")
 	if rt.PublicURL() != "https://b.example" {
 		t.Fatal(rt.PublicURL())
+	}
+}
+
+func TestLoadBackendSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CCDR_HOME", dir)
+	cfg, err := Load()
+	if err != nil || cfg.Backend != defaultBackend(runtime.GOOS) || cfg.BackendLock != "" || cfg.CLI != (CLISettings{Command: "claude", IdleMinutes: 30}) {
+		t.Fatalf("default backend config = %+v, %v", cfg, err)
+	}
+	if err := SaveSettings(dir, map[string]any{"backend": "cli", "cli": map[string]any{"idleMinutes": 12}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CCDR_CLAUDE_COMMAND", "/tmp/fake-claude")
+	cfg, err = Load()
+	if err != nil || cfg.Backend != BackendCLI || !cfg.CLICommandLocked || cfg.CLI != (CLISettings{Command: "/tmp/fake-claude", IdleMinutes: 12}) {
+		t.Fatalf("CLI config = %+v, %v", cfg, err)
+	}
+	t.Setenv("CCDR_BACKEND", "cli")
+	cfg, err = Load()
+	if err != nil || cfg.Backend != BackendCLI || cfg.BackendLock != "CCDR_BACKEND" {
+		t.Fatalf("env backend config = %+v, %v", cfg, err)
+	}
+	t.Setenv("CCDR_BACKEND", "bad")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted an unknown backend")
+	}
+	backend := BackendDesktop
+	cfg, err = LoadWithBackend(&backend)
+	if err != nil || cfg.Backend != BackendDesktop || cfg.BackendLock != "--backend" {
+		t.Fatalf("overridden config = %+v, %v", cfg, err)
+	}
+}
+
+func TestBackendPlatformDefaults(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux", "freebsd", "windows"} {
+		want := BackendCLI
+		if goos == "darwin" {
+			want = BackendDesktop
+		}
+		if got := defaultBackend(goos); got != want || DesktopSupported(goos) != (want == BackendDesktop) {
+			t.Errorf("%s: backend = %q, Desktop supported = %v", goos, got, DesktopSupported(goos))
+		}
 	}
 }

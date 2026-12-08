@@ -9,8 +9,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"ccdr/internal/platform"
 	"ccdr/internal/store"
@@ -22,13 +24,43 @@ type NewSessionDefaults struct {
 	Instructions string `json:"instructions"`
 }
 
+const (
+	// BackendDesktop connects to the Claude Desktop debugger.
+	BackendDesktop = "desktop"
+	// BackendCLI manages Claude Code CLI processes.
+	BackendCLI = "cli"
+)
+
+func DesktopSupported(goos string) bool { return goos == "darwin" }
+
+func defaultBackend(goos string) string {
+	if DesktopSupported(goos) {
+		return BackendDesktop
+	}
+	return BackendCLI
+}
+
+func ValidBackend(backend string) bool { return backend == BackendDesktop || backend == BackendCLI }
+
+func ValidCLIIdleMinutes(minutes int) bool { return minutes >= 1 && minutes <= 1440 }
+
+// CLISettings configures the managed Claude Code processes.
+type CLISettings struct {
+	Command     string `json:"command"`
+	IdleMinutes int    `json:"idleMinutes"`
+}
+
 type Config struct {
-	NewSession  NewSessionDefaults `json:"newSession"`
-	Home        string             `json:"-"`
-	AppAddr     string             `json:"appAddr"`
-	AdminAddr   string             `json:"adminAddr"`
-	PublicURL   string             `json:"-"`
-	PushSubject string             `json:"-"`
+	Backend          string             `json:"backend"`
+	BackendLock      string             `json:"-"` // The flag or environment variable that selected Backend.
+	CLICommandLocked bool               `json:"-"` // CCDR_CLAUDE_COMMAND overrides the saved command.
+	CLI              CLISettings        `json:"cli"`
+	NewSession       NewSessionDefaults `json:"newSession"`
+	Home             string             `json:"-"`
+	AppAddr          string             `json:"appAddr"`
+	AdminAddr        string             `json:"adminAddr"`
+	PublicURL        string             `json:"-"`
+	PushSubject      string             `json:"-"`
 	// ExplicitPushSubject is notifications.pushSubject as written; empty means PushSubject follows PublicURL.
 	ExplicitPushSubject string   `json:"-"`
 	PushOrigins         []string `json:"-"`
@@ -45,6 +77,11 @@ type Config struct {
 
 // Load reads settings.json and applies environment overrides to the result.
 func Load() (*Config, error) {
+	return LoadWithBackend(nil)
+}
+
+// LoadWithBackend applies an explicit command-line backend after environment overrides.
+func LoadWithBackend(backend *string) (*Config, error) {
 	p := platform.Current()
 	home := os.Getenv("CCDR_HOME")
 	if home == "" {
@@ -65,6 +102,8 @@ func Load() (*Config, error) {
 	}{
 		Config: Config{
 			Home:            home,
+			Backend:         defaultBackend(runtime.GOOS),
+			CLI:             CLISettings{Command: "claude", IdleMinutes: 30},
 			AppAddr:         "127.0.0.1:8790",
 			AdminAddr:       "127.0.0.1:8791",
 			CDPPort:         DefaultCDPPort,
@@ -100,6 +139,19 @@ func Load() (*Config, error) {
 		}
 	}
 
+	if value, ok := os.LookupEnv("CCDR_CLAUDE_COMMAND"); ok {
+		cfg.CLI.Command, cfg.CLICommandLocked = value, true
+	}
+	if value, ok := os.LookupEnv("CCDR_BACKEND"); ok {
+		cfg.Backend, cfg.BackendLock = value, "CCDR_BACKEND"
+	}
+	if backend != nil {
+		cfg.Backend, cfg.BackendLock = *backend, "--backend"
+	}
+	if !ValidBackend(cfg.Backend) {
+		return nil, fmt.Errorf("unknown backend %q (expected desktop or cli)", cfg.Backend)
+	}
+
 	host, port, err := net.SplitHostPort(cfg.AdminAddr)
 	if err != nil || host != "127.0.0.1" {
 		return nil, fmt.Errorf("admin address %q must use 127.0.0.1 with a port", cfg.AdminAddr)
@@ -126,6 +178,37 @@ func SaveCDPPort(home string, port int) error {
 
 // SaveSettings replaces the given top-level keys of settings.json and keeps every other key as it was.
 func SaveSettings(home string, patch map[string]any) error {
+	return saveSettings(home, patch, nil)
+}
+
+// SaveAdminSettings applies a single settings update, merging the supplied cli and remote fields.
+func SaveAdminSettings(home string, patch map[string]any, publicURL, command *string, idleMinutes *int) error {
+	nested := make(map[string]map[string]any)
+	if publicURL != nil {
+		nested["remote"] = map[string]any{"publicUrl": *publicURL}
+	}
+	if command != nil || idleMinutes != nil {
+		cli := make(map[string]any)
+		if command != nil {
+			cli["command"] = *command
+		}
+		if idleMinutes != nil {
+			cli["idleMinutes"] = *idleMinutes
+		}
+		nested["cli"] = cli
+	}
+	return saveSettings(home, patch, nested)
+}
+
+// Serialize the read-modify-write, including merges with keys this version does not use.
+var settingsMu sync.Mutex
+
+func saveSettings(home string, patch map[string]any, nested map[string]map[string]any) error {
+	if len(patch) == 0 && len(nested) == 0 {
+		return nil
+	}
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
 	path := filepath.Join(home, "settings.json")
 	settings := map[string]json.RawMessage{}
 	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -134,6 +217,33 @@ func SaveSettings(home string, patch map[string]any) error {
 	if settings == nil {
 		settings = map[string]json.RawMessage{}
 	}
+	if err := mergeSettings(settings, patch); err != nil {
+		return err
+	}
+	for key, fields := range nested {
+		object := map[string]json.RawMessage{}
+		if raw, ok := settings[key]; ok {
+			if err := json.Unmarshal(raw, &object); err != nil {
+				return fmt.Errorf("decode %s settings: %w", key, err)
+			}
+			if object == nil {
+				object = map[string]json.RawMessage{}
+			}
+		}
+		if err := mergeSettings(object, fields); err != nil {
+			return err
+		}
+		if err := mergeSettings(settings, map[string]any{key: object}); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	return store.WriteJSON(path, settings)
+}
+
+func mergeSettings(settings map[string]json.RawMessage, patch map[string]any) error {
 	for key, value := range patch {
 		raw, err := json.Marshal(value)
 		if err != nil {
@@ -141,10 +251,7 @@ func SaveSettings(home string, patch map[string]any) error {
 		}
 		settings[key] = raw
 	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
-	}
-	return store.WriteJSON(path, settings)
+	return nil
 }
 
 // PushSubjectFor is the web push contact: the one set in notifications.pushSubject, or else an https public URL.
@@ -182,20 +289,7 @@ func NormalizePublicURL(raw string) (string, error) {
 
 // SavePublicURL sets remote.publicUrl in settings.json and keeps every other key, inside remote too.
 func SavePublicURL(home, publicURL string) error {
-	path := filepath.Join(home, "settings.json")
-	settings := map[string]json.RawMessage{}
-	if err := store.ReadJSON(path, &settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	remote := map[string]json.RawMessage{}
-	if raw, ok := settings["remote"]; ok && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &remote); err != nil {
-			return fmt.Errorf("decode remote settings: %w", err)
-		}
-	}
-	value, _ := json.Marshal(publicURL)
-	remote["publicUrl"] = value
-	return SaveSettings(home, map[string]any{"remote": remote})
+	return SaveAdminSettings(home, nil, &publicURL, nil, nil)
 }
 
 const WindowsPushOrigin = "https://wns2-*.notify.windows.com"

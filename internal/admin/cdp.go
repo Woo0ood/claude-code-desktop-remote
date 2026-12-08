@@ -22,8 +22,9 @@ type CDP interface {
 // CDPControl lets the admin page read, check and change the Claude debugger port.
 // Save persists a port; it runs before Reader switches to it.
 type CDPControl struct {
-	Reader CDP
-	Save   func(port int) error
+	Reader         CDP
+	ConfiguredPort int // Port to check when the Desktop reader is inactive.
+	Save           func(port int) error
 }
 
 const cdpProbeTimeout = 3 * time.Second
@@ -37,10 +38,17 @@ type cdpStatus struct {
 }
 
 func (c CDPControl) status(ctx context.Context) cdpStatus {
-	out := cdpStatus{OK: true, Port: c.Reader.Port()}
+	out := cdpStatus{OK: true, Port: c.ConfiguredPort}
 	ctx, cancel := context.WithTimeout(ctx, cdpProbeTimeout)
 	defer cancel()
-	health, err := c.Reader.Check(ctx)
+	var health desktop.Health
+	var err error
+	if c.Reader != nil {
+		out.Port = c.Reader.Port()
+		health, err = c.Reader.Check(ctx)
+	} else {
+		health, err = desktop.CheckPort(ctx, out.Port)
+	}
 	if err != nil {
 		out.Error = err.Error()
 		return out

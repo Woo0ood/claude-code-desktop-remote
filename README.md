@@ -97,7 +97,9 @@ only outside service it talks to is your browser's push service, for notificatio
 
 - Overview of the Claude connection, the client address and session activity
 - Pair devices with a one-time code and QR, or a permanent password; rename, test or remove devices
-- Settings that apply at once: public address, debugger port, idle wait, notifications, new-task defaults
+- Switch between Claude Desktop and Claude Code CLI under **Settings → Connection**. Switching restarts ccdr.
+- In CLI mode, ccdr gives Claude a task-list tool that keeps the client’s plan panel up to date.
+- Settings that apply at once: public address, backend-specific settings, notifications, new-task defaults
 - Recent logs, filterable and searchable
 
 ## Requirements
@@ -190,6 +192,9 @@ writes this file and applies the change without a restart.
 | --- | --- | --- |
 | `appAddr` | `127.0.0.1:8790` | Address the client listens on |
 | `adminAddr` | `127.0.0.1:8791` | Control page address; must stay on `127.0.0.1` |
+| `backend` | `desktop` on macOS, `cli` on Linux | Connection mode. `--backend` or `CCDR_BACKEND` locks the choice in the control page. |
+| `cli.command` | `claude` | Claude Code executable, overridden by `CCDR_CLAUDE_COMMAND` |
+| `cli.idleMinutes` | `30` | Minutes before ccdr stops an idle CLI process, from 1 to 1440 in Settings |
 | `cdpPort` | `6665` | Claude's main-process debugger port |
 | `idleGateSeconds` | `120` | Idle time required before typing into Claude; `0` disables the wait |
 | `remote.publicUrl` | none | Public origin of the client, such as `https://ccdr.example.com` |
@@ -206,7 +211,8 @@ Environment variables override the file: `CCDR_HOME` (data directory, default `~
 | --- | --- |
 | `--client-port N` | Serve the client on port `N` instead of the configured one |
 | `--admin-port N` | Serve the control page on port `N` (still `127.0.0.1` only) |
-| `--probe` | Check the connection to Claude and exit; add `--cdp-port N` to try another debugger port |
+| `--backend desktop\|cli` | Select the backend for this invocation |
+| `--probe` | Check the selected backend and exit. Use `--cdp-port N` to try another Desktop debugger port. CLI mode checks the version and stream-json handshake. |
 | `--version` | Print the version and exit |
 
 Flags win over environment variables, which win over `settings.json`.

@@ -12,12 +12,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ccdr/internal/admin"
 	"ccdr/internal/auth"
+	"ccdr/internal/clihost"
 	"ccdr/internal/config"
 	"ccdr/internal/desktop"
 	"ccdr/internal/httpapi"
@@ -27,8 +30,10 @@ import (
 	"ccdr/internal/webui"
 )
 
-func run(clientPort, adminPort int) error {
-	ctx, stop := platform.ShutdownContext()
+func run(cfg *config.Config, clientPort, adminPort int, restart func() error) error {
+	signals, unsubscribe := platform.ShutdownContext()
+	defer unsubscribe()
+	ctx, stop := context.WithCancel(signals)
 	defer stop()
 	started := time.Now()
 	logs := logbuf.New(500)
@@ -36,11 +41,12 @@ func run(clientPort, adminPort int) error {
 	log.SetOutput(logOut)
 	logger := log.New(logOut, "ccdr: ", log.LstdFlags)
 
-	cfg, err := config.Load()
-	if err != nil {
+	if err := applyPorts(cfg, clientPort, adminPort); err != nil {
 		return err
 	}
-	if err := applyPorts(cfg, clientPort, adminPort); err != nil {
+	// Keep the original address configuration for any subsequent backend switch.
+	bind := *cfg
+	if err := restoreRestartPorts(&bind); err != nil {
 		return err
 	}
 	proxies, err := auth.ParseTrustedProxies(cfg.TrustedProxies)
@@ -66,11 +72,29 @@ func run(clientPort, adminPort int) error {
 	if err != nil {
 		return err
 	}
-	reader := desktop.NewReader(cfg.CDPPort, logger)
-	snapshots := desktop.NewSnapshots(cfg.Home, cfg.ClaudeAppDir, reader, os.Getenv("CCDR_SNAPSHOT_FILE_ONLY") == "1")
-	sessionStore := sessions.New(cfg.ClaudeAppDir, cfg.ClaudeConfigDir)
+	var reader *desktop.Reader
+	var manager *clihost.Manager
+	appDir, snapshotHome := cfg.ClaudeAppDir, cfg.Home
+	fileOnly := os.Getenv("CCDR_SNAPSHOT_FILE_ONLY") == "1"
+	if cfg.Backend == config.BackendCLI {
+		manager, err = clihost.New(cfg, logger)
+		if err != nil {
+			return err
+		}
+		reader = desktop.NewHostReader(manager, logger)
+		appDir = filepath.Join(cfg.Home, "cli")
+		snapshotHome, fileOnly = appDir, false
+	} else {
+		reader = desktop.NewReader(cfg.CDPPort, logger)
+	}
+	snapshots := desktop.NewSnapshots(snapshotHome, appDir, reader, fileOnly)
+	sessionStore := sessions.New(appDir, cfg.ClaudeConfigDir)
 	system := platform.Current()
 	runtime := config.NewRuntime(cfg)
+	if manager != nil {
+		manager.SetDefaults(runtime.NewSession)
+		manager.SetCLISettings(runtime.CLI)
+	}
 	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
 	read.SetRuntime(runtime)
 	read.SetVersion(version)
@@ -89,10 +113,13 @@ func run(clientPort, adminPort int) error {
 	tasks := httpapi.NewTasksAPI(reader, writer)
 	rewind := httpapi.NewRewindAPI(sessionStore, reader, writer)
 	start := httpapi.NewStartAPI(sessionStore, read.ModelsCache(), runtime.NewSession, system, reader, writer)
+	if manager != nil {
+		start.AllowHomePaths()
+	}
 	schedule := httpapi.NewScheduleAPI(reader, writer)
 	mcp := httpapi.NewMCPAPI(reader, writer)
 	suggestion := httpapi.NewSuggestionAPI(reader)
-	resume := httpapi.NewResumeAPI(reader, writer)
+	resume := httpapi.NewResumeAPI(reader, writer, cfg.Backend)
 	uploads := httpapi.NewUploadAPI(cfg.Home)
 	if err := uploads.StartupError(); err != nil {
 		return fmt.Errorf("sweep partial uploads: %w", err)
@@ -119,13 +146,13 @@ func run(clientPort, adminPort int) error {
 	read.SetPushPublicKey(push.PublicKey())
 	push.SetAttention(read, prompts.PeekPermission)
 
-	appListener, err := net.Listen("tcp", cfg.AppAddr)
+	appListener, err := net.Listen("tcp", bind.AppAddr)
 	if err != nil {
 		return fmt.Errorf("listen for phone requests: %w", err)
 	}
 	defer appListener.Close()
 
-	adminListener, err := net.Listen("tcp4", cfg.AdminAddr)
+	adminListener, err := net.Listen("tcp4", bind.AdminAddr)
 	if err != nil {
 		return fmt.Errorf("listen for admin requests: %w", err)
 	}
@@ -154,6 +181,9 @@ func run(clientPort, adminPort int) error {
 	)
 
 	var workers sync.WaitGroup
+	if manager != nil {
+		workers.Go(func() { manager.Run(ctx) })
+	}
 	workers.Go(func() { reader.Run(ctx) })
 	workers.Go(func() { snapshots.Run(ctx) })
 	workers.Go(read.Run)
@@ -162,10 +192,12 @@ func run(clientPort, adminPort int) error {
 	workers.Go(func() { prompts.Run(ctx) })
 	workers.Go(func() { push.Run(ctx) })
 	workers.Go(func() { push.RunPairNotifications(ctx) })
-	defer func() {
-		stop()
-		workers.Wait()
-	}()
+	cdpControl := admin.CDPControl{ConfiguredPort: cfg.CDPPort}
+	if cfg.Backend == config.BackendDesktop {
+		cdpControl.Reader = reader
+		cdpControl.Save = func(port int) error { return config.SaveCDPPort(cfg.Home, port) }
+	}
+	var restarting atomic.Bool
 
 	listeners := []struct {
 		name    string
@@ -174,11 +206,17 @@ func run(clientPort, adminPort int) error {
 	}{
 		{"phone", appListener, phoneHostGuard(cfg, appListener.Addr().String(), runtime.PublicURL, phone)},
 		{"admin", adminListener, admin.New(adminListener.Addr().String(), links, devices, passwords, control, admin.Deps{
-			CDP: admin.CDPControl{
-				Reader: reader,
-				Save:   func(port int) error { return config.SaveCDPPort(cfg.Home, port) },
+			CDP: cdpControl,
+			Connection: &admin.BackendControl{
+				Home: cfg.Home, GOOS: goruntime.GOOS, Lock: cfg.BackendLock,
+				CLI: runtime.CLI, ProbeCLI: clihost.ProbeVersion,
+				Restart: func() {
+					restarting.Store(true)
+					stop()
+				},
 			},
 			Version:      version,
+			Backend:      cfg.Backend,
 			Started:      started,
 			PhoneAddr:    appListener.Addr().String(),
 			PublicURL:    runtime.PublicURL,
@@ -186,7 +224,7 @@ func run(clientPort, adminPort int) error {
 			Folders:      discovery.FolderSummaries,
 			PushCount:    push.DevicePushCount,
 			TestPush:     push.TestDevice,
-			Settings: admin.NewSettingsStore(cfg.Home, runtime, push,
+			Settings: admin.NewSettingsStore(cfg, runtime, push,
 				read.ModelsCache().Resolves, func() []string {
 					models, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
@@ -195,7 +233,7 @@ func run(clientPort, adminPort int) error {
 					links.SetPublic(publicURL)
 					push.SetSubject(config.PushSubjectFor(cfg.ExplicitPushSubject, publicURL))
 					logger.Printf("public URL set to %q", publicURL)
-				}),
+				}, clihost.ProbeVersion),
 			Logs: logs.Lines,
 		})},
 	}
@@ -226,8 +264,17 @@ func run(clientPort, adminPort int) error {
 	}
 	stop()
 	shutdownErr := shutdown(servers)
+	workers.Wait()
 	if shutdownErr == nil {
 		finishRevocations()
+	}
+	if restarting.Load() {
+		if shutdownErr != nil {
+			logger.Print(shutdownErr)
+		}
+		if err := restartServer(cfg, appListener.Addr().(*net.TCPAddr), adminListener.Addr().(*net.TCPAddr), restart); err != nil {
+			return fmt.Errorf("restart ccdr: %w", err)
+		}
 	}
 	return errors.Join(err, shutdownErr)
 }

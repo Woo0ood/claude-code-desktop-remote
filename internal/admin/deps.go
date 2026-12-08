@@ -13,6 +13,8 @@ import (
 type Deps struct {
 	CDP          CDPControl
 	Version      string
+	Backend      string
+	Connection   *BackendControl
 	Started      time.Time
 	PhoneAddr    string
 	PublicURL    func() string // current remote.publicUrl; changes when saved from the settings page

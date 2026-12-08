@@ -127,7 +127,7 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
   const mode = describePermissionMode(pick.mode, t).selected ?? 'bypassPermissions';
 
   const options = useQuery({
-    queryKey: projectOptionsKey(cwd), enabled: !!cwd, staleTime: 60000,
+    queryKey: projectOptionsKey(cwd), enabled: !!cwd && boot?.backend !== 'cli', staleTime: 60000,
     queryFn: ({ signal }) => call<StartOptions>(`${optionsPath}?${new URLSearchParams({ cwd })}`, { signal }),
   });
   const validBranch = !branch || options.data?.branches?.includes(branch);
@@ -188,7 +188,7 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
     ? branch ? t('start.whereWorktree', { name, branch })
       : current ? t('start.whereCurrentBranch', { name, branch: current }) : t('start.whereProject', { name })
     : scratchAvailable ? t('start.whereScratch')
-      : t(detected.isPending ? 'start.projectsLoading' : 'start.scratchUnavailable');
+      : t(detected.isPending ? 'start.projectsLoading' : boot?.backend === 'cli' ? 'start.pickProject' : 'start.scratchUnavailable');
   const suggestions = recentProjects(folders, compact ? 3 : 4, project);
   const recents = suggestions.length > 0 && <div className="start-recents" role="group" aria-labelledby={recentLabel}>
     <span className="start-recents-label" id={recentLabel}>{t('start.recentProjects')}</span>

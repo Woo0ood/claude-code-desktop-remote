@@ -12,9 +12,10 @@ export function useCommandPicker(id: string, text: string, onPick: (text: string
   const t = useT(), popup = useId(), current = useRef<HTMLButtonElement>(null);
   const [dismissed, setDismissed] = useState(false), [index, setIndex] = useState(0);
   const open = !dismissed && /^\/\S*$/.test(text);
-  const query = useQuery({
-    queryKey: ['commands', id], enabled: open, staleTime: 5 * 60_000, retry: false,
-    queryFn: ({ signal }) => call<{ commands: Command[] }>('/api/ext/commands?' + new URLSearchParams({ id }), { signal }),
+  const query = useQuery<{ commands: Command[] }>({
+    queryKey: ['commands', id], enabled: open, retry: false,
+    staleTime: query => query.state.data?.commands.length ? 5 * 60_000 : 0,
+    queryFn: ({ signal }) => call('/api/ext/commands?' + new URLSearchParams({ id }), { signal }),
   });
   const prefix = text.slice(1).toLowerCase();
   const matches = open ? (query.data?.commands ?? []).filter(c => c.name.toLowerCase().startsWith(prefix)) : [];

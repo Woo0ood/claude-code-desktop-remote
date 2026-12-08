@@ -95,9 +95,13 @@ func NewSnapshots(dataDir, appDir string, reader *Reader, fileOnly bool) *Snapsh
 	}
 }
 
-// Run refreshes at startup and every 30 seconds until ctx is canceled.
+// Run refreshes periodically until ctx is canceled.
 func (s *Snapshots) Run(ctx context.Context) {
-	ticker := time.NewTicker(snapshotInterval)
+	interval := snapshotInterval
+	if s.reader != nil && s.reader.host != nil {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		_ = s.Refresh(ctx)
@@ -119,7 +123,7 @@ func (s *Snapshots) Load() *Snapshot {
 func (s *Snapshots) latest() *Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.fileOnly || s.current == nil {
+	if (s.reader == nil || s.reader.host == nil) && (s.fileOnly || s.current == nil) {
 		s.readFile()
 	}
 	return s.current
@@ -228,11 +232,14 @@ func (s *Snapshots) Refresh(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	if err := store.WriteJSON(s.path, snap); err != nil {
-		return err
+	// The managed host is the source of truth after each restart.
+	if s.reader.host == nil {
+		if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+			return err
+		}
+		if err := store.WriteJSON(s.path, snap); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	s.current = snap
@@ -327,6 +334,9 @@ type groupScope struct {
 // customGroups uses Desktop's configured assignments when the visible sidebar
 // is grouped by a different view. A custom view already shows the live names.
 func (s *Snapshots) customGroups(sidebar sidebarSnapshot) map[string]string {
+	if s.reader != nil && s.reader.host != nil {
+		return nil
+	}
 	for _, label := range sidebar.Groups {
 		if strings.HasPrefix(label.Key, "label:custom-") {
 			return nil

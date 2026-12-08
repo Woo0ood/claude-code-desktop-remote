@@ -3,7 +3,8 @@ import type { Failure } from '../api/errors';
 import { failureText } from '../api/errors';
 import { useT } from '../i18n';
 import { Switch } from '../ui/controls';
-import { keys, read, write, type CDPStatus, type NewSession, type Settings, type SettingsPatch } from './api';
+import { keys, read, write, type BackendStatus, type CDPStatus, type NewSession, type Settings, type SettingsPatch } from './api';
+import { Connection } from './backend';
 import { PageHead, Problem, Section, Skeleton, useAutoSave } from './ui';
 
 const efforts = [
@@ -17,6 +18,10 @@ function useSettingsWriter() {
     const next = await write<Settings>('/settings', patch);
     await cache.cancelQueries({ queryKey: keys.settings });
     cache.setQueryData(keys.settings, next);
+    if (patch.cli?.command !== undefined) {
+      void cache.invalidateQueries({ queryKey: keys.backend });
+      void cache.invalidateQueries({ queryKey: keys.overview });
+    }
   };
 }
 
@@ -68,6 +73,7 @@ function DebuggerPort() {
     await cache.cancelQueries({ queryKey: keys.cdp });
     cache.setQueryData(keys.cdp, saved);
     void cache.invalidateQueries({ queryKey: keys.overview });
+    void cache.invalidateQueries({ queryKey: keys.backend });
   }, useDescribe('admin.cdpInvalid', 'INVALID_PORT'));
   const error = field.error || (s && !s.connected ? s.error : '');
 
@@ -82,6 +88,48 @@ function DebuggerPort() {
           onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} />
       </div>
       {error && <div className="field-error mono" style={{ maxWidth: 300, textAlign: 'right' }}>{error}</div>}
+    </div>
+  </Row>;
+}
+
+function CLICommand({ settings }: { settings: Settings }) {
+  const t = useT();
+  const save = useSettingsWriter();
+  const field = useAutoSave(settings.cli.command, async value => {
+    await save({ cli: { command: value } });
+  }, f => failureText(f, t));
+  return <Row id="cli-command" label={t('admin.cli.command')} desc={t(settings.cliCommandLocked ? 'error.CLI_COMMAND_LOCKED' : 'admin.cli.commandHint')}>
+    <div className="ctl-col">
+      <div className="ctl">
+        {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+        <input id="cli-command" className="field mono" style={{ width: 240 }} type="text" value={field.value}
+          autoComplete="off" spellCheck={false} disabled={settings.cliCommandLocked || field.busy} aria-invalid={!!field.error || undefined}
+          onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()}
+          onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} />
+      </div>
+      {field.error && <div className="field-error">{field.error}</div>}
+    </div>
+  </Row>;
+}
+
+function CLIIdle({ value }: { value: number }) {
+  const t = useT();
+  const save = useSettingsWriter();
+  const field = useAutoSave(String(value), async value => {
+    const idleMinutes = Number(value);
+    if (!Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 1440) throw new Error(t('admin.cli.idleInvalid'));
+    await save({ cli: { idleMinutes } });
+  }, useDescribe('admin.cli.idleInvalid', 'INVALID_SETTINGS'));
+  return <Row id="cli-idle" label={t('admin.cli.idle')} desc={t('admin.cli.idleHint')}>
+    <div className="ctl-col">
+      <div className="ctl">
+        {field.flash && <span className="saved">{t('admin.settings.saved')}</span>}
+        <span className="unit-field"><input id="cli-idle" className="field" style={{ width: 96 }} type="number" inputMode="numeric" min={1} max={1440}
+          value={field.value} disabled={field.busy} aria-invalid={!!field.error || undefined}
+          onChange={event => field.set(event.target.value)} onBlur={() => void field.commit()}
+          onKeyDown={event => { if (event.key === 'Enter') void field.commit(); }} /><span>{t('admin.cli.idleUnit')}</span></span>
+      </div>
+      {field.error && <div className="field-error">{field.error}</div>}
     </div>
   </Row>;
 }
@@ -150,18 +198,26 @@ function NewSessionField({ s, part, label, desc }: { s: Settings; part: keyof Ne
 
 export function SettingsPage() {
   const t = useT();
+  const connection = useQuery({ queryKey: keys.backend, queryFn: read<BackendStatus>('/backend'), refetchInterval: 4000 });
   const settings = useQuery({ queryKey: keys.settings, queryFn: read<Settings>('/settings') });
   const s = settings.data;
+  const backend = connection.data?.active;
   return <div className="col narrow">
     <PageHead title={t('admin.nav.settings')} hint={t('admin.settings.hint')} />
+    {connection.isError && !connection.data
+      ? <Problem text={t('admin.backend.failed')} retry={() => void connection.refetch()} />
+      : <Connection status={connection.data} />}
+    {backend && <Section title={t(backend === 'desktop' ? 'admin.connect.title' : 'admin.backend.cli')}>
+      <div className="panel rows">
+        {backend === 'desktop' && <DebuggerPort />}
+        {backend === 'desktop' && s && <IdleGate value={s.idleGateSeconds} />}
+        {backend === 'cli' && s && <><CLICommand settings={s} /><CLIIdle value={s.cli.idleMinutes} /></>}
+        {!s && <div className="item" aria-busy="true"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
+      </div>
+    </Section>}
     {settings.isError && !s && <Problem text={t('admin.settings.failed')} retry={() => void settings.refetch()} />}
-    <div className="section-head"><h2>{t('admin.public.title')}</h2></div>
-    {s ? <div className="panel rows"><PublicURL value={s.publicUrl} /></div> : <Skeleton rows={1} />}
-    <Section title={t('admin.connect.title')}>
-    <div className="panel rows">
-      <DebuggerPort />
-      {s ? <IdleGate value={s.idleGateSeconds} /> : <div className="setting"><div className="skeleton" style={{ height: 12, width: '40%' }} /></div>}
-    </div>
+    <Section title={t('admin.public.title')}>
+      {s ? <div className="panel rows"><PublicURL value={s.publicUrl} /></div> : <Skeleton rows={1} />}
     </Section>
     <Section title={t('admin.notify.title')}>
       {settings.isPending ? <Skeleton rows={3} /> : s && <div className="panel rows">

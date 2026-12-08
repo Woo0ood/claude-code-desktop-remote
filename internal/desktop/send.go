@@ -49,6 +49,9 @@ type SendBridge struct {
 func NewSendBridge(writer *Writer) *SendBridge { return &SendBridge{writer: writer} }
 
 func (b *SendBridge) Check(ctx context.Context) error {
+	if b.writer.reader.host != nil {
+		return nil
+	}
 	_, err := b.writer.reader.checked(ctx)
 	return err
 }
@@ -73,6 +76,14 @@ func (b *SendBridge) State(ctx context.Context, id string) (SendState, error) {
 }
 
 func (b *SendBridge) Held(ctx context.Context, id string) (HeldInput, error) {
+	if r := b.writer.reader; r.host != nil {
+		var reply heldRead
+		err := r.hostScript(ctx, "", "read_held_uuids", &reply, id)
+		if err == nil && !reply.ManagerKnown {
+			err = ErrManagerUnknown
+		}
+		return reply.HeldInput, err
+	}
 	checked, err := b.writer.reader.checked(ctx)
 	if err != nil {
 		return HeldInput{}, err
@@ -109,6 +120,15 @@ func (b *SendBridge) Deliver(ctx context.Context, id, body, uuid, token string) 
 	script, args := "send_background", []any{id, body}
 	if uuid != "" {
 		script, args = "send_queued", append(args, uuid)
+	}
+	if r := b.writer.reader; r.host != nil {
+		var reply sendReply
+		hostArgs := append([]any{token, script}, args...)
+		if err := r.hostScript(ctx, writeScripts[script].capability, "deliver_send", &reply, hostArgs...); err != nil {
+			return err
+		}
+		_, err := reply.result()
+		return err
 	}
 	checked, err := b.writer.reader.checked(ctx)
 	if err != nil {

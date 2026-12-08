@@ -8,19 +8,21 @@ import (
 	"time"
 
 	"ccdr/internal/cdp"
+	"ccdr/internal/config"
 	"ccdr/internal/desktop"
 )
 
 const resumeReadCapability = "getLimitAutoResumeState"
 
 type ResumeAPI struct {
-	reader *desktop.Reader
-	writer *desktop.Writer
-	change chan struct{} // One coordinator setting can affect every waiting session.
+	reader  *desktop.Reader
+	writer  *desktop.Writer
+	backend string
+	change  chan struct{} // One coordinator setting can affect every waiting session.
 }
 
-func NewResumeAPI(reader *desktop.Reader, writer *desktop.Writer) *ResumeAPI {
-	return &ResumeAPI{reader: reader, writer: writer, change: make(chan struct{}, 1)}
+func NewResumeAPI(reader *desktop.Reader, writer *desktop.Writer, backend string) *ResumeAPI {
+	return &ResumeAPI{reader: reader, writer: writer, backend: backend, change: make(chan struct{}, 1)}
 }
 
 func (a *ResumeAPI) Routes() map[string]http.HandlerFunc {
@@ -48,6 +50,10 @@ func (a *ResumeAPI) read(ctx context.Context) (resumeState, error) {
 }
 
 func (a *ResumeAPI) get(w http.ResponseWriter, r *http.Request) {
+	if a.backend == config.BackendCLI {
+		writeResumeState(w, resumeState{Windows: []resumeWindow{}})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), discoveryReadTimeout)
 	defer cancel()
 	state, err := a.read(ctx)

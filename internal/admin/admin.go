@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 
 	"ccdr/internal/auth"
 )
@@ -20,6 +21,8 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 	cdp := deps.CDP
 	_, port, _ := net.SplitHostPort(adminAddr)
 	token := rand.Text()
+	var settingsMu sync.Mutex
+	restarting := false
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -44,6 +47,18 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 		}
 		crossOrigin := (len(origin) != 0 && (len(origin) != 1 || origin[0] != "http://"+host)) ||
 			r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("Sec-Fetch-Site") == "same-site"
+		if r.Method == http.MethodPost {
+			switch r.URL.Path {
+			case "/api/admin/backend", "/api/admin/settings", "/api/admin/cdp":
+				// Keep the target check and settings writes ordered through shutdown.
+				settingsMu.Lock()
+				defer settingsMu.Unlock()
+				if restarting {
+					adminError(w, http.StatusConflict, "BACKEND_RESTARTING")
+					return
+				}
+			}
+		}
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/csrf":
 			if len(origin) != 0 || crossOrigin {
@@ -81,7 +96,7 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 				return
 			}
 			writeJSON(w, cdp.status(r.Context()))
-		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/cdp" && cdp.Reader != nil:
+		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/cdp" && cdp.Reader != nil && cdp.Save != nil:
 			cdp.save(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/devices/test-push" && deps.TestPush != nil:
 			deps.testPush(w, r, devices)
@@ -89,6 +104,15 @@ func New(adminAddr string, links *auth.PairLinks, devices *auth.Devices, passwor
 			http.Error(w, "forbidden", http.StatusForbidden)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/overview":
 			deps.overview(w, r, devices)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/backend" && deps.Connection != nil:
+			deps.backendStatus(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/backend" && deps.Connection != nil && deps.Connection.Restart != nil:
+			if deps.saveBackend(w, r) {
+				restarting = true
+				// Send the acknowledgment before cancellation starts shutting down workers.
+				_ = http.NewResponseController(w).Flush()
+				deps.Connection.Restart()
+			}
 		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/sessions" && deps.Folders != nil:
 			deps.sessions(w, r)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/settings" && deps.Settings != nil:

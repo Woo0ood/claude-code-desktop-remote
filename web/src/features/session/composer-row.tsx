@@ -1,8 +1,8 @@
-import { useId, useLayoutEffect, type ReactNode, type RefObject } from 'react';
+import { useContext, useId, useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { create } from 'zustand';
 import type { SlimSession } from '../../api/types';
 import { effortName } from '../../domain/effort';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { useWide } from '../../ui/wide';
 import { AttachPicker } from '../attach/attachments';
@@ -74,6 +74,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
   startBusy?: boolean;
 }) {
   const t = useT(), wide = useWide();
+  const cli = useContext(CLIBackend);
   const { popover, active, closeAll } = popovers;
   const modeName = mode.name ?? t('compose.modeUnknown');
   const chipMode = wide ? modeName : mode.shortName ?? modeName;
@@ -100,7 +101,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
       </ComposerPopover>
       {project}
       <span className="composer-space" />
-      {context && <ComposerPopover {...popover('context')} label={contextName} hover={wide && active?.by !== 'click'}
+      {context && (!cli || context.context) && <ComposerPopover {...popover('context')} label={contextName} hover={wide && active?.by !== 'click'}
         trigger={<button type="button" className="composer-ring" title={contextLabel} aria-label={contextLabel}>
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle className="composer-ring-track" cx="10" cy="10" r="8" />
@@ -108,10 +109,10 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
           </svg>
         </button>}>
         <ContextSection {...context} />
-        <section className="composer-plan">
+        {!cli && <section className="composer-plan">
           <h3>{t('usage.plan')}</h3>
           <PlanUsage summary />
-        </section>
+        </section>}
       </ComposerPopover>}
       <ComposerPopover {...popover('model')} label={t('model.title')}
         trigger={<button type="button" className="composer-chip composer-model" disabled={startBusy} title={`${model} · ${effort}`}

@@ -96,6 +96,8 @@ type planTask struct {
 	Item planItem
 }
 
+const cliPlanTool = "ccdr__update_plan"
+
 type planReplay struct {
 	list    []planItem
 	tasks   []planTask
@@ -116,6 +118,7 @@ func (a *ReadAPI) planOf(ctx context.Context, row sessions.Session) []planItem {
 
 func (p *planReplay) feed(line []byte) {
 	if !bytes.Contains(line, []byte("ccd_turn__update_plan")) && !bytes.Contains(line, []byte("ccd_turn__wrap_up")) &&
+		!bytes.Contains(line, []byte(cliPlanTool)) &&
 		!bytes.Contains(line, []byte("TodoWrite")) && !bytes.Contains(line, []byte("TaskCreate")) &&
 		!bytes.Contains(line, []byte("TaskUpdate")) && !(p.waiting > 0 && bytes.Contains(line, []byte(`"task"`))) {
 		return
@@ -156,7 +159,7 @@ func (p *planReplay) feed(line []byte) {
 			continue
 		}
 		switch {
-		case planTool(call.Name, "ccd_turn__update_plan"):
+		case planTool(call.Name, "ccd_turn__update_plan"), planTool(call.Name, cliPlanTool):
 			p.updateList(call.Input)
 		case planTool(call.Name, "ccd_turn__wrap_up"):
 			if p.tasks == nil {

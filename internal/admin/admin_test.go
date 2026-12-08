@@ -22,7 +22,7 @@ type fakeSettings struct {
 }
 
 func (f *fakeSettings) Get() Settings { return f.cur }
-func (f *fakeSettings) Save(p SettingsPatch) (Settings, error) {
+func (f *fakeSettings) Save(_ context.Context, p SettingsPatch) (Settings, error) {
 	if p.IdleGateSeconds != nil && *p.IdleGateSeconds < 0 {
 		return f.cur, ErrInvalidSettings
 	}
@@ -208,8 +208,8 @@ func TestSettingsStoreValidates(t *testing.T) {
 	rt := config.NewRuntime(&config.Config{IdleGateSeconds: 120})
 	push := &fakeNotifications{}
 	var applied []string
-	store := NewSettingsStore(home, rt, push, func(m string) bool { return m == "Opus" }, func() []string { return []string{"Opus"} },
-		func(u string) { applied = append(applied, u) })
+	store := NewSettingsStore(&config.Config{Home: home}, rt, push, func(m string) bool { return m == "Opus" }, func() []string { return []string{"Opus"} },
+		func(u string) { applied = append(applied, u) }, nil)
 	bad := []SettingsPatch{
 		{IdleGateSeconds: ptr(-1)}, {IdleGateSeconds: ptr(3601)},
 		{NewSession: &config.NewSessionDefaults{Effort: "huge"}},
@@ -218,7 +218,7 @@ func TestSettingsStoreValidates(t *testing.T) {
 		{PublicURL: strp("ccdr.example.com")}, {PublicURL: strp("https://ccdr.example.com/app")},
 	}
 	for _, p := range bad {
-		if _, err := store.Save(p); !errors.Is(err, ErrInvalidSettings) {
+		if _, err := store.Save(t.Context(), p); !errors.Is(err, ErrInvalidSettings) {
 			t.Errorf("patch %+v: err %v", p, err)
 		}
 	}
@@ -226,7 +226,7 @@ func TestSettingsStoreValidates(t *testing.T) {
 		t.Fatal("runtime changed by an invalid save")
 	}
 	on := true
-	got, err := store.Save(SettingsPatch{
+	got, err := store.Save(t.Context(), SettingsPatch{
 		IdleGateSeconds: ptr(30),
 		NewSession:      &config.NewSessionDefaults{Model: "Opus", Effort: "xhigh", Instructions: "中文"},
 		Notifications:   &NotificationPatch{Done: &on},
@@ -240,7 +240,7 @@ func TestSettingsStoreValidates(t *testing.T) {
 	if len(applied) != 0 {
 		t.Fatalf("public URL applied by an unrelated save: %v", applied)
 	}
-	got, err = store.Save(SettingsPatch{PublicURL: strp(" https://CCDR.example.com/ ")})
+	got, err = store.Save(t.Context(), SettingsPatch{PublicURL: strp(" https://CCDR.example.com/ ")})
 	if err != nil || got.PublicURL != "https://ccdr.example.com" || rt.PublicURL() != "https://ccdr.example.com" ||
 		len(applied) != 1 || applied[0] != "https://ccdr.example.com" {
 		t.Fatalf("save public URL: %v %+v applied %v", err, got, applied)

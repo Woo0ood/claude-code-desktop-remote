@@ -72,6 +72,16 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .section-head .aside-text { font-size: 12px; color: var(--faint); }
 .panel { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 .rows > * + * { border-top: 1px solid var(--hair); }
+.backend-status { display: flex; align-items: center; gap: 6px; margin-top: 5px; overflow-wrap: anywhere; }
+.backend-status .dot { flex: none; }
+.facts .backend-fact { display: block; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.admin-dialog-overlay { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
+.admin-dialog { position: fixed; top: 50%; left: 50%; z-index: 51; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); padding: 20px; color: var(--ink); box-shadow: var(--pop); }
+.admin-dialog h2 { margin: 0; font-size: 16px; }
+.admin-dialog p { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
+.admin-dialog .field-error { color: var(--stop); }
+.admin-dialog .dot { display: inline-block; }
+.admin-dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .item { display: flex; align-items: center; gap: 14px; padding: 12px 18px; min-height: 54px; }
 
 /* controls */

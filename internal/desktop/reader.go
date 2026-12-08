@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"sync/atomic"
@@ -84,6 +85,7 @@ var readScripts = map[string]struct{}{
 
 // Reader shares a checked debugger connection across read-only calls.
 type Reader struct {
+	host   Host
 	port   atomic.Int32
 	logger *log.Logger
 	life   context.Context
@@ -111,6 +113,13 @@ func NewReader(port int, logger *log.Logger) *Reader {
 	r := &Reader{logger: logger, life: life, stop: stop, gate: make(chan struct{}, 1)}
 	r.port.Store(int32(port))
 	return r
+}
+
+// CheckPort uses the normal debugger check without leaving a connection open.
+func CheckPort(ctx context.Context, port int) (Health, error) {
+	reader := NewReader(port, log.New(io.Discard, "", 0))
+	defer reader.close()
+	return reader.Check(ctx)
 }
 
 // Port returns the debugger port the reader dials.
@@ -141,6 +150,10 @@ func (r *Reader) SetPort(port int) {
 // closes the connection and stops this reader permanently.
 func (r *Reader) Run(ctx context.Context) {
 	defer r.close()
+	if r.host != nil {
+		<-ctx.Done()
+		return
+	}
 	for ctx.Err() == nil {
 		checked, err := r.checked(ctx)
 		if err == nil {
@@ -164,6 +177,9 @@ func (r *Reader) Run(ctx context.Context) {
 
 // Check returns the health of the current window, connecting if needed.
 func (r *Reader) Check(ctx context.Context) (Health, error) {
+	if r.host != nil {
+		return r.host.Health(ctx)
+	}
 	checked, err := r.checked(ctx)
 	if err != nil {
 		return Health{}, err
@@ -176,6 +192,9 @@ func (r *Reader) Check(ctx context.Context) (Health, error) {
 func (r *Reader) Read(ctx context.Context, capability, script string, out any, args ...any) error {
 	if _, ok := readScripts[script]; !ok {
 		return fmt.Errorf("unregistered read-only desktop script %q", script)
+	}
+	if r.host != nil {
+		return r.hostScript(ctx, capability, script, out, args...)
 	}
 	body, err := pagejs.Render(script, args...)
 	if err != nil {

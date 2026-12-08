@@ -93,6 +93,8 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 
 - 概览：Claude 连接状态、客户端地址和会话动态
 - 用一次性配对码和二维码，或永久配对密码来配对设备；可以重命名、发测试通知、移除设备
+- 在 **设置 → 连接方式** 切换 Claude Desktop 或 Claude Code CLI。切换会重启 ccdr。
+- 在 CLI 模式下，ccdr 为 Claude 提供任务清单工具，让客户端的计划面板显示最新进度。
 - 保存后立即生效的设置：公网地址、调试端口、操作前等待空闲时间、通知、新建任务的默认值
 - 最近的日志，支持筛选和搜索
 
@@ -168,6 +170,9 @@ ccdr
 | --- | --- | --- |
 | `appAddr` | `127.0.0.1:8790` | 客户端监听的地址 |
 | `adminAddr` | `127.0.0.1:8791` | 控制页地址，必须在 `127.0.0.1` 上 |
+| `backend` | macOS 为 `desktop`，Linux 为 `cli` | 连接方式。通过 `--backend` 或 `CCDR_BACKEND` 指定后，控制页会锁定选项。 |
+| `cli.command` | `claude` | Claude Code 可执行文件的名称或路径，可由 `CCDR_CLAUDE_COMMAND` 覆盖 |
+| `cli.idleMinutes` | `30` | CLI 进程的空闲回收时间，控制页可设为 1 至 1440 分钟 |
 | `cdpPort` | `6665` | Claude 主进程调试器的端口 |
 | `idleGateSeconds` | `120` | 往 Claude 输入前需要的空闲时间，`0` 表示不等 |
 | `remote.publicUrl` | 无 | 客户端的公网地址，比如 `https://ccdr.example.com` |

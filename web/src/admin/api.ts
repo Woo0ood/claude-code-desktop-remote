@@ -10,13 +10,23 @@ export async function write<T>(path: string, body: unknown): Promise<T> {
 
 export const read = <T>(path: string) => ({ signal }: { signal: AbortSignal }) => call<T>(adminPath + path, { signal });
 
+export type Backend = 'desktop' | 'cli';
+export type BackendStatus = {
+  active: Backend;
+  lock?: '--backend' | 'CCDR_BACKEND';
+  desktopSupported: boolean;
+  desktop?: CDPStatus;
+  cli: { command: string; connected: boolean; version?: string };
+};
+
 export type Overview = {
   version: string;
+  backend: Backend;
   startedAt: number;
   uptimeSeconds: number;
   phoneAddr: string;
   publicUrl: string;
-  claude: { port: number; connected: boolean; version?: string; known: boolean; error?: string };
+  claude: { port: number; command?: string; connected: boolean; version?: string; known: boolean; error?: string };
   devices: { total: number; online: number };
   sessions: { running: number; awaiting: number; error?: boolean };
 };
@@ -31,8 +41,15 @@ export type AdminDevice = {
 
 export type NewSession = { model: string; effort: string; instructions: string };
 export type Notifications = { enabled: boolean; awaiting: boolean; done: boolean };
-export type Settings = { publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[] };
-export type SettingsPatch = { publicUrl?: string; idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession };
+export type CLISettings = { command: string; idleMinutes: number };
+export type Settings = {
+  publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[];
+  cli: CLISettings; cliCommandLocked: boolean;
+};
+export type SettingsPatch = {
+  publicUrl?: string; idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession;
+  cli?: Partial<CLISettings>;
+};
 
 export type CDPStatus = { port: number; connected: boolean; version?: string; error?: string };
 export type LogLine = { at: string; level: 'info' | 'warn' | 'error'; text: string };
@@ -42,6 +59,7 @@ export const keys = {
   sessions: ['admin', 'sessions'],
   devices: ['admin', 'devices'],
   settings: ['admin', 'settings'],
+  backend: ['admin', 'backend'],
   cdp: ['admin', 'cdp'],
   password: ['admin', 'pair-password'],
   logs: (level: string, q: string) => ['admin', 'logs', level, q],

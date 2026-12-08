@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,8 @@ import (
 
 // ErrInvalidSettings means a patch holds a value the admin page may not save.
 var ErrInvalidSettings = errors.New("invalid settings")
+var errCLICommandUnavailable = errors.New("configured Claude Code command is unavailable")
+var errCLICommandLocked = errors.New("Claude Code command is set by CCDR_CLAUDE_COMMAND")
 
 const (
 	maxIdleGateSeconds  = 3600
@@ -25,11 +28,13 @@ var validEfforts = map[string]bool{"": true, "low": true, "medium": true, "high"
 
 // Settings are the live settings the admin page shows.
 type Settings struct {
-	PublicURL       string                       `json:"publicUrl"`
-	IdleGateSeconds int                          `json:"idleGateSeconds"`
-	Notifications   httpapi.NotificationSettings `json:"notifications"`
-	NewSession      config.NewSessionDefaults    `json:"newSession"`
-	Models          []string                     `json:"models"`
+	PublicURL        string                       `json:"publicUrl"`
+	IdleGateSeconds  int                          `json:"idleGateSeconds"`
+	Notifications    httpapi.NotificationSettings `json:"notifications"`
+	NewSession       config.NewSessionDefaults    `json:"newSession"`
+	Models           []string                     `json:"models"`
+	CLI              config.CLISettings           `json:"cli"`
+	CLICommandLocked bool                         `json:"cliCommandLocked"`
 }
 
 // NotificationPatch changes only the switches that are present.
@@ -39,17 +44,23 @@ type NotificationPatch struct {
 	Done     *bool `json:"done"`
 }
 
+type CLIPatch struct {
+	Command     *string `json:"command"`
+	IdleMinutes *int    `json:"idleMinutes"`
+}
+
 // SettingsPatch changes only the groups that are present; newSession is replaced whole.
 type SettingsPatch struct {
 	PublicURL       *string                    `json:"publicUrl"`
 	IdleGateSeconds *int                       `json:"idleGateSeconds"`
 	Notifications   *NotificationPatch         `json:"notifications"`
 	NewSession      *config.NewSessionDefaults `json:"newSession"`
+	CLI             *CLIPatch                  `json:"cli"`
 }
 
 type SettingsStore interface {
 	Get() Settings
-	Save(SettingsPatch) (Settings, error)
+	Save(context.Context, SettingsPatch) (Settings, error)
 }
 
 // NotificationStore is the push service's global switches.
@@ -59,17 +70,20 @@ type NotificationStore interface {
 }
 
 type settingsStore struct {
-	home        string
-	runtime     *config.Runtime
-	push        NotificationStore
-	resolves    func(model string) bool
-	models      func() []string
-	applyPublic func(publicURL string) // tells pairing links, the host check and push about a new public URL
+	home             string
+	runtime          *config.Runtime
+	push             NotificationStore
+	resolves         func(model string) bool
+	models           func() []string
+	applyPublic      func(publicURL string) // tells pairing links, the host check and push about a new public URL
+	cliCommandLocked bool
+	probeCLI         func(context.Context, string) (string, error)
 }
 
 // NewSettingsStore writes settings.json first and changes the live value only after the file is saved.
-func NewSettingsStore(home string, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string)) SettingsStore {
-	return &settingsStore{home: home, runtime: runtime, push: push, resolves: resolves, models: models, applyPublic: applyPublic}
+func NewSettingsStore(cfg *config.Config, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string), probeCLI func(context.Context, string) (string, error)) SettingsStore {
+	return &settingsStore{home: cfg.Home, runtime: runtime, push: push, resolves: resolves, models: models, applyPublic: applyPublic,
+		cliCommandLocked: cfg.CLICommandLocked, probeCLI: probeCLI}
 }
 
 func (s *settingsStore) Get() Settings {
@@ -78,25 +92,27 @@ func (s *settingsStore) Get() Settings {
 		models = []string{}
 	}
 	return Settings{
-		PublicURL:       s.runtime.PublicURL(),
-		IdleGateSeconds: s.runtime.IdleGateSeconds(),
-		Notifications:   s.push.NotificationSettings(),
-		NewSession:      s.runtime.NewSession(),
-		Models:          models,
+		PublicURL:        s.runtime.PublicURL(),
+		IdleGateSeconds:  s.runtime.IdleGateSeconds(),
+		Notifications:    s.push.NotificationSettings(),
+		NewSession:       s.runtime.NewSession(),
+		Models:           models,
+		CLI:              s.runtime.CLI(),
+		CLICommandLocked: s.cliCommandLocked,
 	}
 }
 
-func (s *settingsStore) Save(p SettingsPatch) (Settings, error) {
+func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, error) {
 	if p.IdleGateSeconds != nil && (*p.IdleGateSeconds < 0 || *p.IdleGateSeconds > maxIdleGateSeconds) {
-		return s.Get(), ErrInvalidSettings
+		return Settings{}, ErrInvalidSettings
 	}
-	var publicURL string
+	var publicURL *string
 	if p.PublicURL != nil {
 		normalized, err := config.NormalizePublicURL(*p.PublicURL)
 		if err != nil {
-			return s.Get(), ErrInvalidSettings
+			return Settings{}, ErrInvalidSettings
 		}
-		publicURL = normalized
+		publicURL = &normalized
 	}
 	if n := p.NewSession; n != nil {
 		n.Model = strings.TrimSpace(n.Model)
@@ -104,7 +120,33 @@ func (s *settingsStore) Save(p SettingsPatch) (Settings, error) {
 		n.Instructions = strings.TrimSpace(n.Instructions)
 		if !validEfforts[n.Effort] || utf8.RuneCountInString(n.Instructions) > maxInstructionsRune ||
 			(n.Model != "" && !s.resolves(n.Model)) {
-			return s.Get(), ErrInvalidSettings
+			return Settings{}, ErrInvalidSettings
+		}
+	}
+
+	cli := s.runtime.CLI()
+	var command *string
+	var idleMinutes *int
+	if patch := p.CLI; patch != nil {
+		if patch.IdleMinutes != nil {
+			if !config.ValidCLIIdleMinutes(*patch.IdleMinutes) {
+				return Settings{}, ErrInvalidSettings
+			}
+			idleMinutes = patch.IdleMinutes
+			cli.IdleMinutes = *idleMinutes
+		}
+		if patch.Command != nil {
+			if s.cliCommandLocked {
+				return Settings{}, errCLICommandLocked
+			}
+			cli.Command = strings.TrimSpace(*patch.Command)
+			if cli.Command == "" || strings.ContainsRune(cli.Command, 0) {
+				return Settings{}, errCLICommandUnavailable
+			}
+			if _, err := checkCLIVersion(ctx, s.probeCLI, cli.Command); err != nil {
+				return Settings{}, errCLICommandUnavailable
+			}
+			command = &cli.Command
 		}
 	}
 
@@ -115,24 +157,25 @@ func (s *settingsStore) Save(p SettingsPatch) (Settings, error) {
 	if p.NewSession != nil {
 		file["newSession"] = *p.NewSession
 	}
-	if len(file) > 0 {
-		if err := config.SaveSettings(s.home, file); err != nil {
-			return s.Get(), err
-		}
-		if p.IdleGateSeconds != nil {
-			s.runtime.SetIdleGateSeconds(*p.IdleGateSeconds)
-		}
-		if p.NewSession != nil {
-			s.runtime.SetNewSession(*p.NewSession)
-		}
+	if err := ctx.Err(); err != nil {
+		return Settings{}, err
 	}
-	if p.PublicURL != nil {
-		if err := config.SavePublicURL(s.home, publicURL); err != nil {
-			return s.Get(), err
-		}
-		s.runtime.SetPublicURL(publicURL)
+	if err := config.SaveAdminSettings(s.home, file, publicURL, command, idleMinutes); err != nil {
+		return Settings{}, err
+	}
+	if p.IdleGateSeconds != nil {
+		s.runtime.SetIdleGateSeconds(*p.IdleGateSeconds)
+	}
+	if p.NewSession != nil {
+		s.runtime.SetNewSession(*p.NewSession)
+	}
+	if command != nil || idleMinutes != nil {
+		s.runtime.SetCLI(cli)
+	}
+	if publicURL != nil {
+		s.runtime.SetPublicURL(*publicURL)
 		if s.applyPublic != nil {
-			s.applyPublic(publicURL)
+			s.applyPublic(*publicURL)
 		}
 	}
 	if n := p.Notifications; n != nil {
@@ -151,8 +194,12 @@ func saveSettings(w http.ResponseWriter, r *http.Request, store SettingsStore) {
 		adminError(w, http.StatusBadRequest, "INVALID_SETTINGS")
 		return
 	}
-	saved, err := store.Save(patch)
+	saved, err := store.Save(r.Context(), patch)
 	switch {
+	case errors.Is(err, errCLICommandUnavailable):
+		adminError(w, http.StatusBadRequest, "CLI_COMMAND_UNAVAILABLE")
+	case errors.Is(err, errCLICommandLocked):
+		adminError(w, http.StatusConflict, "CLI_COMMAND_LOCKED")
 	case errors.Is(err, ErrInvalidSettings):
 		adminError(w, http.StatusBadRequest, "INVALID_SETTINGS")
 	case err != nil:

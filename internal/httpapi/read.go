@@ -135,9 +135,13 @@ func (a *ReadAPI) newSession() config.NewSessionDefaults {
 }
 
 func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Store, reader *desktop.Reader, snapshots *desktop.Snapshots, system platform.Platform, devices *auth.Devices, build func() string, logger *log.Logger) *ReadAPI {
+	modelFile := "models.json"
+	if cfg.Backend == config.BackendCLI {
+		modelFile = "cli-models.json"
+	}
 	api := &ReadAPI{
 		ctx: ctx, cfg: cfg, sessions: sessions, reader: reader, snapshots: snapshots, system: system, devices: devices,
-		build: build, logger: logger, modelCache: NewModelsCache(cfg.Home), host: platform.Hostname(),
+		build: build, logger: logger, modelCache: newModelsCache(cfg.Home, modelFile), host: platform.Hostname(),
 		seenPath: filepath.Join(cfg.Home, "state", "dot-seen.json"), jobs: make(map[string]cachedJobs),
 	}
 	if err := store.ReadJSON(api.seenPath, &api.seenTurns); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -658,9 +662,14 @@ func (a *ReadAPI) bootstrap(w http.ResponseWriter, r *http.Request) {
 		a.logger.Printf("phone build %q differs from served build %q", prefixText(client, 80), build)
 	}
 	models := a.models()
+	backend := config.BackendDesktop
+	if a.cfg != nil && a.cfg.Backend != "" {
+		backend = a.cfg.Backend
+	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK            bool                 `json:"ok"`
 		Host          string               `json:"host"`
+		Backend       string               `json:"backend"`
 		Build         string               `json:"build"`
 		CDP           bool                 `json:"cdp"`
 		Desktop       desktop.DesktopState `json:"desktop"`
@@ -669,7 +678,7 @@ func (a *ReadAPI) bootstrap(w http.ResponseWriter, r *http.Request) {
 		StartDefaults *startDefaults       `json:"startDefaults"`
 		VAPID         string               `json:"vapid,omitempty"`
 		Version       string               `json:"version,omitempty"`
-	}{true, a.host, build, cdp, state, models.Models, models.More, a.startOptions(r.Context()), a.pushPublicKey, a.version})
+	}{true, a.host, backend, build, cdp, state, models.Models, models.More, a.startOptions(r.Context()), a.pushPublicKey, a.version})
 }
 
 func (a *ReadAPI) clientLog(w http.ResponseWriter, r *http.Request) {

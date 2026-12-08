@@ -5,6 +5,7 @@ import { useT, type T } from '../i18n';
 import { copyText } from '../ui/copy';
 import { toast } from '../ui/toast';
 import { keys, read, type Overview, type Sessions } from './api';
+import { backendLabels } from './backend';
 import { useOverview } from './shell';
 import { Ic, PageHead, Problem, Section, Skeleton } from './ui';
 
@@ -20,6 +21,7 @@ function uptime(seconds: number, t: T): string {
 function Health({ o }: { o: Overview }) {
   const t = useT();
   const ok = o.claude.connected;
+  const cli = o.backend === 'cli';
   const address = o.publicUrl || 'http://' + o.phoneAddr;
   const loopback = !o.publicUrl && /^(127\.|localhost|\[::1\])/.test(o.phoneAddr);
   const copy = () => void copyText(address).then(done => toast.show({ text: done ? t('copy.done') : t('copy.failed') }));
@@ -29,13 +31,14 @@ function Health({ o }: { o: Overview }) {
       <div>
         <h2><span className={'dot' + (ok ? '' : ' wait')} />{t(ok ? 'admin.health.ok' : 'admin.health.down')}</h2>
         <p>{ok
-          ? t(o.claude.known ? 'admin.health.okHint' : 'admin.health.okUntested', { version: o.claude.version ?? '', online: o.devices.online })
-          : t('admin.health.downHint')}</p>
+          ? t(cli ? 'admin.health.okHint.cli' : o.claude.known ? 'admin.health.okHint' : 'admin.health.okUntested', { version: o.claude.version ?? '', online: o.devices.online })
+          : t(cli ? 'admin.health.downHint.cli' : 'admin.health.downHint')}</p>
       </div>
       <div className="acts">
         {ok
           ? <><a className="bt" href="#/logs">{t('admin.health.logs')}</a><a className="bt p" href="#/devices">{t('admin.health.addDevice')}</a></>
-          : <><a className="bt" href="#/logs">{t('admin.health.logs')}</a><a className="bt p" href="#/settings">{t('admin.health.checkPort')}</a></>}
+          : <><a className="bt" href="#/logs">{t('admin.health.logs')}</a><a className="bt p" href="#/settings">
+            {t(cli ? 'admin.backend.title' : 'admin.health.checkPort')}</a></>}
       </div>
     </div>
     <div className="reach">
@@ -49,7 +52,9 @@ function Health({ o }: { o: Overview }) {
     {!o.publicUrl && <div className="note"><span className="dot wait" />
       <div><b>{t('admin.reach.noPublic')}</b> {t('admin.reach.noPublicHint')} <a href="#/settings">{t('admin.reach.setPublic')}</a></div></div>}
     <dl className="facts">
-      <div><dt>{t('admin.fact.port')}</dt><dd className="mono" style={{ fontSize: 13, fontWeight: 500 }}>{o.claude.port}</dd></div>
+      <div><dt>{t(backendLabels[o.backend])}</dt>
+        <dd className="mono backend-fact">{cli ? o.claude.command : t('admin.backend.debuggerPort', { port: o.claude.port })}</dd>
+      </div>
       <div><dt>{t('admin.fact.running')}</dt><dd>{o.sessions.running}</dd></div>
       <div><dt>{t('admin.fact.awaiting')}</dt><dd>{o.sessions.awaiting}
         {o.sessions.awaiting > 0 && <span className="tag wait">{t('admin.fact.needsYou')}</span>}</dd></div>
@@ -92,7 +97,7 @@ export function OverviewPage() {
   const overview = useOverview();
   const o = overview.data;
   return <div className="col">
-    <PageHead title={t('admin.nav.overview')} hint={t('admin.overview.hint')}
+    <PageHead title={t('admin.nav.overview')} hint={t(o?.backend === 'cli' ? 'admin.overview.hint.cli' : 'admin.overview.hint')}
       meta={o && t('admin.overview.meta', { version: o.version, time: uptime(o.uptimeSeconds, t) })} />
     {overview.isPending && <Skeleton rows={3} height={64} />}
     {overview.isError && !o && <Problem text={t('admin.overview.failed')} retry={() => void overview.refetch()} />}

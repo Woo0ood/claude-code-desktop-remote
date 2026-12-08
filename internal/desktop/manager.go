@@ -50,13 +50,17 @@ var managerReadScripts = map[string]struct{}{
 
 // ModelIDs reads the manager's availableCodeModelIds without probing a window.
 func (r *Reader) ModelIDs(ctx context.Context) ([]string, error) {
-	checked, err := r.checkedTarget(ctx, false)
-	if err != nil {
-		return nil, err
-	}
 	var result struct {
 		ManagerKnown bool
 		IDs          []string
+	}
+	if r.host != nil {
+		err := r.hostScript(ctx, "", "read_model_catalog", &result)
+		return result.IDs, err
+	}
+	checked, err := r.checkedTarget(ctx, false)
+	if err != nil {
+		return nil, err
 	}
 	err = checked.manager.readPinned(ctx, checked.target, "read_model_catalog", &result, func() bool { return result.ManagerKnown })
 	if err == nil && result.IDs == nil {

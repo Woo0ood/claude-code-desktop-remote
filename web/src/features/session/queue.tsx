@@ -18,7 +18,7 @@ function Item({ i, id, running }: { i: PcOutboxItem; id: string; running: boolea
   const { text, paths } = splitAttachments(i.text);
   return (
     <li className="qd"><span className="one">{[text, ...paths.map(attachmentName)].filter(Boolean).join(' · ')}</span>
-      {i.held && running ? <><button type="button" disabled={busy} onClick={act('/api/queued/send-now')}>{t('queue.now')}</button><IconButton icon="x" label={t('queue.remove')} disabled={busy} onClick={act('/api/queued/cancel')} /></>
+      {i.held ? <><button type="button" disabled={busy} onClick={act('/api/queued/send-now')}>{t('queue.now')}</button><IconButton icon="x" label={t('queue.remove')} disabled={busy} onClick={act('/api/queued/cancel')} /></>
         : <span className="dim qw">{running ? t('queue.later') : t('queue.handing')}</span>}
     </li>
   );

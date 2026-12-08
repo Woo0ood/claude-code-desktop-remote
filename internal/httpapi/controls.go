@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"ccdr/internal/cdp"
+	"ccdr/internal/config"
 	"ccdr/internal/desktop"
 )
 
@@ -65,6 +67,25 @@ type catalogFlight struct {
 }
 
 func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, string) {
+	if a.view.cfg != nil && a.view.cfg.Backend == config.BackendCLI {
+		ids, err := a.catalog.ModelIDs(ctx)
+		a.modelsMu.Lock()
+		defer a.modelsMu.Unlock()
+		cached := a.view.ModelsCache().Read()
+		if err != nil {
+			return cached, "Claude Code model catalog unavailable."
+		}
+		if len(ids) == 0 {
+			return cached, ""
+		}
+		models := cliModelCatalog(ids, time.Now())
+		if slices.Equal(cached.Models, models.Models) && maps.Equal(cached.IDs, models.IDs) {
+			models = cached
+		} else if err := a.view.ModelsCache().Save(models); err != nil {
+			a.view.logger.Printf("save CLI models cache: %v", err)
+		}
+		return models, ""
+	}
 	a.modelsMu.Lock()
 	cached := a.view.ModelsCache().Read()
 	if !refresh && cached.At != nil && len(cached.Models)+len(cached.More) > 0 && time.Since(time.UnixMilli(*cached.At)) < modelCacheTTL {
@@ -276,6 +297,9 @@ func (a *ControlsAPI) changeModel(ctx context.Context, id, value string) (map[st
 	}
 	reply["was"], reply["running"] = optionalText(before.Model), before.Running
 	matches := func(tier *sessionTier) bool {
+		if a.view.cfg != nil && a.view.cfg.Backend == config.BackendCLI && !isModelFamily(model) {
+			return strings.EqualFold(tier.Model, model)
+		}
 		got, want := modelKey(tier.Model), modelKey(model)
 		if isModelFamily(want) {
 			family, _, _ := strings.Cut(got, "-")
@@ -445,7 +469,7 @@ func (a *ControlsAPI) loadCommands(id string, flight *commandFlight) {
 	}
 	a.commandsMu.Lock()
 	defer a.commandsMu.Unlock()
-	if flight.err != nil {
+	if flight.err != nil || len(flight.commands) == 0 && a.view.cfg != nil && a.view.cfg.Backend == config.BackendCLI {
 		delete(a.commandsCache, id)
 	} else {
 		flight.expires = time.Now().Add(5 * time.Minute)

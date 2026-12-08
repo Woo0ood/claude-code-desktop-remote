@@ -9,10 +9,23 @@ type Runtime struct {
 	idleGate   int
 	newSession NewSessionDefaults
 	publicURL  string
+	cli        CLISettings
 }
 
 func NewRuntime(cfg *Config) *Runtime {
-	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession, publicURL: cfg.PublicURL}
+	return &Runtime{idleGate: cfg.IdleGateSeconds, newSession: cfg.NewSession, publicURL: cfg.PublicURL, cli: cfg.CLI}
+}
+
+func (r *Runtime) CLI() CLISettings {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.cli
+}
+
+func (r *Runtime) SetCLI(cli CLISettings) {
+	r.mu.Lock()
+	r.cli = cli
+	r.mu.Unlock()
 }
 
 func (r *Runtime) IdleGateSeconds() int {
