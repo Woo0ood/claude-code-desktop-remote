@@ -202,3 +202,5 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .m .pairc{grid-template-columns:1fr;justify-items:center;gap:16px;text-align:center}.m .pairc .qr{width:188px;height:188px;padding:12px;border-radius:16px}.m .pair-timer,.m .pair-acts{justify-content:center}.m .pair-info{width:100%}.m .pair-acts .bt{flex:1}
 .m .pair-warn,.m .pair-info .cap{text-wrap:balance}
 .err-text{color:var(--stop)}
+/* Installed on a computer: a hairline under the system title bar, so the bar and the page do not run together. */
+@media (display-mode:standalone),(display-mode:window-controls-overlay){.d #app::before{content:"";position:fixed;z-index:30;top:0;left:0;right:0;height:1px;background:var(--hair);pointer-events:none}}
