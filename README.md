@@ -5,8 +5,8 @@
 <h1 align="center">Claude Code Desktop Remote</h1>
 
 <p align="center">
-  Keep using the Claude desktop app on your Mac from any other device:<br>
-  read sessions, answer approvals and start new tasks while you are away from your desk.
+  Claude Code the way Claude Desktop shows it, on every device you have:<br>
+  reach the Claude desktop app on your Mac, or Claude Code on a Linux machine, from a phone or another computer.
 </p>
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
@@ -24,41 +24,75 @@ https://github.com/user-attachments/assets/7efeff84-e94f-4c61-8965-3568c4ff8f74
 
 ---
 
-`ccdr` is a small server that runs next to the Claude desktop app. It reads and drives the app through
-Claude's own main-process debugger, and serves two web pages:
+`ccdr` is a small server that runs on the machine where Claude Code works. It reaches Claude in one of two ways:
+
+- **Desktop** (macOS): it reads and drives the Claude desktop app you already use, through Claude's own main-process
+  debugger. Your sessions stay in the app; `ccdr` only relays what you see and do there.
+- **CLI** (Linux, or a Mac without the desktop app): it runs Claude Code itself, one `claude` process per session,
+  started with the same options the desktop app uses.
+
+Either way it serves two web pages:
 
 - **the client**, a web app (installable as a PWA) you pair with your phone, tablet or another computer;
-- **the control page**, a local page on the Mac for pairing devices, settings and logs.
+- **the control page**, a local page on that machine for pairing devices, settings and logs.
 
-Your sessions stay in the Claude app on your Mac; `ccdr` only relays what you see and do there. The
-only outside service it talks to is your browser's push service, for notifications.
+`ccdr` adds nothing of its own on top of Claude Code: no other agents, no workflow orchestration, no workbench. What
+you get is Claude Code, shown the way Claude Desktop shows it, wherever you are. The only outside service `ccdr` talks
+to is your browser's push service, for notifications.
 
 > Claude Code Desktop Remote is an independent project. It is not made, endorsed or supported by Anthropic.
 
 ## Why ccdr
 
 - **I leave my desk to eat, take a poop, shower, or go shopping, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction, and Claude keeps working until you are back at your desk.
-- **It is the live session in the desktop app.** ccdr does not start another Claude Code or go through `claude -p` or the Agent SDK: your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, and approvals and questions it is waiting on can be handled directly.
+- **Plain Claude Code, nothing added.** Your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, with the same models and slash commands. In Desktop mode it is the live session in the app, so approvals and questions it is waiting on can be answered directly. In CLI mode Claude Code runs the way the desktop app runs it.
+- **A Desktop-like Claude Code on Linux, without SSH.** If Claude Code lives on a Linux server or dev box, you get diffs, approval cards, split view and push notifications in a browser instead of a terminal over SSH. Conversations you started in a terminal show up too, and you can carry on with them.
 - **Works where the official Remote Control does not.** For example, your company does not allow Remote Control, or you use an API key, a company gateway, or third-party or local models. See the [FAQ](#faq).
 - **Just a web page.** No dedicated app to install, and you can add it as a PWA if you like. Nothing goes through a cloud service.
-- **Stays out of your way, and keeps others out.** It does not type into Claude while you are at the Mac, and a device needs a pairing code or a password you set to get in; you can remove any device at any time.
+- **Stays out of your way, and keeps others out.** In Desktop mode it does not type into Claude while you are at the Mac. A device needs a pairing code or a password you set to get in, and you can remove any device at any time.
 
 ## How it works
 
 ```
-  phone / laptop                     your Mac
- ┌──────────────┐   HTTPS / LAN   ┌──────────────────────────────┐
- │   client     │ ──────────────▶ │  ccdr  :8790  client          │
- │  (browser)   │                 │        :8791  control page    │──▶ Claude desktop app
- └──────────────┘                 │               (this Mac only) │    (debugger :6665)
-                                  └──────────────────────────────┘
+  phone / laptop                    your Mac or Linux machine
+ ┌──────────────┐  HTTPS / LAN   ┌──────────────────────────────┐
+ │   client     │ ─────────────▶ │  ccdr  :8790  client         │──▶ Desktop: Claude desktop app
+ │  (browser)   │                │        :8791  control page   │      (debugger :6665)
+ └──────────────┘                │        (this machine only)   │──▶ CLI: one `claude` process
+                                 └──────────────────────────────┘      per session
 ```
+
+**Desktop mode**
 
 - `ccdr` connects to Claude's debugger on `127.0.0.1` only. It reads session files from
   `~/Library/Application Support/Claude` and `~/.claude`.
 - Before typing into the Claude window it waits until you have been away from the keyboard and mouse
   for a while (120 seconds by default), so it never fights you for the app.
-- Push notifications use the standard Web Push services of each browser.
+
+**CLI mode**
+
+- `ccdr` starts `claude` in the session's folder and talks to it over stream-json, as the desktop app does. A process
+  that has been quiet for `cli.idleMinutes` (30 by default) is stopped; the next message resumes the conversation.
+- Conversations are saved where Claude Code always saves them (`~/.claude/projects`), so `claude --resume` in a
+  terminal still finds them, and conversations started in a terminal are listed in the client.
+- The one thing `ccdr` hands Claude is a task-list tool, so the client's plan panel follows Claude's progress the way
+  it does with Desktop.
+
+Push notifications use the standard Web Push services of each browser.
+
+## Desktop or CLI
+
+| | Desktop | CLI |
+| --- | --- | --- |
+| Runs on | macOS with the Claude desktop app | Linux, or macOS, with Claude Code installed and signed in |
+| Sessions | The ones in the desktop app, while they run | Started from the client, plus conversations from the terminal |
+| Setup | Turn on Claude's debugger after each Claude restart | Nothing beyond Claude Code itself |
+
+On a Mac you choose under **Settings → Connection** in the control page; switching restarts `ccdr`. On Linux only CLI
+mode is available.
+
+CLI mode supports connectors, fast mode, rewind, forks, and new tasks in a worktree or scratch folder. Undo rewind,
+scheduled tasks, suggested tasks and pull request auto-fix are available in Desktop mode only.
 
 ## Features
 
@@ -93,31 +127,28 @@ only outside service it talks to is your browser's push service, for notificatio
 - Push notifications when Claude needs you or finishes; installs as an app on phones and computers
 - Works on phone, tablet and desktop; light and dark; English and Chinese
 
-**Control page** (`http://127.0.0.1:8791`, reachable only from the Mac itself)
+**Control page** (`http://127.0.0.1:8791`, reachable only from the machine running `ccdr`)
 
 - Overview of the Claude connection, the client address and session activity
 - Pair devices with a one-time code and QR, or a permanent password; rename, test or remove devices
-- Switch between Claude Desktop and Claude Code CLI under **Settings → Connection**. Switching restarts ccdr.
-- In CLI mode, ccdr gives Claude a task-list tool that keeps the client’s plan panel up to date.
-- Settings that apply at once: public address, backend-specific settings, notifications, new-task defaults
+- Choose Desktop or CLI mode under **Settings → Connection**
+- Settings that apply at once: public address, settings for the current mode, notifications, new-task defaults
 - Recent logs, filterable and searchable
 
 ## Requirements
 
-- macOS with the Claude desktop app
+- **Desktop mode:** macOS with the Claude desktop app
+- **CLI mode:** Linux or macOS with [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in.
+  However Claude Code reaches its model works, as long as `claude` works in a terminal.
 - Go 1.26.3 or newer and Node.js 22, only to build from source
 
-> **Only macOS for now.** ccdr has been built and tested on macOS only. Most of it is plain Go and web code, but the few
-> pieces that touch the operating system (where Claude keeps its data, how long the keyboard and mouse have been idle,
-> safe file access) live in `internal/platform` and exist only for macOS, so it does not yet build for Windows or Linux.
-> Porting means adding those pieces for the other system, and it needs the Claude desktop app to run there.
-> Contributions are welcome; please test on your own machine.
+Releases and Homebrew are for macOS. On Linux, build from source. Windows is not supported.
 
 ## Quick start
 
 **1. Install**
 
-With [Homebrew](https://brew.sh):
+With [Homebrew](https://brew.sh) on a Mac:
 
 ```bash
 brew install Woo0ood/tap/ccdr
@@ -133,7 +164,7 @@ This puts the program at `ccdr/ccdr`. The release is not notarized by Apple. Hom
 a warning; if you download the archive in a browser instead, macOS blocks it until you run
 `xattr -dr com.apple.quarantine ccdr` on the unpacked folder.
 
-Or build it from source:
+Or build it from source, on macOS or Linux:
 
 ```bash
 cd web && npm ci && cd ..
@@ -145,13 +176,16 @@ make build
 
 This builds the web pages and embeds them in a single binary at `bin/ccdr`.
 
-**2. Turn on Claude's debugger**
+**2. Get Claude ready**
 
-The **Developer** menu only appears in developer mode. The first time, turn it on in the Claude desktop
-app with **Help › Troubleshooting › Enable Developer Mode**.
+*Desktop mode.* The **Developer** menu only appears in developer mode. The first time, turn it on in the Claude
+desktop app with **Help › Troubleshooting › Enable Developer Mode**. Then choose
+**Developer › Enable Main Process Debugger**. The menu item shows the port it opens (`localhost:6665` by default).
+Repeat this each time Claude restarts.
 
-Then choose **Developer › Enable Main Process Debugger**. The menu item shows the port it opens
-(`localhost:6665` by default). Repeat this each time Claude restarts.
+*CLI mode.* Install Claude Code and run `claude` once in a terminal to sign in. `ccdr` uses the same sign-in and
+settings. On Linux CLI mode is the default; on a Mac, start with `ccdr --backend cli` or choose it later in the
+control page.
 
 **3. Run**
 
@@ -160,20 +194,29 @@ ccdr
 ```
 
 Use `./ccdr/ccdr` for the downloaded release and `./bin/ccdr` for a build from source. Check the connection with
-`ccdr --probe`, which prints the Claude window ID it found. With Homebrew, `brew services start ccdr` keeps it
-running in the background and starts it again when you log in.
+`ccdr --probe`: it prints the Claude window ID in Desktop mode and the Claude Code version in CLI mode. With Homebrew,
+`brew services start ccdr` keeps it running in the background and starts it again when you log in.
 
 **4. Pair a device**
 
-Open `http://127.0.0.1:8791` on the Mac, go to **Devices & pairing** and choose **Make pairing code**.
-Scan the QR code with the new device, or open the client address there and type the code. Codes work
-once and expire after 10 minutes.
+Open `http://127.0.0.1:8791` on the machine running `ccdr`, go to **Devices & pairing** and choose
+**Make pairing code**. Scan the QR code with the new device, or open the client address there and type the code.
+Codes work once and expire after 10 minutes.
+
+The control page only answers on that machine. If it is a server you reach over the network, forward the port once
+for setup, then open `http://127.0.0.1:8791` on your own computer:
+
+```bash
+ssh -L 8791:127.0.0.1:8791 user@server
+```
+
+After pairing, devices use the client address and need no SSH.
 
 ## Using it from other devices
 
-By default the client listens on `127.0.0.1:8790`, so only the Mac itself can open it.
+By default the client listens on `127.0.0.1:8790`, so only the machine itself can open it.
 
-- **On your local network:** set `appAddr` to your Mac's LAN address, such as `192.168.1.20:8790`, in
+- **On your local network:** set `appAddr` to the machine's LAN address, such as `192.168.1.20:8790`, in
   `~/.ccdr/settings.json` and restart `ccdr`. Pairing links then use that address.
 - **From anywhere:** make the client port reachable yourself, for example through your own domain,
   reverse proxy or VPN, then enter that address as the **Public address** in the control page's
@@ -193,17 +236,18 @@ writes this file and applies the change without a restart.
 | `appAddr` | `127.0.0.1:8790` | Address the client listens on |
 | `adminAddr` | `127.0.0.1:8791` | Control page address; must stay on `127.0.0.1` |
 | `backend` | `desktop` on macOS, `cli` on Linux | Connection mode. `--backend` or `CCDR_BACKEND` locks the choice in the control page. |
-| `cli.command` | `claude` | Claude Code executable, overridden by `CCDR_CLAUDE_COMMAND` |
-| `cli.idleMinutes` | `30` | Minutes before ccdr stops an idle CLI process, from 1 to 1440 in Settings |
-| `cdpPort` | `6665` | Claude's main-process debugger port |
-| `idleGateSeconds` | `120` | Idle time required before typing into Claude; `0` disables the wait |
+| `cli.command` | `claude` | CLI mode: Claude Code executable, a name on `PATH` or a full path |
+| `cli.idleMinutes` | `30` | CLI mode: minutes before an idle `claude` process is stopped, from 1 to 1440 |
+| `cdpPort` | `6665` | Desktop mode: Claude's main-process debugger port |
+| `idleGateSeconds` | `120` | Desktop mode: idle time required before typing into Claude; `0` disables the wait |
 | `remote.publicUrl` | none | Public origin of the client, such as `https://ccdr.example.com` |
 | `newSession` | Claude's own | Default `model`, `effort` and `instructions` for new tasks |
 | `notifications.pushSubject` | public URL | Contact sent to push services (`mailto:` or `https://`) |
 | `trustedProxies` | none | IPs or CIDRs of reverse proxies in front of the client |
 
 Environment variables override the file: `CCDR_HOME` (data directory, default `~/.ccdr`),
-`CCDR_APP_ADDR`, `CCDR_ADMIN_ADDR`, `CCDR_WEB_DIST`, `CCDR_CLAUDE_APP_DIR` and `CLAUDE_CONFIG_DIR`.
+`CCDR_APP_ADDR`, `CCDR_ADMIN_ADDR`, `CCDR_BACKEND`, `CCDR_CLAUDE_COMMAND`, `CCDR_WEB_DIST`, `CLAUDE_CONFIG_DIR`, and
+for Desktop mode `CCDR_CLAUDE_APP_DIR`.
 
 ## Command line
 
@@ -211,16 +255,16 @@ Environment variables override the file: `CCDR_HOME` (data directory, default `~
 | --- | --- |
 | `--client-port N` | Serve the client on port `N` instead of the configured one |
 | `--admin-port N` | Serve the control page on port `N` (still `127.0.0.1` only) |
-| `--backend desktop\|cli` | Select the backend for this invocation |
-| `--probe` | Check the selected backend and exit. Use `--cdp-port N` to try another Desktop debugger port. CLI mode checks the version and stream-json handshake. |
+| `--backend desktop\|cli` | Use this mode for this run |
+| `--probe` | Check the connection to Claude and exit. In Desktop mode, add `--cdp-port N` to try another debugger port. |
 | `--version` | Print the version and exit |
 
 Flags win over environment variables, which win over `settings.json`.
 
 ## Security
 
-A paired device can do anything you can do in the Claude app, including running commands on your Mac.
-Treat pairing like handing over your keyboard.
+A paired device can do anything you can do with Claude Code on that machine, including running commands. Treat
+pairing like handing over your keyboard.
 
 - The control page only accepts requests addressed to `127.0.0.1` or `localhost` on its own port, and
   every change needs a same-origin request with a CSRF token.
@@ -228,13 +272,19 @@ Treat pairing like handing over your keyboard.
   public URL), and every API call needs a paired device.
 - Pairing codes are single use, expire after 10 minutes and are rate limited. Removing a device signs it
   out at once.
-- `ccdr` keeps its data in `~/.ccdr` and makes no outbound connections except to Claude's local debugger
-  and to browser push services.
+- `ccdr` keeps its data in `~/.ccdr`. It makes no outbound connections of its own except to Claude's local debugger
+  (Desktop mode) and to browser push services. In CLI mode the `claude` processes it starts reach your model provider
+  as they always do.
 
 ## Troubleshooting
 
-- **"Can't reach Claude":** enable the debugger again (step 2) and check that the port in Settings
+- **"Can't reach Claude" in Desktop mode:** enable the debugger again (step 2) and check that the port in Settings
   matches the one in Claude's menu.
+- **"Claude Code is not available" in CLI mode:** check that `claude` runs in a terminal on that machine. If it does
+  but `ccdr` still cannot find it, for example when `ccdr` runs as a background service without your shell's `PATH`,
+  set **Claude Code command** in Settings to the full path that `command -v claude` prints.
+- **A conversation from the terminal will not take a message:** it is still open in an interactive `claude`. `ccdr`
+  never drives a conversation another Claude Code process is using; quit it there first.
 - **`address already in use`:** another program holds 8790 or 8791. Stop it, or start with other ports,
   for example `./bin/ccdr --client-port 8794 --admin-port 8795`.
 - **A device can't connect from outside:** confirm the public address opens the client from that
@@ -245,10 +295,12 @@ Treat pairing like handing over your keyboard.
 
 **Who is it for?**
 
+People who want to keep using Claude Code as it is, from any device, without adding anything on top of it.
+
 The official [Remote Control](https://code.claude.com/docs/en/remote-control) only works when Claude Code signs in with a Claude subscription through
 claude.ai. It does not support API keys, and it is unavailable through Amazon Bedrock, Microsoft Foundry, or an
 `ANTHROPIC_BASE_URL` that points anywhere other than Anthropic’s API. ccdr does not care how Claude Code reaches its
-model, as long as Claude Code Desktop on your Mac works. That makes it a good fit if you use:
+model, as long as it works on that machine, in the desktop app or in a terminal. That makes it a good fit if you use:
 
 - a third-party API service, such as Vercel, OpenRouter or Azure;
 - your company’s own LLM gateway;
@@ -257,26 +309,28 @@ model, as long as Claude Code Desktop on your Mac works. That makes it a good fi
 
 **What if my company does not allow Remote Control, or signing in to Claude on my own devices?**
 
-A paired device never signs in to Claude; it only talks to your Mac. With your company’s permission, you can use it
-on the internal network. ccdr can also be given a public address, but keeping that route and your data safe is up to
-you.
+A paired device never signs in to Claude; it only talks to the machine running `ccdr`. With your company’s
+permission, you can use it on the internal network. ccdr can also be given a public address, but keeping that route
+and your data safe is up to you.
 
 **Why not SSH in and use the Claude Code CLI?**
 
-- **The running session, not a copy.** `claude --resume` can reopen a conversation, but it starts a new process from the saved transcript: it cannot answer an approval or a question the desktop app is waiting on, or follow a run that is still going.
-- **Keep what made you choose Claude Code Desktop.** The CLI has no diff view you can comment on line by line, browser preview, side-by-side panes, connectors, or pull requests that fix CI and merge themselves. ccdr works alongside the desktop app, so everything is where you left it when you are back at the desk.
+- **A Desktop-style view instead of a terminal.** Diffs, approval cards, side pages for changes and pull requests, and several sessions side by side, in both modes.
+- **The running session, not a copy (Desktop mode).** `claude --resume` can reopen a conversation, but it starts a new process from the saved transcript: it cannot answer an approval or a question the desktop app is waiting on, or follow a run that is still going. With ccdr, everything is where you left it when you are back at the desk.
 - **Tap instead of type.** A terminal on a phone makes Esc, Shift+Tab and the arrow keys hard to reach, and the text is small.
-- **No SSH to open up, and it tells you when it needs you.** A paired device works with Claude sessions; it does not get a shell on your Mac. You get a push notification when Claude is waiting or done.
+- **No SSH to open up, and it tells you when it needs you.** A paired device works with Claude sessions; it does not get a shell on your machine. You get a push notification when Claude is waiting or done.
 
-**Why not a remote tool that starts its own Claude Code?**
+**How is it different from other remote tools for Claude Code?**
 
-Such tools run Claude Code in a terminal or drive it through `claude -p` or the Agent SDK, as a separate set of
-sessions. ccdr drives the Claude Code Desktop you already use, so what you do on your phone shows up in the app and
-the other way round, with no extra account or relay service.
+Many of them build their own layer on top: other agents to call, workflows that orchestrate agents, a workbench. ccdr
+leaves all of that out on purpose. In Desktop mode it drives the app you already use, so what you do on your phone
+shows up in the app and the other way round. In CLI mode it runs Claude Code with the desktop app's own options and
+keeps conversations where Claude Code keeps them. There is no extra account or relay service.
 
 **Does it break Anthropic’s terms?**
 
-ccdr only relays what the desktop app shows and lets you act in it. It does not reverse-proxy Claude Code or share
+In Desktop mode ccdr only relays what the desktop app shows and lets you act in it. In CLI mode it runs Claude Code on
+your own machine, under your own sign-in, the way the desktop app does. It does not reverse-proxy Claude Code or share
 your account, and it is meant to stay within Anthropic’s terms as far as possible. Check what applies to you.
 
 ## Development
@@ -286,6 +340,7 @@ cmd/ccdr          entry point and server wiring
 internal/admin    control page API
 internal/httpapi  client API
 internal/desktop  reading and driving the Claude app over the debugger
+internal/clihost  running Claude Code processes in CLI mode
 internal/auth     pairing, devices and request checks
 web/src           client (app.tsx) and control page (admin.tsx, admin/)
 ```
@@ -297,18 +352,13 @@ web/src           client (app.tsx) and control page (admin.tsx, admin/)
 | `make web` | Build only the web pages |
 | `make leak` | Scan tracked files for secrets and personal data |
 
-**Releasing.** Push a tag such as `v0.2.0` to `master`. The Release workflow tests the code, builds one universal
-macOS binary, publishes a GitHub release with notes grouped from the commit messages, and updates the Homebrew
-formula in `Woo0ood/homebrew-tap` (through a deploy key stored as the `HOMEBREW_TAP_DEPLOY_KEY` secret). To check a build locally, run
-`make web` and then `scripts/package-release.sh v0.0.0-local`.
-
 ## License
 
 ccdr is released under the [MIT License](LICENSE).
 
 ## Acknowledgments
 
-ccdr is inspired by [Relaymote](https://github.com/ashwarsadh/relaymote), a phone and desktop client for the
-Claude Desktop Code tab, and some of its JavaScript comes from that project. Thank you to the Relaymote
+ccdr's Desktop mode is inspired by [Relaymote](https://github.com/ashwarsadh/relaymote), a phone and desktop client
+for the Claude Desktop Code tab, and some of the JavaScript Desktop mode uses comes from that project. Thank you to the Relaymote
 contributors. Relaymote is released under the MIT License; its license is kept in
 [`licenses/relaymote/LICENSE`](licenses/relaymote/LICENSE).
