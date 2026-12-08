@@ -1134,5 +1134,11 @@
  "version.title": "Version",
  "widget.hint": "Tap to see the drawing",
  "widget.linkTitle": "Open external link?",
- "widget.openLink": "Open link"
+ "widget.openLink": "Open link",
+ "offer.title": "Start this in its own session?",
+ "offer.hint": "Claude is waiting for your choice before it goes on.",
+ "offer.here": "Do it here",
+ "offer.new": "New session",
+ "offer.kept": "Claude will do it here",
+ "offer.started": "Opening a new session"
 }

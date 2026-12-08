@@ -24,9 +24,12 @@ export type Chip = { id: string; title: string; about: string; prompt: string; w
 export type Extras = { plan: PlanItem[]; prs: Pr[]; chips: Chip[]; permissionMode?: PermissionMode | null };
 export type StepDetail = { name: string; input: Record<string, unknown>; output: string; cut: boolean; error: boolean; done: boolean; patch: { oldStart: number; newStart: number; lines: string[] }[] | null; images?: number; row?: string };
 export type LiveRow = {
-  phase: 'run' | 'approval' | 'question' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
+  phase: 'run' | 'approval' | 'question' | 'offer' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
   step: { tool: string; meta: string } | null; approval: Approval | null; question: PendingQuestion | null; ask?: string | null; onComputer?: boolean;
+  /** Claude asks whether this task should start in its own session; the turn waits for the answer. */
+  offer?: Offer | null;
 };
+export type Offer = { taskId: string; title: string };
 export type Live = { ok: true; at: number; pcIdle: boolean; rows: Record<string, LiveRow> };
 export type NextBox = { ask: string; recap: string; actions: { label: string; action: string | null }[] };
 export type ToolUse = { id: string | null; name: string; input: string; done?: boolean; label?: { done: string; running: string; meta?: string }; files?: string[]; caption?: string; box?: NextBox; title?: string };

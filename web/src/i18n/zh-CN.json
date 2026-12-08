@@ -1134,5 +1134,11 @@
  "version.title": "版本",
  "widget.hint": "点开查看图表",
  "widget.linkTitle": "打开外部链接？",
- "widget.openLink": "打开链接"
+ "widget.openLink": "打开链接",
+ "offer.title": "要在单独的会话里做吗？",
+ "offer.hint": "Claude 等你选好再继续。",
+ "offer.here": "在这里做",
+ "offer.new": "新会话",
+ "offer.kept": "Claude 会在这里接着做",
+ "offer.started": "正在打开新会话"
 }

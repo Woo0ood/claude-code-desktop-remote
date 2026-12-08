@@ -24,6 +24,14 @@ type LiveRow struct {
 	Question   *sessions.PendingQuestion `json:"question"`
 	Ask        **string                  `json:"ask,omitempty"`
 	OnComputer bool                      `json:"onComputer,omitempty"`
+	Offer      *liveOffer                `json:"offer,omitempty"`
+}
+
+// liveOffer is Claude asking whether a task should start in its own session (start_session "offer").
+// The turn waits until it is answered.
+type liveOffer struct {
+	TaskID string `json:"taskId"`
+	Title  string `json:"title"`
 }
 
 type liveStep struct {
@@ -51,6 +59,7 @@ type pendingTool struct {
 	Input       json.RawMessage
 	OnlyOnCard  bool
 	Other       bool
+	Offer       bool
 	Suggestions []struct {
 		Type, Behavior string
 		Rules          []struct{ ToolName, RuleContent string }
@@ -209,6 +218,8 @@ func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.Co
 		switch {
 		case req.ToolName == "AskUserQuestion":
 			row.Phase, row.Question = "question", directQuestion(asks)
+		case req.Offer:
+			row.Phase, row.Offer = "offer", &liveOffer{TaskID: req.RequestID, Title: offerTitle(req.Input)}
 		case req.Other:
 			row.Phase, row.OnComputer = "waiting", true
 		default:
@@ -237,6 +248,12 @@ func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.Co
 		row.Phase, row.Ask = "waiting", &ask
 	}
 	return row
+}
+
+func offerTitle(raw json.RawMessage) string {
+	var input struct{ Title string }
+	_ = json.Unmarshal(raw, &input)
+	return prefixText(singleLine(input.Title), 200)
 }
 
 func endedWith(messages []sessions.Message) *string {

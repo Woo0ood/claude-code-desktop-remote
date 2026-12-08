@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import { Banner } from './features/connection/banner';
 import { Quick } from './features/overview/quick';
 import { ApprovalCard } from './features/session/approval-card';
+import { OfferCard } from './features/session/offer-card';
 import { QuestionCard } from './features/session/question-card';
 import { Controls } from './features/controls/controls';
 import { ControlsSheet, Tools } from './features/controls/open';
@@ -24,7 +25,8 @@ export const makeClient = () => /* networkMode: the server is often this very co
 /** What takes the place of the message box while a session waits for an answer. */
 const deck = ({ session, live, pcIdle, focusInput }: DeckProps) =>
   live.question ? <QuestionCard key={live.question.id} id={session.id} question={live.question} />
-    : live.approval ? <ApprovalCard key={live.approval.toolId} session={session} approval={live.approval} pcIdle={pcIdle} onDenied={focusInput} /> : null;
+    : live.approval ? <ApprovalCard key={live.approval.toolId} session={session} approval={live.approval} pcIdle={pcIdle} onDenied={focusInput} />
+    : live.offer ? <OfferCard key={live.offer.taskId} id={session.id} offer={live.offer} onHere={focusInput} /> : null;
 
 /** One page failing must not take the list, the outbox and the way out with it. */
 function Broken() {

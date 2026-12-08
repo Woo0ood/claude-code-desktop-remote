@@ -30,6 +30,7 @@ var writeScripts = map[string]writeScript{
 	"promote_queued":         {capability: "promoteQueuedMessage"},
 	"interrupt_session":      {capability: "interrupt", timeout: actionReplyTimeout},
 	"respond_permission":     {capability: "respondToToolPermission"},
+	"answer_offer":           {capability: "acceptSideSessionOffer", timeout: 10 * time.Second},
 	"click_dialog_button":    {window: true, dialog: true},
 	"click_dialog_close":     {window: true, dialog: true},
 	"dialog_escape":          {main: true, window: true, dialog: true},

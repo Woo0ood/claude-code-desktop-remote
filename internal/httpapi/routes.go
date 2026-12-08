@@ -43,6 +43,7 @@ func phoneRoutes() map[string]http.HandlerFunc {
 		"GET /api/permission":       nil,
 		"POST /api/ext/approve":     nil,
 		"POST /api/ext/answer":      nil,
+		"POST /api/ext/offer":       nil,
 		"POST /api/answer":          nil,
 		"POST /api/dialog/press":    nil,
 		"POST /api/ext/halt":        nil,

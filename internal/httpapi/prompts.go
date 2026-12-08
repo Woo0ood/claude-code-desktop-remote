@@ -93,6 +93,7 @@ func (a *PromptAPI) Routes() map[string]http.HandlerFunc {
 		"GET /api/permission":    a.permission,
 		"POST /api/ext/approve":  a.approve,
 		"POST /api/ext/answer":   a.answerDirect,
+		"POST /api/ext/offer":    a.answerOffer,
 		"POST /api/answer":       a.answerAsMessage,
 		"POST /api/dialog/press": a.pressDialog,
 		"GET /api/ext/step":      a.step,
@@ -152,7 +153,11 @@ func (a *PromptAPI) PeekPermission(ctx context.Context, id string) (Permission, 
 		return Permission{}, err
 	}
 	req := pending[0]
-	if req.Other || req.ToolName == "" || req.RequestID == "" {
+	if req.Offer && req.RequestID != "" {
+		// Notified like a question: Claude waits for New session or Do it here.
+		return Permission{Here: id, promptID: req.RequestID, asksQuestion: true, question: offerTitle(req.Input)}, nil
+	}
+	if req.Other || req.Offer || req.ToolName == "" || req.RequestID == "" {
 		return Permission{}, nil
 	}
 	permission := Permission{Here: id, promptID: req.RequestID, transcriptID: req.CLIToolUseID}
@@ -368,6 +373,53 @@ func (a *PromptAPI) answerDirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeDiscoveryJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// answerOffer presses one of the two buttons on Claude's "Start this in its own session?" card.
+func (a *PromptAPI) answerOffer(w http.ResponseWriter, r *http.Request) {
+	var body struct{ ID, TaskID, Choice string }
+	if !decodePrompt(w, r, &body) {
+		return
+	}
+	if body.ID == "" || body.TaskID == "" || (body.Choice != "new" && body.Choice != "here") {
+		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
+		return
+	}
+	row, ok := a.getSession(w, r, body.ID)
+	if !ok {
+		return
+	}
+	pending, err := a.pending(r.Context(), row.ID)
+	if err != nil {
+		promptError(w, err)
+		return
+	}
+	if req, ok := uniquePrompt(pending, body.TaskID); !ok || !req.Offer {
+		promptError(w, errChanged)
+		return
+	}
+	var result string
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	err = a.writer.Write(ctx, "answer_offer", &result, row.ID, body.TaskID, body.Choice)
+	cancel()
+	switch {
+	case err != nil:
+		promptError(w, err)
+	case result == "changed":
+		promptError(w, errChanged)
+	case result == "no-accept":
+		promptError(w, &desktop.InterfaceUnavailable{Name: "acceptSideSessionOffer"})
+	case result == "no-pop":
+		promptError(w, &desktop.InterfaceUnavailable{Name: "popBackgroundTaskSuggestionById"})
+	case result == "no-read":
+		promptError(w, &desktop.InterfaceUnavailable{Name: "getSession"})
+	case result == "unreadable":
+		promptError(w, cdp.ErrUnavailable)
+	case result != "submitted":
+		promptError(w, errBridge)
+	default:
+		writeDiscoveryJSON(w, http.StatusOK, map[string]any{"ok": true, "id": row.ID, "choice": body.Choice})
+	}
 }
 
 func questionAnswers(questions []sessions.Question, given []Answer) map[string]any {

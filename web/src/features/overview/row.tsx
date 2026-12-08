@@ -20,6 +20,7 @@ function Now({ s, here }: { s: Row; here?: boolean }) {
   if (l?.approval?.kind === 'plan') return <>{t('approve.plan')}</>;
   if (l?.approval) return <span className="mono">$ {l.approval.text.length > 200 ? l.approval.text.slice(0, 200) + '…' : l.approval.text}</span>;
   if (l?.question) return <>{l.question.questions[0]?.question}</>;
+  if (l?.offer) return <>{t('offer.title')} {l.offer.title}</>;
   if (s.awaiting || l?.onComputer) return <>{l?.onComputer ? t('onComputer.short') : l?.ask ?? t('live.waiting')}</>;
   return <>{!here && s.folder ? `${s.folder} · ` : ''}{ago(s.at, t)}{s.bgJobs ? ` · ${t('live.background', { n: s.bgJobs })}` : ''}</>;
 }

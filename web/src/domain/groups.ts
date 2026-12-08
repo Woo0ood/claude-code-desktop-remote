@@ -4,7 +4,7 @@ export type Row = SlimSession & { live: LiveRow | null; starred: boolean };
 export type Groups = { needs: Row[]; running: Row[]; idle: Row[] };
 
 /** Claude waits for an answer. It still calls such a session running. */
-export const asking = (l: LiveRow | null | undefined): boolean => !!(l?.approval || l?.question);
+export const asking = (l: LiveRow | null | undefined): boolean => !!(l?.approval || l?.question || l?.offer);
 export const needsYou = (s: SlimSession, l: LiveRow | null | undefined): boolean => asking(l) || (!s.running && s.awaiting);
 
 export function groupSessions(list: SlimSession[], live: Record<string, LiveRow>, stars: ReadonlySet<string>): Groups {
