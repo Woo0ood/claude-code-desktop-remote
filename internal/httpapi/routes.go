@@ -44,6 +44,8 @@ func phoneRoutes() map[string]http.HandlerFunc {
 		"POST /api/ext/approve":     nil,
 		"POST /api/ext/answer":      nil,
 		"POST /api/ext/offer":       nil,
+		"POST /api/ext/dialog":      nil,
+		"POST /api/ext/notice":      nil,
 		"POST /api/answer":          nil,
 		"POST /api/dialog/press":    nil,
 		"POST /api/ext/halt":        nil,

@@ -94,6 +94,8 @@ func (a *PromptAPI) Routes() map[string]http.HandlerFunc {
 		"POST /api/ext/approve":  a.approve,
 		"POST /api/ext/answer":   a.answerDirect,
 		"POST /api/ext/offer":    a.answerOffer,
+		"POST /api/ext/dialog":   a.answerDialog,
+		"POST /api/ext/notice":   a.pressNotice,
 		"POST /api/answer":       a.answerAsMessage,
 		"POST /api/dialog/press": a.pressDialog,
 		"GET /api/ext/step":      a.step,
@@ -157,7 +159,10 @@ func (a *PromptAPI) PeekPermission(ctx context.Context, id string) (Permission, 
 		// Notified like a question: Claude waits for New session or Do it here.
 		return Permission{Here: id, promptID: req.RequestID, asksQuestion: true, question: offerTitle(req.Input)}, nil
 	}
-	if req.Other || req.Offer || req.ToolName == "" || req.RequestID == "" {
+	if req.Dialog && req.RequestID != "" {
+		return Permission{Here: id, promptID: req.RequestID, asksQuestion: true, question: dialogNotice(req.Input)}, nil
+	}
+	if req.Other || req.Offer || req.Dialog || req.ToolName == "" || req.RequestID == "" {
 		return Permission{}, nil
 	}
 	permission := Permission{Here: id, promptID: req.RequestID, transcriptID: req.CLIToolUseID}
@@ -375,13 +380,13 @@ func (a *PromptAPI) answerDirect(w http.ResponseWriter, r *http.Request) {
 	writeDiscoveryJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// answerOffer presses one of the two buttons on Claude's "Start this in its own session?" card.
+// answerOffer answers Claude's "Start this in its own session?" card: New session, Do it here, or Don't ask again.
 func (a *PromptAPI) answerOffer(w http.ResponseWriter, r *http.Request) {
 	var body struct{ ID, TaskID, Choice string }
 	if !decodePrompt(w, r, &body) {
 		return
 	}
-	if body.ID == "" || body.TaskID == "" || (body.Choice != "new" && body.Choice != "here") {
+	if body.ID == "" || body.TaskID == "" || (body.Choice != "new" && body.Choice != "here" && body.Choice != "mute") {
 		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
 		return
 	}
@@ -409,10 +414,117 @@ func (a *PromptAPI) answerOffer(w http.ResponseWriter, r *http.Request) {
 		promptError(w, errChanged)
 	case result == "no-accept":
 		promptError(w, &desktop.InterfaceUnavailable{Name: "acceptSideSessionOffer"})
+	case result == "no-mute":
+		promptError(w, &desktop.InterfaceUnavailable{Name: "muteSideSessionOffers"})
 	case result == "no-pop":
 		promptError(w, &desktop.InterfaceUnavailable{Name: "popBackgroundTaskSuggestionById"})
 	case result == "no-read":
 		promptError(w, &desktop.InterfaceUnavailable{Name: "getSession"})
+	case result == "unreadable":
+		promptError(w, cdp.ErrUnavailable)
+	case result != "submitted":
+		promptError(w, errBridge)
+	default:
+		writeDiscoveryJSON(w, http.StatusOK, map[string]any{"ok": true, "id": row.ID, "choice": body.Choice})
+	}
+}
+
+// pressNotice presses a button on one of Claude Desktop's session notices: ignore a suggested task,
+// retry a side session that never started, or resume a session imported from the CLI.
+func (a *PromptAPI) pressNotice(w http.ResponseWriter, r *http.Request) {
+	var body struct{ ID, Action, TaskID string }
+	if !decodePrompt(w, r, &body) {
+		return
+	}
+	if body.ID == "" || !slices.Contains([]string{"dismiss", "retry", "import"}, body.Action) || (body.Action == "dismiss") != (body.TaskID != "") {
+		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
+		return
+	}
+	row, ok := a.getSession(w, r, body.ID)
+	if !ok {
+		return
+	}
+	var result string
+	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
+	err := a.writer.Write(ctx, "session_notice", &result, row.ID, body.Action, body.TaskID)
+	cancel()
+	switch {
+	case err != nil:
+		promptError(w, err)
+	case result == "changed":
+		promptError(w, errChanged)
+	case strings.HasPrefix(result, "no-"):
+		promptError(w, &desktop.InterfaceUnavailable{Name: strings.TrimPrefix(result, "no-")})
+	case result == "unreadable":
+		promptError(w, cdp.ErrUnavailable)
+	case result != "submitted":
+		promptError(w, errBridge)
+	default:
+		writeDiscoveryJSON(w, http.StatusOK, map[string]any{"ok": true, "id": row.ID, "action": body.Action})
+	}
+}
+
+// dialogChoices are the answers Claude Code takes for each dialog, as Claude Desktop's buttons send them.
+var dialogChoices = map[string][]string{
+	"refusal":  {"retry_fallback", "edit_prompt"},
+	"autoMode": {"continue", "interrupt"},
+	"trust":    {"trust", "decline"},
+}
+
+// dialogNotice is the line a push notification shows for a dialog.
+func dialogNotice(raw json.RawMessage) string {
+	var d struct{ Kind, Title, Directory, FallbackModel string }
+	_ = json.Unmarshal(raw, &d)
+	switch d.Kind {
+	case "refusal":
+		return "Claude declined this message. Retry with " + firstText(d.FallbackModel, "another model") + "?"
+	case "autoMode":
+		return firstText(d.Title, "Auto mode needs your answer")
+	case "trust":
+		return "Trust " + firstText(d.Directory, "this folder") + "?"
+	}
+	return ""
+}
+
+// answerDialog answers one of Claude Code's own dialogs: a refused message, auto mode's safety check or a folder to trust.
+func (a *PromptAPI) answerDialog(w http.ResponseWriter, r *http.Request) {
+	var body struct{ ID, PromptID, Kind, Choice string }
+	if !decodePrompt(w, r, &body) {
+		return
+	}
+	if body.ID == "" || body.PromptID == "" || !slices.Contains(dialogChoices[body.Kind], body.Choice) {
+		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
+		return
+	}
+	row, ok := a.getSession(w, r, body.ID)
+	if !ok {
+		return
+	}
+	pending, err := a.pending(r.Context(), row.ID)
+	if err != nil {
+		promptError(w, err)
+		return
+	}
+	req, ok := uniquePrompt(pending, body.PromptID)
+	var kind struct{ Kind string }
+	if ok {
+		_ = json.Unmarshal(req.Input, &kind)
+	}
+	if !ok || !req.Dialog || kind.Kind != body.Kind {
+		promptError(w, errChanged)
+		return
+	}
+	var result string
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	err = a.writer.Write(ctx, "answer_dialog", &result, row.ID, body.PromptID, body.Kind, body.Choice)
+	cancel()
+	switch {
+	case err != nil:
+		promptError(w, err)
+	case result == "changed":
+		promptError(w, errChanged)
+	case strings.HasPrefix(result, "no-"):
+		promptError(w, &desktop.InterfaceUnavailable{Name: strings.TrimPrefix(result, "no-")})
 	case result == "unreadable":
 		promptError(w, cdp.ErrUnavailable)
 	case result != "submitted":

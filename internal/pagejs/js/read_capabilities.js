@@ -23,6 +23,8 @@ return {
   start: typeof sessions?.start === 'function',
   updateSession: typeof sessions?.updateSession === 'function',
   popBackgroundTaskSuggestionById: typeof sessions?.popBackgroundTaskSuggestionById === 'function',
+  retryStart: typeof sessions?.retryStart === 'function',
+  confirmImportedSessionResume: typeof sessions?.confirmImportedSessionResume === 'function',
   acceptSideSessionOffer: typeof sessions?.acceptSideSessionOffer === 'function',
   notifySpawnedTaskStarted: typeof sessions?.notifySpawnedTaskStarted === 'function',
   canRewindTo: typeof sessions?.canRewindTo === 'function',

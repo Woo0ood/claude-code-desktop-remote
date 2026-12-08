@@ -13,6 +13,6 @@ export const extrasQuery = (id: string) => ({
 export function useExtras(id: string, running: boolean, mark: string): Extras {
   const q = useQueryClient(), r = useQuery({ ...extrasQuery(id), refetchInterval: running ? 10000 : 60000 });
   useEffect(() => { if (!mark) return; const i = setTimeout(() => void q.invalidateQueries({ queryKey: extrasKey(id) }), 400); return () => clearTimeout(i); }, [mark, running, id, q]);
-  return { plan: r.data?.plan ?? [], prs: r.data?.prs ?? [], chips: r.data?.chips ?? [], permissionMode: r.isPending ? undefined : r.data?.permissionMode ?? null };
+  return { ...r.data, plan: r.data?.plan ?? [], prs: r.data?.prs ?? [], chips: r.data?.chips ?? [], permissionMode: r.isPending ? undefined : r.data?.permissionMode ?? null };
 }
 export const imageUrl = (id: string, row: string, n: number) => `/api/ext/image?id=${encodeURIComponent(id)}&row=${encodeURIComponent(row)}&n=${n}`;

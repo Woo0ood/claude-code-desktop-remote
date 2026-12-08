@@ -34,10 +34,38 @@ type suggestedChip struct {
 	Fork     bool   `json:"fork"`
 }
 
+type publishedArtifact struct {
+	URL       string `json:"url"`
+	Title     string `json:"title"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+type sessionLoop struct {
+	ID        string `json:"id"`
+	Prompt    string `json:"prompt"`
+	Cron      string `json:"cron"`
+	Schedule  string `json:"schedule"`
+	NextRunAt int64  `json:"nextRunAt"`
+	Recurring bool   `json:"recurring"`
+}
+
+// peerReceipt says whether a message this session sent to another session arrived and was read.
+type peerReceipt struct {
+	ToolUseID string `json:"toolUseId"`
+	Delivery  string `json:"delivery"`
+	ReadAt    int64  `json:"readAt"`
+}
+
 type desktopExtras struct {
-	PRs            []pullRequest   `json:"prs"`
-	Chips          []suggestedChip `json:"chips"`
-	PermissionMode *string         `json:"permissionMode"`
+	PRs               []pullRequest       `json:"prs"`
+	Chips             []suggestedChip     `json:"chips"`
+	PermissionMode    *string             `json:"permissionMode"`
+	RetryStart        bool                `json:"retryStart"`
+	ImportUnconfirmed bool                `json:"importUnconfirmed"`
+	Error             string              `json:"error"`
+	Artifacts         []publishedArtifact `json:"artifacts"`
+	Loops             []sessionLoop       `json:"loops"`
+	Receipts          []peerReceipt       `json:"receipts"`
 }
 
 func (a *ReadAPI) extras(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +89,18 @@ func (a *ReadAPI) extras(w http.ResponseWriter, r *http.Request) {
 	}
 	if extra.Chips == nil {
 		extra.Chips = []suggestedChip{}
+	}
+	extra.Artifacts = slices.DeleteFunc(extra.Artifacts, func(a publishedArtifact) bool {
+		return !strings.HasPrefix(a.URL, "https://claude.ai/")
+	})
+	if extra.Artifacts == nil {
+		extra.Artifacts = []publishedArtifact{}
+	}
+	if extra.Loops == nil {
+		extra.Loops = []sessionLoop{}
+	}
+	if extra.Receipts == nil {
+		extra.Receipts = []peerReceipt{}
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK   bool       `json:"ok"`

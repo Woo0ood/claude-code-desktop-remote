@@ -21,14 +21,27 @@ export type PlanItem = { text: string; status: 'pending' | 'in_progress' | 'comp
 export type Pr = { number: number; repo: string; url: string; state: string; branch?: string };
 /** A task Claude suggested. `fork`: it needs this conversation, which only the desktop app can hand over. */
 export type Chip = { id: string; title: string; about: string; prompt: string; worktree: boolean; fork: boolean };
-export type Extras = { plan: PlanItem[]; prs: Pr[]; chips: Chip[]; permissionMode?: PermissionMode | null };
+export type Artifact = { url: string; title: string; updatedAt: number };
+export type Loop = { id: string; prompt: string; cron: string; schedule: string; nextRunAt: number; recurring: boolean };
+/** Whether a message this session sent to another session arrived and was read. */
+export type Receipt = { toolUseId: string; delivery: string; readAt: number };
+export type Extras = { plan: PlanItem[]; prs: Pr[]; chips: Chip[]; permissionMode?: PermissionMode | null;
+  /** Claude Desktop's banners: a side session that never started, a CLI session not yet resumed here. */
+  retryStart?: boolean; importUnconfirmed?: boolean; error?: string;
+  artifacts?: Artifact[]; loops?: Loop[]; receipts?: Receipt[] };
 export type StepDetail = { name: string; input: Record<string, unknown>; output: string; cut: boolean; error: boolean; done: boolean; patch: { oldStart: number; newStart: number; lines: string[] }[] | null; images?: number; row?: string };
 export type LiveRow = {
-  phase: 'run' | 'approval' | 'question' | 'offer' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
+  phase: 'run' | 'approval' | 'question' | 'offer' | 'dialog' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
   step: { tool: string; meta: string } | null; approval: Approval | null; question: PendingQuestion | null; ask?: string | null; onComputer?: boolean;
   /** Claude asks whether this task should start in its own session; the turn waits for the answer. */
   offer?: Offer | null;
+  /** One of Claude Code's own questions: a refused message, auto mode's safety check or a folder to trust. */
+  dialog?: Dialog | null;
 };
+export type Dialog =
+  | { kind: 'refusal'; id: string; originalModel: string; fallbackModel: string; category: string }
+  | { kind: 'autoMode'; id: string; title: string; paragraphs: string[]; helpUrl: string; gatewayHost: string }
+  | { kind: 'trust'; id: string; directory: string; sources: string[] };
 export type Offer = { taskId: string; title: string };
 export type Live = { ok: true; at: number; pcIdle: boolean; rows: Record<string, LiveRow> };
 export type NextBox = { ask: string; recap: string; actions: { label: string; action: string | null }[] };

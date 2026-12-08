@@ -744,6 +744,10 @@ func displayTool(b ContentBlock) ToolUse {
 		}
 		t.Input = clip(input, chartInputLimit)
 	}
+	if b.Name == "ReportFindings" {
+		// The findings card needs the whole list; a clipped one falls back to a plain step.
+		t.Input = clip(input, 32*1024)
+	}
 	if b.Name == "ccd_turn__wrap_up" || strings.HasSuffix(b.Name, "__ccd_turn__wrap_up") {
 		raw := i["actions"]
 		if str, ok := rawString(raw); ok {

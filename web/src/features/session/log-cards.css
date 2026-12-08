@@ -38,3 +38,12 @@
 .easel-legend b { color: var(--dim); margin-left: auto; font-weight: 500; }
 .easel-summary { margin: 0; padding-inline-start: 1.25em; font-size: 14px; }
 .easel-summary li + li { margin-top: 4px; }
+/* Code review findings */
+.fdg ol{margin:10px 0 0;padding:0;list-style:none}
+.fdg li{padding:10px 0;border-top:.5px solid var(--hair)}
+.fdg li p{margin:4px 0 0;font-size:15px;line-height:21px}
+.fdg li p.dim{font-size:13px;line-height:18px;color:var(--dim)}
+.fdh{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;color:var(--dim)}
+.fdh .one{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sev{flex:none;padding:1px 7px;border-radius:8px;background:var(--fill);font-size:12px;font-weight:600;color:var(--dim)}
+.sev.important{color:var(--stop)}

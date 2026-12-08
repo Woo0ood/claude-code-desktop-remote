@@ -315,12 +315,14 @@ func (s *Snapshots) scrape(ctx context.Context) (sidebarSnapshot, error) {
 		var sessions map[string]struct {
 			Running bool
 			Summary *TurnSummary
+			Asks    bool
 		}
 		if json.Unmarshal([]byte(result), &sessions) == nil {
 			for i, row := range sidebar.Sessions {
 				if value, ok := sessions[row.ID]; ok {
 					sidebar.Sessions[i].Running = value.Running
 					sidebar.Sessions[i].Summary = value.Summary
+					sidebar.Sessions[i].Awaiting = sidebar.Sessions[i].Awaiting || value.Asks
 				}
 			}
 		}

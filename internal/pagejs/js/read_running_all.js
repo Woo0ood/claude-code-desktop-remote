@@ -13,7 +13,10 @@ return (async function(){
         summary={category:text(p.status_category), detail:text(p.status_detail), action:text(p.needs_action),
           turn:text(p.summarizes_uuid), asksUser:p.asks_user===true};
       }
-      o[id]={running:!!s.isRunning, summary:summary};
+      // A question Claude Desktop answers in the session can outlast the turn (a folder to trust), and its sidebar dot does not show it.
+      var asks=!!(s.pendingCwdTrustPrompt || s.pendingRefusalFallbackPrompt || s.pendingAutoModeServerFallbackPrompt ||
+        (s.backgroundTaskSuggestions||[]).some(function(c){ return c && c.offer===true && c.accepted!==true && c.briefFilled!==true; }));
+      o[id]={running:!!s.isRunning, summary:summary, asks:asks};
     }, function(){});
   }));
   return JSON.stringify(o);

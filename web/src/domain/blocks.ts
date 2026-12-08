@@ -16,7 +16,26 @@ export type Block =
   | { k: 'text'; key: string; md: string; ts: string | null }
   | { k: 'steps'; key: string; steps: Step[]; collapsed: boolean }
   | { k: 'note'; key: string; kind: NoteKind; title: string; text: string }
-  | { k: 'answered'; key: string; pairs: { q: string; a: string }[]; dismissed: boolean };
+  | { k: 'answered'; key: string; pairs: { q: string; a: string }[]; dismissed: boolean }
+  | { k: 'findings'; key: string; findings: Finding[] };
+/** One finding of a code review, as the ReportFindings tool reports it. */
+export type Finding = { file: string; line?: number; summary: string; short?: string; severity?: string; scenario?: string };
+
+function findings(input: string): Finding[] | null {
+  try {
+    const list: unknown = JSON.parse(input)?.findings;
+    if (!Array.isArray(list)) return null;
+    return list.filter(f => f && typeof f.file === 'string' && typeof f.summary === 'string').map(f => ({
+      file: f.file, summary: f.summary,
+      ...(typeof f.line === 'number' ? { line: f.line } : {}),
+      ...(typeof f.short_summary === 'string' ? { short: f.short_summary } : {}),
+      ...(typeof f.severity === 'string' ? { severity: f.severity } : {}),
+      ...(typeof f.failure_scenario === 'string' ? { scenario: f.failure_scenario } : {}),
+    }));
+  } catch {
+    return null;
+  }
+}
 
 const KINDS: [RegExp, 'run' | 'read' | 'edit' | 'create' | 'search' | 'web' | 'agent'][] = [
   [/^(Bash|BashTool|PowerShell)$/, 'run'], [/^Read$/, 'read'], [/^(Edit|MultiEdit|NotebookEdit)$/, 'edit'], [/^Write$/, 'create'],
@@ -75,8 +94,9 @@ function inputTitle(input: string): string {
 }
 
 /** Calls that put something in front of the reader rather than do work. */
-function shown(t: ToolUse, key: string, result?: ToolResult): Extract<Block, { k: 'chapter' | 'files' | 'widget' | 'page' | 'chart' }> | null {
+function shown(t: ToolUse, key: string, result?: ToolResult): Extract<Block, { k: 'chapter' | 'files' | 'widget' | 'page' | 'chart' | 'findings' }> | null {
   const i = String(t.input ?? '');
+  if (t.name === 'ReportFindings') { const list = findings(i); if (list) return { k: 'findings', key, findings: list }; }
   if (/(^|__)ccd_session__mark_chapter$/.test(t.name)) return { k: 'chapter', key, title: field(i, 'title') };
   if (/SendUserFile$/.test(t.name) && t.files?.length) return { k: 'files', key, files: t.files, caption: t.caption ?? '' };
   if (/(^|__)visualize__show_widget$/.test(t.name) && t.id) return { k: 'widget', key, tool: t.id, title: field(i, 'title').replace(/_/g, ' ') || 'widget' };

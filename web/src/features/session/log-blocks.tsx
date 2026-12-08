@@ -8,7 +8,10 @@ import { Icon } from '../../ui/icon';
 import { Spark } from '../../ui/spark';
 import { AttachedFiles, splitAttachments } from '../attach/sent';
 import { PromptMenu } from '../rewind/rewind';
+import { useQuery } from '@tanstack/react-query';
+import { extrasQuery } from '../../api/extras';
 import { EaselCard } from './easel-card';
+import { FindingsCard } from './findings-card';
 import { Files, Page, Widget } from './log-cards';
 import { Markdown } from './markdown';
 import { Pictures } from './pictures';
@@ -21,10 +24,18 @@ export type LogState = 'run' | 'wait' | 'idle';
 const State = createContext<LogState>('run'), Session = createContext('');
 const WidgetPrompt = createContext<((text: string) => void) | undefined>(undefined);
 
+/** Delivered or read, for a message sent to another session, as Claude Desktop shows it. */
+function Receipt({ tool }: { tool: string }) {
+  const t = useT(), id = useContext(Session), r = useQuery({ ...extrasQuery(id), enabled: !!id, staleTime: 10000 }).data?.receipts?.find(x => x.toolUseId === tool);
+  if (!r) return null;
+  return <span className="dim">{r.readAt ? t('receipt.read') : r.delivery === 'delivered' ? t('receipt.delivered') : t('receipt.sent')}</span>;
+}
+const sendsToSession = /(^|__)ccd_session_mgmt__send_message$|^SendMessage$/;
+
 function StepRow({ s }: { s: Step }) {
   const t = useT(), [open, setOpen] = useState(false), id = useContext(Session), state = useContext(State), now = !s.done && !s.stopped && state === 'run';
   const label = s.done && !toolKind(s.tool) ? stepVerb(s, t) ?? toolName(s.tool, t) : toolName(s.tool, t, now);
-  const line = <>{now ? <Spark /> : <i />}<b>{s.done || now ? label : state === 'wait' ? t('live.waiting') : t('log.unfinished')}</b><span className="mono one">{s.meta}</span>{s.error && <span className="dim">{t('log.failed')}</span>}</>;
+  const line = <>{now ? <Spark /> : <i />}<b>{s.done || now ? label : state === 'wait' ? t('live.waiting') : t('log.unfinished')}</b><span className="mono one">{s.meta}</span>{s.error ? <span className="dim">{t('log.failed')}</span> : s.done && s.id && sendsToSession.test(s.tool) && <Receipt tool={s.id} />}</>;
   if (!s.output && !(s.id && id)) return <div className={s.done || now ? 'st' : 'st no'}>{line}</div>;
   return (
     <>
@@ -65,6 +76,7 @@ const One = memo(({ b }: { b: Block }) => {
     case 'widget': return <Widget b={b} id={id} onPrompt={onWidgetPrompt} />;
     case 'page': return <Page b={b} id={id} />;
     case 'chart': return <EaselCard b={b} />;
+    case 'findings': return <FindingsCard b={b} />;
     case 'answered': return b.dismissed ? <div className="nt">{t('log.dismissed')}</div> : <div className="pr"><div>{b.pairs.map(p => <div key={p.q}><span className="dim">{p.q}</span>{'\n'}{p.a}</div>)}</div></div>;
   }
 }, (a, b) => a.b.key === b.b.key && JSON.stringify(a.b) === JSON.stringify(b.b));

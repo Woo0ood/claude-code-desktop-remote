@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -25,6 +26,8 @@ type LiveRow struct {
 	Ask        **string                  `json:"ask,omitempty"`
 	OnComputer bool                      `json:"onComputer,omitempty"`
 	Offer      *liveOffer                `json:"offer,omitempty"`
+	// Dialog is one of Claude Code's own questions in the session (see read_pending.js): its kind, id and contents.
+	Dialog json.RawMessage `json:"dialog,omitempty"`
 }
 
 // liveOffer is Claude asking whether a task should start in its own session (start_session "offer").
@@ -60,6 +63,7 @@ type pendingTool struct {
 	OnlyOnCard  bool
 	Other       bool
 	Offer       bool
+	Dialog      bool
 	Suggestions []struct {
 		Type, Behavior string
 		Rules          []struct{ ToolName, RuleContent string }
@@ -119,6 +123,9 @@ func directQuestion(asks []pendingTool) *sessions.PendingQuestion {
 	return &sessions.PendingQuestion{ID: asks[0].RequestID, Direct: true, Questions: input.Questions}
 }
 
+// idleAskChecks is how many of the latest idle sessions the live read checks for an open question.
+const idleAskChecks = 8
+
 func (a *ReadAPI) live(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	view, err := a.sessionView(ctx)
@@ -138,11 +145,29 @@ func (a *ReadAPI) live(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	ids := make([]string, 0, len(want))
+	ids := make([]string, 0, len(want)+idleAskChecks)
 	for _, row := range want {
 		ids = append(ids, row.ID)
 	}
+	// A folder to trust can wait on a session whose turn has ended, and Desktop's sidebar does not flag it,
+	// so the latest idle sessions are checked too. They get a row only when one of those questions is open.
+	idle := make([]SlimSession, 0, len(view))
+	for _, row := range view {
+		if !row.Archived && !row.Running && !row.Awaiting {
+			idle = append(idle, row)
+		}
+	}
+	slices.SortStableFunc(idle, func(x, y SlimSession) int { return cmp.Compare(y.At, x.At) })
+	idle = idle[:min(len(idle), idleAskChecks)]
+	for _, row := range idle {
+		ids = append(ids, row.ID)
+	}
 	pending := a.pendingAsks(ctx, ids)
+	for _, row := range idle {
+		if asks := pending[row.ID]; len(asks) > 0 && (asks[0].Dialog || asks[0].Offer) {
+			want = append(want, row)
+		}
+	}
 	rows := make(map[string]LiveRow, len(want))
 	for _, row := range want {
 		session, found, err := a.sessions.Get(ctx, row.ID)
@@ -218,6 +243,8 @@ func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.Co
 		switch {
 		case req.ToolName == "AskUserQuestion":
 			row.Phase, row.Question = "question", directQuestion(asks)
+		case req.Dialog:
+			row.Phase, row.Dialog = "dialog", req.Input
 		case req.Offer:
 			row.Phase, row.Offer = "offer", &liveOffer{TaskID: req.RequestID, Title: offerTitle(req.Input)}
 		case req.Other:

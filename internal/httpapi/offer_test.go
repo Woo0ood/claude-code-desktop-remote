@@ -15,3 +15,23 @@ func TestLiveRowShowsSessionOffer(t *testing.T) {
 		t.Fatalf("offer row also reports another prompt: %+v", row)
 	}
 }
+
+func TestLiveRowShowsClaudeCodeDialog(t *testing.T) {
+	input := json.RawMessage(`{"kind":"trust","id":"move_1","directory":"/tmp/x","sources":[]}`)
+	row := makeLiveRow(SlimSession{Running: true}, nil, nil, nil, []pendingTool{{RequestID: "move_1", Dialog: true, Input: input}})
+	if row.Phase != "dialog" || string(row.Dialog) != string(input) || row.OnComputer {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+func TestDialogChoicesMatchDesktop(t *testing.T) {
+	for kind, want := range map[string][]string{"refusal": {"retry_fallback", "edit_prompt"}, "autoMode": {"continue", "interrupt"}, "trust": {"trust", "decline"}} {
+		got := dialogChoices[kind]
+		if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+			t.Fatalf("%s choices = %v", kind, got)
+		}
+	}
+	if dialogNotice(json.RawMessage(`{"kind":"refusal","fallbackModel":"claude-sonnet-5-5"}`)) == "" {
+		t.Fatal("refusal dialog has no notice")
+	}
+}

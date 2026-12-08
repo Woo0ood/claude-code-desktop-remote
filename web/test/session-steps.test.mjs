@@ -55,3 +55,16 @@ test('idle CLI preserves failure results and answered tools', () => {
   assert.equal(display[0].output, 'exit 1');
   assert.ok(display.every(step => step.done && !step.stopped));
 });
+
+test('a code review report becomes a findings card, and a clipped one stays a step', () => {
+  const report = (input) => [turn('review this'), { role: 'assistant', ts: null, tools: [{ id: 'r1', name: 'ReportFindings', input, done: true }] }];
+  const input = JSON.stringify({ findings: [{ file: 'a.go', line: 3, summary: 'wrong total', severity: 'important', failure_scenario: 'two items' }, { file: 'b.ts', summary: 'typo' }] });
+  const card = toBlocks(report(input)).find(block => block.k === 'findings');
+  assert.deepEqual(card?.findings, [
+    { file: 'a.go', line: 3, summary: 'wrong total', severity: 'important', scenario: 'two items' },
+    { file: 'b.ts', summary: 'typo' },
+  ]);
+  const clipped = toBlocks(report(input.slice(0, 40)));
+  assert.equal(clipped.some(block => block.k === 'findings'), false);
+  assert.equal(clipped.flatMap(block => block.k === 'steps' ? block.steps : []).some(step => step.tool === 'ReportFindings'), true);
+});
