@@ -20,7 +20,9 @@ export function groupSessions(list: SlimSession[], live: Record<string, LiveRow>
 export type Project = { key: string; name: string; rows: Row[] };
 export const byActivity = (a: Row, b: Row): number => b.at - a.at || (a.id < b.id ? -1 : Number(a.id > b.id));
 
-/** Newest project and session first. Scratch and sessions without a project come last. */
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** Projects A to Z, as Claude Desktop lists them, so they hold still while sessions work; newest session first within each. Scratch and sessions without a project come last. */
 export function byProject(rows: Row[], none: string): Project[] {
   const projects = new Map<string, Project>();
   for (const row of rows) {
@@ -42,7 +44,7 @@ export function byProject(rows: Row[], none: string): Project[] {
     if ((names.get(project.name) ?? 0) > 1) project.name = project.key;
     project.rows.sort(byActivity);
   }
-  const ordered = [...projects.values()].sort((a, b) => byActivity(a.rows[0]!, b.rows[0]!));
+  const ordered = [...projects.values()].sort((a, b) => byName.compare(a.name, b.name) || (a.key < b.key ? -1 : Number(a.key > b.key)));
   if (scratch) ordered.push({ ...scratch, rows: scratch.rows.sort(byActivity) });
   return ordered;
 }
