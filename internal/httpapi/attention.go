@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,15 +23,23 @@ const (
 	attentionPeekLimit  = 4
 	doneFreshness       = 10 * time.Minute
 	doneRetention       = 7 * 24 * time.Hour
-	doneBurstWindow     = time.Minute
+	// attentionPollInterval keeps notices close to the turn's end whether or not a client is open, as Claude
+	// Desktop's are: the snapshot they come from refreshes every second.
+	attentionPollInterval = time.Second
 	// doneSettle is how long a finished turn must stay finished before it is announced: Claude often picks a
 	// turn up again by itself (a background task ended, a queued message), and that turn was not over.
-	doneSettle     = 5 * time.Second
+	doneSettle = 2 * time.Second
+	// summaryWait is how long Claude Desktop waits for Claude Code's summary of a finished turn before it
+	// announces the turn without one.
+	summaryWait    = 5 * time.Second
 	pushQueueLimit = 256
 )
 
 var apiSessionTitle = regexp.MustCompile(`^\s*API\s*[:·]`)
 
+// attentionAlert is one notice. Kind is done, awaiting, question, approval or device-paired. Title and Body are
+// the notice in English as Claude Desktop words it; Detail, Session and Approval are its parts, so the client
+// can show it in the reader's language.
 type attentionAlert struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
@@ -40,54 +47,27 @@ type attentionAlert struct {
 	Body  string `json:"body"`
 	Tag   string `json:"tag"`
 	URL   string `json:"url"`
+	// Detail is what Claude wrote: its summary of the turn, what it needs from you, or its question. Empty
+	// when it wrote nothing, and the notice says so in stock words.
+	Detail   string          `json:"detail,omitempty"`
+	Session  string          `json:"session,omitempty"`
+	Approval *approvalNotice `json:"approval,omitempty"`
 }
 
 type attentionPush struct {
 	attentionAlert
-	Renotify           bool               `json:"renotify"`
-	RequireInteraction bool               `json:"requireInteraction,omitempty"`
-	Actions            *[]attentionAction `json:"actions,omitempty"`
-	Risk               *string            `json:"risk"`
+	Renotify           bool `json:"renotify"`
+	RequireInteraction bool `json:"requireInteraction,omitempty"`
+	// Silent: as in Claude Desktop, a finished turn is a quiet notice; one that needs you makes a sound.
+	Silent  bool               `json:"silent,omitempty"`
+	Actions *[]attentionAction `json:"actions,omitempty"`
+	Risk    *string            `json:"risk"`
 }
 
 type attentionAction struct {
 	Action string `json:"action"`
 	Title  string `json:"title"`
 	Raw    string `json:"raw"`
-}
-
-type attentionBurst struct {
-	tag    string
-	last   time.Time
-	ids    map[string]bool
-	titles []string
-}
-
-// coalesce merges notices of different sessions finishing within a minute into one. A session's own notices
-// keep its tag, so a newer one replaces the older instead of piling up.
-func (b *attentionBurst) coalesce(alert attentionAlert, now time.Time) attentionPush {
-	if b.tag == "" || now.Sub(b.last) > doneBurstWindow {
-		*b = attentionBurst{tag: fmt.Sprintf("done-%d", now.UnixMilli()), ids: make(map[string]bool)}
-	}
-	b.last = now
-	if !b.ids[alert.ID] {
-		b.ids[alert.ID] = true
-		if len(b.titles) == 4 {
-			b.titles = b.titles[1:]
-		}
-		b.titles = append(b.titles, prefixText(alert.Title, 40))
-	}
-	if len(b.ids) == 1 {
-		return attentionPush{attentionAlert: alert, Renotify: true}
-	}
-	alert.Tag = b.tag
-	alert.Title = fmt.Sprintf("%d sessions finished", len(b.ids))
-	alert.Body = strings.Join(b.titles, " · ")
-	if len(b.ids) > len(b.titles) {
-		alert.Body = "… " + alert.Body
-	}
-	alert.URL = "/"
-	return attentionPush{attentionAlert: alert, Renotify: true}
 }
 
 type attentionObservation struct {
@@ -113,6 +93,7 @@ type attentionPeek struct {
 	ask          *attentionAsk
 	permission   Permission
 	transcriptID string
+	question     string
 }
 
 type attentionMonitor struct {
@@ -126,11 +107,11 @@ type attentionMonitor struct {
 	workers  sync.WaitGroup
 
 	queue chan any
-	burst attentionBurst
 	// announced is the last turn summary announced (or passed over) per session.
 	announced map[string]string
-	// settling: a finished turn waits out doneSettle; poll at the stream rate until it is announced.
-	settling bool
+	// summarized: sessions seen with a turn summary. As in Claude Desktop, a turn of theirs that ends without
+	// one is announced as finished; one from a Claude that never writes them, as waiting for you.
+	summarized map[string]bool
 }
 
 // SetAttention supplies the shared Phase 1 read state and the read-only
@@ -148,16 +129,14 @@ func (p *PushAPI) Run(ctx context.Context) {
 	m := attentionMonitor{
 		push: p, read: p.attentionRead, peek: p.peekPermission,
 		results: make(chan attentionPeek, attentionPeekLimit), queue: make(chan any, pushQueueLimit),
-		announced: make(map[string]string),
+		announced: make(map[string]string), summarized: make(map[string]bool),
 	}
 	m.workers.Go(func() { m.deliver(ctx) })
 	defer m.workers.Wait()
 
-	lastPoll := time.Now()
-	m.poll(ctx, lastPoll)
-	// A short timer also notices a newly attached client during the quiet
-	// interval without adding another consumer to the stream poller's wake channel.
-	ticker := time.NewTicker(streamPollInterval)
+	m.poll(ctx, time.Now())
+	// Poll at the snapshot's own rate, client or no client: a phone in a pocket has no page open.
+	ticker := time.NewTicker(attentionPollInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -166,14 +145,7 @@ func (p *PushAPI) Run(ctx context.Context) {
 		case result := <-m.results:
 			m.finishPeek(result)
 		case now := <-ticker.C:
-			hub := &m.read.streams
-			hub.mu.Lock()
-			hasClients := len(hub.subs) > 0
-			hub.mu.Unlock()
-			if hasClients || m.settling || now.Sub(lastPoll) >= streamPingInterval {
-				lastPoll = now
-				m.poll(ctx, now)
-			}
+			m.poll(ctx, now)
 		}
 	}
 }
@@ -209,13 +181,17 @@ func (m *attentionMonitor) poll(ctx context.Context, now time.Time) {
 		prior := m.last[row.ID]
 		state := attentionObservation{row: row, running: dot.Running}
 		seen := !dot.Running && m.read.turnSeen(row)
-		// Settled: finished, and seen so already on an earlier poll (see doneSettle).
-		settled := func() bool {
+		sum := dot.Summary
+		if sum != nil {
+			m.summarized[row.ID] = true
+		}
+		// idleFor: how long the session has been finished, counted from the first poll that saw it so.
+		idleFor := func() time.Duration {
 			state.idleSince = prior.idleSince
 			if state.idleSince.IsZero() || prior.running {
 				state.idleSince = now
 			}
-			return now.Sub(state.idleSince) >= doneSettle
+			return now.Sub(state.idleSince)
 		}
 		// Fresh: the transcript moved since the last notice, recently (a restart does not announce old turns).
 		fresh := func() bool {
@@ -227,22 +203,23 @@ func (m *attentionMonitor) poll(ctx context.Context, now time.Time) {
 			}
 			return false
 		}
-		switch sum := dot.Summary; {
+		switch {
 		case dot.Awaiting && !seen:
 			state.ask = prior.ask
 			if state.ask == nil {
 				state.ask = &attentionAsk{announce: m.warmed}
 			}
-		case sum != nil:
+		case dot.Running:
+		case sum != nil && sum.Turn != m.announced[row.ID]:
 			// As Claude Desktop does: one notice per finished turn, from Claude Code's summary of it.
-			if dot.Running || sum.Turn == m.announced[row.ID] {
-				break
-			}
-			if !m.warmed || seen {
+			state.done = true
+			if !m.warmed || seen || prior.done && prior.row.TurnMark == row.TurnMark {
+				// The same turn went out without its summary, which came late. Desktop does not announce it twice.
 				m.announced[row.ID] = sum.Turn
 				break
 			}
-			if !settled() {
+			if idleFor() < doneSettle {
+				state.done = false
 				break
 			}
 			m.announced[row.ID] = sum.Turn
@@ -253,23 +230,25 @@ func (m *attentionMonitor) poll(ctx context.Context, now time.Time) {
 			if m.push.attentionEnabled(kind) && fresh() {
 				done = append(done, summaryAlert(row, sum, kind))
 			}
-		case dot.Unread && !seen || prior.running && !dot.Running || !prior.idleSince.IsZero() && !dot.Running:
-			// A Claude that writes no turn summary: the same, from the session going idle.
-			if prior.done {
+		case dot.Unread && !seen || prior.running || !prior.idleSince.IsZero():
+			// The turn ended and its summary has not come (yet).
+			if prior.done || !m.warmed || seen {
 				state.done = true
 				break
 			}
-			if !m.warmed {
-				state.done = true
-				break
-			}
-			if !settled() {
+			if idleFor() < summaryWait {
 				break
 			}
 			state.done = true
-			if m.push.attentionEnabled("done") && fresh() {
-				done = append(done, sessionAlert(row, "done"))
+			kind := "done"
+			if !m.summarized[row.ID] {
+				kind = "awaiting"
 			}
+			if m.push.attentionEnabled(kind) && fresh() {
+				done = append(done, sessionAlert(row, kind))
+			}
+		default:
+			state.done = prior.done
 		}
 		next[row.ID] = state
 	}
@@ -277,15 +256,10 @@ func (m *attentionMonitor) poll(ctx context.Context, now time.Time) {
 		return
 	}
 	m.last, m.warmed = next, true
-	m.settling = false
-	for _, state := range next {
-		if !state.idleSince.IsZero() && !state.done {
-			m.settling = true
-		}
-	}
 	if m.push.saveDoneStamps(now, stamps) {
 		for _, alert := range done {
-			m.emit(alert, m.burst.coalesce(alert, now))
+			// Each session its own notice, as in Claude Desktop; a newer one for the same session replaces it.
+			m.emit(alert, attentionPush{attentionAlert: alert, Renotify: true, Silent: alert.Kind == "done"})
 		}
 	} else {
 		for _, alert := range done {
@@ -317,7 +291,7 @@ func (m *attentionMonitor) startPeeks(ctx context.Context, now time.Time) {
 			// A new ask can still get its basic notice while the read slots are busy.
 			if ask.announce {
 				ask.announce = false
-				m.emitAwaiting(row, Permission{})
+				m.emitAwaiting(row, Permission{}, "")
 			}
 			continue
 		}
@@ -336,11 +310,15 @@ func (m *attentionMonitor) startPeeks(ctx context.Context, now time.Time) {
 				if err == nil && ctxPeek.Err() == nil && permission.Here == row.ID {
 					result.permission = permission
 					result.transcriptID = permission.transcriptID
+					result.question = permission.question
 				}
 			}
 			if result.permission.promptID == "" && ctxPeek.Err() == nil {
 				if question := m.read.sessions.PendingQuestionContext(ctxPeek, row); question != nil {
 					result.transcriptID = question.ID
+					if len(question.Questions) != 0 {
+						result.question = question.Questions[0].Question
+					}
 				} else if calls := m.read.openCalls(ctxPeek, row); len(calls) != 0 {
 					result.transcriptID = calls[len(calls)-1].ID
 				}
@@ -374,7 +352,7 @@ func (m *attentionMonitor) finishPeek(result attentionPeek) {
 		}
 	}
 	if ask.announce || changed {
-		m.emitAwaiting(state.row, result.permission)
+		m.emitAwaiting(state.row, result.permission, result.question)
 	}
 	ask.announce = false
 	ask.promptID = cmp.Or(id, ask.promptID)
@@ -386,49 +364,65 @@ func summaryNeedsYou(sum *desktop.TurnSummary) bool {
 	return sum.Category == "blocked" || sum.Category == "need_input" || sum.Category == "failed"
 }
 
-// summaryAlert says what Claude wrote about the turn: what it needs from the user, or how it went.
+// summaryAlert is Claude Desktop's turn-end notice: the session's title over what Claude wrote about the turn,
+// or what it needs from you when it does.
 func summaryAlert(row sessions.Session, sum *desktop.TurnSummary, kind string) attentionAlert {
 	alert := sessionAlert(row, kind)
-	text := sum.Detail
-	if kind == "awaiting" && strings.TrimSpace(sum.Action) != "" {
-		text = sum.Action
+	detail := ""
+	if kind == "awaiting" {
+		detail = noticeProse(sum.Action, noticeLimit)
 	}
-	if text = singleLine(text); text != "" {
-		alert.Body = prefixText(text, 180)
+	if detail == "" {
+		detail = noticeProse(sum.Detail, noticeLimit)
+	}
+	if detail != "" {
+		alert.Detail, alert.Body = detail, detail
 	}
 	return alert
 }
 
+// sessionAlert is a session's notice in Claude Desktop's stock words, for when Claude wrote none.
 func sessionAlert(row sessions.Session, kind string) attentionAlert {
-	body := "Finished"
-	if kind == "awaiting" {
-		body = "Needs your input"
-	}
-	if row.CWD != "" {
-		body += " · " + filepath.Base(row.CWD)
+	body := noticeDone
+	switch kind {
+	case "awaiting":
+		body = noticeAwaiting
+	case "question":
+		body = noticeQuestion
 	}
 	return attentionAlert{
-		ID: row.ID, Kind: kind, Title: prefixText(cmp.Or(row.Title, row.ID), 80),
-		Body: body, Tag: "sess-" + row.ID, URL: "/?s=" + strings.ReplaceAll(url.QueryEscape(row.ID), "+", "%20"),
+		ID: row.ID, Kind: kind, Title: noticeTitle(row.Title), Body: body,
+		Tag: "sess-" + row.ID, URL: "/?s=" + strings.ReplaceAll(url.QueryEscape(row.ID), "+", "%20"),
 	}
 }
 
-func (m *attentionMonitor) emitAwaiting(row sessions.Session, permission Permission) {
+func (m *attentionMonitor) emitAwaiting(row sessions.Session, permission Permission, question string) {
 	if !m.push.attentionEnabled("awaiting") {
 		return
 	}
-	alert := sessionAlert(row, "awaiting")
-	if permission.Present {
-		payload := approvalAlert(alert, permission)
-		m.emit(payload.attentionAlert, payload)
-		return
+	var payload attentionPush
+	question = cmp.Or(question, permission.question)
+	switch {
+	case permission.Present:
+		payload = approvalAlert(row, permission)
+	case permission.asksQuestion || question != "":
+		// Claude Desktop shows the question itself.
+		alert := sessionAlert(row, "question")
+		if detail := noticeLine(question, noticeLimit); detail != "" {
+			alert.Detail, alert.Body = detail, detail
+		}
+		alert.Tag = "question-" + row.ID
+		payload = attentionPush{attentionAlert: alert, Renotify: true}
+	default:
+		payload = attentionPush{attentionAlert: sessionAlert(row, "awaiting"), Renotify: true}
 	}
-	m.emit(alert, alert)
+	m.emit(payload.attentionAlert, payload)
 }
 
-func approvalAlert(alert attentionAlert, permission Permission) attentionPush {
-	request := singleLine(permission.Request)
-	riskText := request
+// approvalAlert is Claude Desktop's approval notice: the project as the title, "Allow Claude to run …?", and
+// the session it is for.
+func approvalAlert(row sessions.Session, permission Permission) attentionPush {
+	riskText := singleLine(permission.Request)
 	for _, option := range permission.Options {
 		riskText += " " + option.Label
 	}
@@ -445,13 +439,23 @@ func approvalAlert(alert attentionAlert, permission Permission) attentionPush {
 			}
 		}
 	}
-	alert.Kind = "approval"
-	alert.Title = "Approval needed · " + prefixText(alert.Title, 60)
-	alert.Body = prefixText(request, 260)
-	if risk != nil {
-		alert.Body += fmt.Sprintf(" · %q: open Claude Code Desktop Remote to read it all and answer", *risk)
+	notice := permission.notice
+	if notice.Body == "" {
+		target := noticeLine(permission.Request, noticeTargetLimit)
+		notice = approvalNotice{Target: target, Body: "Allow Claude to continue" + suffix(": ", target) + "?"}
 	}
-	alert.Tag = "approval-" + alert.ID
+	alert := sessionAlert(row, "approval")
+	alert.Title = noticeProject(row.CWD)
+	alert.Session = noticeLine(row.Title, noticeLimit)
+	alert.Approval = &notice
+	alert.Body = notice.Body
+	if risk != nil {
+		alert.Body += fmt.Sprintf(" It contains %q: open Claude Code Desktop Remote to read it all before you answer.", *risk)
+	}
+	if alert.Session != "" {
+		alert.Body += "\n" + alert.Session
+	}
+	alert.Tag = "approval-" + row.ID
 	return attentionPush{attentionAlert: alert, Renotify: true, RequireInteraction: true, Actions: &actions, Risk: risk}
 }
 

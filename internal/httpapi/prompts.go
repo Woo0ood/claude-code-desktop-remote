@@ -49,6 +49,10 @@ type Permission struct {
 
 	promptID     string
 	transcriptID string
+	// For notices: what an approval asks in Claude Desktop's words, or the question Claude asks.
+	notice       approvalNotice
+	asksQuestion bool
+	question     string
 }
 
 type PermissionOption struct {
@@ -153,11 +157,18 @@ func (a *PromptAPI) PeekPermission(ctx context.Context, id string) (Permission, 
 	}
 	permission := Permission{Here: id, promptID: req.RequestID, transcriptID: req.CLIToolUseID}
 	if req.ToolName == "AskUserQuestion" {
+		var input struct{ Questions []struct{ Question string } }
+		_ = json.Unmarshal(req.Input, &input)
+		permission.asksQuestion = true
+		if len(input.Questions) != 0 {
+			permission.question = input.Questions[0].Question
+		}
 		return permission, nil
 	}
 
 	card := describeApproval(req.ToolName, req.Input, req.OnlyOnCard)
 	permission.Present, permission.Request = true, card.Text
+	permission.notice = describeApprovalNotice(req.ToolName, req.Input)
 	if *card.Allow {
 		if card.Kind == "plan" {
 			permission.Options = append(permission.Options,

@@ -1,4 +1,38 @@
 {
- "zh-CN": { "awaiting": "在等你处理", "done": "做完了", "approval": "在等你授权", "update": "有新消息", "test": "这是一条测试通知" },
- "en": { "awaiting": "Needs you", "done": "Finished", "approval": "Waiting for your approval", "update": "Something new", "test": "Test notification" }
+ "zh-CN": {
+  "done": "Claude 完成了任务",
+  "awaiting": "Claude 在等你回复",
+  "question": "Claude 有问题要问你",
+  "update": "有新消息",
+  "test": "这是一条测试通知",
+  "paired": "新设备已配对",
+  "allowVerb": "允许 Claude {verb} {target}？",
+  "verbs": { "run": "运行", "read": "读取", "write": "写入", "edit": "编辑", "search": "搜索", "run task": "运行任务", "fetch": "访问" },
+  "allowUse": "允许 Claude 使用{tool}？",
+  "allowUseOn": "允许 Claude 使用{tool}：{target}？",
+  "connectorTool": "“{server}”的“{tool}”",
+  "allowPlan": "允许 Claude 按这个计划继续：{target}？",
+  "leavePlan": "允许 Claude 退出计划模式？",
+  "allow": "允许 Claude 继续？",
+  "allowOn": "允许 Claude 继续：{target}？",
+  "risk": "其中有“{risk}”，打开看完整内容再决定。"
+ },
+ "en": {
+  "done": "Claude finished a task",
+  "awaiting": "Claude is waiting for your input",
+  "question": "Claude is asking you a question",
+  "update": "Something new",
+  "test": "Test notification",
+  "paired": "New device paired",
+  "allowVerb": "Allow Claude to {verb} {target}?",
+  "verbs": { "run": "run", "read": "read", "write": "write", "edit": "edit", "search": "search", "run task": "run task", "fetch": "fetch" },
+  "allowUse": "Allow Claude to use {tool}?",
+  "allowUseOn": "Allow Claude to use {tool}: {target}?",
+  "connectorTool": "“{tool}” from “{server}”",
+  "allowPlan": "Allow Claude to proceed with this plan: {target}?",
+  "leavePlan": "Allow Claude to leave plan mode?",
+  "allow": "Allow Claude to continue?",
+  "allowOn": "Allow Claude to continue: {target}?",
+  "risk": "It contains “{risk}”: open it to read it all before you answer."
+ }
 }

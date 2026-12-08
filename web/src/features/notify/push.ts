@@ -129,3 +129,14 @@ export async function updatePush(action: 'open' | 'on' | 'off', key?: string) {
     pushState.setState({ busy: false });
   }
 }
+
+/** As Claude Desktop does when you go to a session: its turn-end and question notices go, and its approval
+ * notice once nothing waits for approval. */
+export function closeSessionNotices(id: string, approvalOpen: boolean) {
+  if (!navigator.serviceWorker) return;
+  const tags = [`sess-${id}`, `question-${id}`, ...approvalOpen ? [] : [`approval-${id}`]];
+  void navigator.serviceWorker.getRegistration()
+    .then(reg => Promise.all(tags.map(tag => reg?.getNotifications({ tag }))))
+    .then(lists => lists.flat().forEach(n => n?.close()))
+    .catch(() => {});
+}

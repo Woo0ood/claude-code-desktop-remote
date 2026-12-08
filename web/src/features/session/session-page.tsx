@@ -28,6 +28,7 @@ import { Spark } from '../../ui/spark';
 import { toast } from '../../ui/toast';
 import { modeSubtitle } from '../commands/permission-mode';
 import { useStop } from '../controls/stop';
+import { closeSessionNotices } from '../notify/push';
 import { useExtras } from '../../api/extras';
 import { Chips } from './chips';
 import { Banner } from '../connection/banner';
@@ -73,6 +74,15 @@ function useSeen(s: SlimSession | null, live: LiveRow | null, liveKnown: boolean
     return () => clearTimeout(i);
   }, [due, id, q]);
 }
+/** Looking at a session clears its notices on this device, as Claude Desktop does for the session in front. */
+function useNoticesSeen(id: string, approvalOpen: boolean) {
+  useEffect(() => {
+    const clear = () => { if (!document.hidden) closeSessionNotices(id, approvalOpen); };
+    clear();
+    document.addEventListener('visibilitychange', clear);
+    return () => document.removeEventListener('visibilitychange', clear);
+  }, [id, approvalOpen]);
+}
 const NONE: Message[] = [];
 export type DeckProps = { session: SlimSession; live: LiveRow; pcIdle: boolean; focusInput: () => void };
 
@@ -108,6 +118,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
     input.current?.focus();
   }, [id]);
   useSeen(s, live, !!live && !asked);
+  useNoticesSeen(id, !!live?.approval);
   const dock = useRef<HTMLDivElement>(null), tall = useRef(0), shape = live?.question?.id ?? live?.approval?.toolId ?? (s?.running ? 'run' : 'idle');
   const dockRef = useCallback((el: HTMLDivElement | null) => { dock.current = el; return keepDock(el); }, []);
   useLayoutEffect(() => { morph(dock.current, tall.current); }, [shape]);
