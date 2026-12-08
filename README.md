@@ -7,7 +7,7 @@
 <p align="center">
   <b>Plain Claude Code, anywhere.</b><br>
   Keep Claude Code working on a machine and network you trust, and drive it from a phone or any computer's browser<br>
-  in a Claude Desktop-like interface, whether it runs on a subscription, an API key, a relay or a self-hosted model.
+  in a Claude Desktop-like interface, whatever Claude Code runs on: a subscription, an API key, a relay or a self-hosted model.
 </p>
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
@@ -37,7 +37,7 @@ Either way it serves two web pages:
 - **the client**, a web app (installable as a PWA) you pair with your phone, tablet or another computer;
 - **the control page**, a local page on that machine for pairing devices, settings and logs.
 
-One binary, one web page, no app to install and no cloud service in between. `ccdr` adds nothing of its own on top of
+All it takes is one program and a browser. `ccdr` adds nothing of its own on top of
 Claude Code: no other agents, no workflow orchestration, no workbench, and no features Claude Desktop does not have.
 Less is more: what you get is Claude Code, shown the way Claude Desktop shows it, wherever you are. The only outside
 service `ccdr` talks to is your browser's push service, for notifications.
@@ -46,7 +46,7 @@ service `ccdr` talks to is your browser's push service, for notifications.
 
 ## Why ccdr
 
-- **I leave my desk to eat, take a poop, go shopping or on a date, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction. At a wedding, before a skydive or between waves, Claude keeps working until you are back at your desk.
+- **The moment I leave my desk to eat, take a poop, go shopping or go on a date, Claude needs me to click Allow.** Now you tap Allow on your phone, answer its question or send the next instruction. The same goes at a wedding, before a skydive or between waves: Claude keeps working until you are back.
 - **Claude Code stays where you trust it.** Run it on a machine and network you trust: the Mac at home, a dev box on the company network, your own server. Projects, secrets and the Claude sign-in stay on that machine, and a paired device can only drive Claude sessions; it never gets a shell there.
 - **Any model, any way in.** A Claude subscription, an API key, a relay, a company LLM gateway, third-party or self-hosted models: if Claude Code works on that machine, ccdr works with it. It also works where the official Remote Control does not, for example when your company does not allow it or you do not sign in with a claude.ai subscription. See the [FAQ](#faq).
 - **Plain Claude Code, nothing added.** Your projects, settings, `CLAUDE.md`, skills, MCP servers and permissions stay as they are, with the same models and slash commands. In Desktop mode it is the live session in the app, so approvals and questions it is waiting on can be answered directly. In CLI mode Claude Code runs the way the desktop app runs it.

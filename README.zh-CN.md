@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 - **客户端**：在手机、平板或另一台电脑上配对使用的网页应用，可以安装成 PWA；
 - **控制页**：只能在这台机器上打开的本地页面，用来配对设备、修改设置、查看日志。
 
-一个可执行文件，一个网页，不用装 App，不经过任何云服务。`ccdr` 不在 Claude Code 上面加任何自己的东西：不调用别的 agent，不编排工作流，不做工作台，也不加 Claude Desktop 没有的功能。少即是多，你用到的就是 Claude Code 本身，只是在哪儿都能用 Claude Desktop 那样的界面打开。它唯一对接的外部服务是浏览器的推送服务，用来发通知。
+只需要一个可执行文件和一个浏览器。`ccdr` 不在 Claude Code 上面加任何自己的东西：不调用别的 agent，不编排工作流，不做工作台，也不加 Claude Desktop 没有的功能。少即是多，你用到的就是 Claude Code 本身，只是在哪儿都能用 Claude Desktop 那样的界面打开。它唯一对接的外部服务是浏览器的推送服务，用来发通知。
 
 > Claude Code Desktop Remote 是独立项目，并非 Anthropic 出品，也不受其认可或支持。
 
