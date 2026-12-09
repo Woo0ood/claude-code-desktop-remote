@@ -7,30 +7,47 @@ body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(-
 main{width:100%;max-width:420px;box-sizing:border-box;padding:32px 24px}h1{font-size:26px;line-height:1.3;margin:0 0 12px;letter-spacing:-.01em}p,ol{color:var(--dim);margin:0 0 22px}ol{padding-left:20px}li{margin:6px 0}
 label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--up);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;margin:0 0 12px}
 button{width:100%;min-height:52px;border:0;border-radius:12px;background:var(--pri);color:var(--onp);font:inherit;font-weight:600;cursor:pointer}a{color:inherit}
-:focus-visible{outline:2px solid #d9683c;outline-offset:2px}</style></head><body><main>
+:focus-visible{outline:2px solid #d9683c;outline-offset:2px}
+.mode{position:absolute;opacity:0;pointer-events:none}.seg{display:flex;gap:2px;padding:3px;margin:0 0 22px;background:var(--up);border:1px solid var(--hair);border-radius:12px}.seg label{flex:1;margin:0;padding:8px 0;text-align:center;font-weight:500;color:var(--dim);border-radius:9px;cursor:pointer}
+#m-code:checked~.seg label[for=m-code],#m-pass:checked~.seg label[for=m-pass]{background:var(--bg);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}#m-code:focus-visible~.seg label[for=m-code],#m-pass:focus-visible~.seg label[for=m-pass]{outline:2px solid #d9683c;outline-offset:1px}
+#m-pass:checked~.by-code,#m-code:checked~.by-pass{display:none}
+.err{color:#c4372b;margin:-4px 0 12px;font-size:15px}@media(prefers-color-scheme:dark){.err{color:#ff7b6e}}input[aria-invalid=true]{border-color:#c4372b}
+.pw{position:relative}.pw input{padding-right:52px}.eye{position:absolute;top:1px;bottom:13px;right:1px;width:46px;min-height:0;height:auto;border-radius:0 11px 11px 0;background:none;color:var(--dim);display:grid;place-items:center}.eye svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.eye>span{position:absolute}.eye .s{display:none}.eye[aria-pressed=true] .s{display:inline}.eye[hidden]{display:none}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style></head><body><main>
 {{if eq .Kind "unpaired"}}{{template "unpaired" .}}
-{{else if or (eq .Kind "confirm") (eq .Kind "password") (eq .Kind "password-failed")}}{{template "confirm" .}}
+{{else if eq .Kind "confirm"}}{{template "confirm" .}}
 {{else if or (eq .Kind "locked") (eq .Kind "password-locked")}}{{template "locked" .}}
 {{else}}{{template "failed" .}}{{end}}
 </main></body></html>
 {{- end}}
 
 {{define "unpaired" -}}
-<h1><span class="zh" lang="zh-CN">把这台手机连到你的电脑</span><span class="en" lang="en">Connect this phone to your computer</span></h1>
+<h1><span class="zh" lang="zh-CN">把这台设备连到你的电脑</span><span class="en" lang="en">Connect this device to your computer</span></h1>
+{{if .PasswordOn}}<input type="radio" name="mode" id="m-code" class="mode"{{if ne .Mode "password"}} checked{{end}}><input type="radio" name="mode" id="m-pass" class="mode"{{if eq .Mode "password"}} checked{{end}}>
+<div class="seg"><label for="m-code"><span class="zh" lang="zh-CN">配对码</span><span class="en" lang="en">Pairing code</span></label><label for="m-pass"><span class="zh" lang="zh-CN">配对密码</span><span class="en" lang="en">Pairing password</span></label></div>{{end}}
+<section class="by-code">
 <ol>
-<li><span class="zh" lang="zh-CN">在已经连上的设备上打开 Claude Code Desktop Remote</span><span class="en" lang="en">Open Claude Code Desktop Remote on a device that is already connected</span></li>
-<li><span class="zh" lang="zh-CN">进入「设置」里的「设备」，点「添加设备」</span><span class="en" lang="en">Go to Settings, then Devices, and choose Add a device</span></li>
-<li><span class="zh" lang="zh-CN">用这台手机的相机扫屏幕上的二维码</span><span class="en" lang="en">Scan the code on screen with this phone’s camera</span></li>
+<li><span class="zh" lang="zh-CN">在已经连上的设备上打开「设置」里的「设备」，点「添加设备」；也可以在电脑上打开控制页</span><span class="en" lang="en">On a device that is already connected, open Settings, then Devices, and choose Add a device. The control page on the computer works too</span></li>
+<li><span class="zh" lang="zh-CN">有相机的设备可以直接扫屏幕上的二维码，其他设备打开配对链接，或者把配对码填在下面</span><span class="en" lang="en">Scan the QR code if this device has a camera. Otherwise open the pairing link, or enter the code below</span></li>
 </ol>
-<form method="get" action="/p"><label for="c"><span class="zh" lang="zh-CN">或者粘贴配对链接或配对码</span><span class="en" lang="en">Or paste the pairing link or code</span></label><input id="c" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required><button><span class="zh" lang="zh-CN">继续</span><span class="en" lang="en">Continue</span></button></form>
+<form method="get" action="/p"><label for="c"><span class="zh" lang="zh-CN">配对码或配对链接</span><span class="en" lang="en">Pairing code or link</span></label><input id="c" name="code" value="{{.Entered}}" autocomplete="off" autocapitalize="characters" spellcheck="false" required{{if eq .Error "code"}} aria-invalid="true" aria-describedby="code-error"{{end}}>
+{{if eq .Error "code"}}<p class="err" id="code-error" role="alert"><span class="zh" lang="zh-CN">配对码不对或已经过期。配对码 10 分钟内有效，只能用一次。</span><span class="en" lang="en">That code is wrong or has expired. A code lasts 10 minutes and works once.</span></p>{{end}}
+<button><span class="zh" lang="zh-CN">继续</span><span class="en" lang="en">Continue</span></button></form>
+</section>
+{{if .PasswordOn}}<section class="by-pass">
+<p><span class="zh" lang="zh-CN">输入在电脑控制页设置的配对密码。连接后，这台设备可以查看和控制你电脑上的 Claude，只在你自己的设备上使用。</span><span class="en" lang="en">Enter the pairing password set on the computer’s control page. This device will be able to see and control Claude on your computer, so use it only on a device of your own.</span></p>
+<form method="post" action="/pair"><label for="password"><span class="zh" lang="zh-CN">配对密码</span><span class="en" lang="en">Pairing password</span></label>
+<div class="pw"><input id="password" name="password" type="password" autocomplete="current-password" required{{if eq .Error "password"}} aria-invalid="true" aria-describedby="password-error" autofocus{{end}}><button type="button" class="eye" id="eye" aria-controls="password" aria-pressed="false" hidden><span class="zh" lang="zh-CN"><span class="vh">显示密码</span></span><span class="en" lang="en"><span class="vh">Show password</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path class="o" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.500 12 18.500 2.5 12 2.5 12Z"/><circle class="o" cx="12" cy="12" r="3"/><path class="s" d="M4 4l16 16"/></svg></button></div>
+{{if eq .Error "password"}}<p class="err" id="password-error" role="alert"><span class="zh" lang="zh-CN">配对密码不正确，请重试。</span><span class="en" lang="en">Incorrect pairing password. Try again.</span></p>{{end}}
+<label for="n"><span class="zh" lang="zh-CN">设备名称</span><span class="en" lang="en">Device name</span></label><input id="n" name="name" maxlength="60" value="{{.Name}}"><button><span class="zh" lang="zh-CN">连接</span><span class="en" lang="en">Connect</span></button></form>
+</section>
+<script nonce="{{.Nonce}}">(()=>{const b=document.getElementById("eye"),i=document.getElementById("password");b.hidden=false;b.onclick=()=>{const s=i.type==="password";i.type=s?"text":"password";b.setAttribute("aria-pressed",String(s));i.focus()}})()</script>{{end}}
 {{- end}}
 
 {{define "confirm" -}}
 <h1><span class="zh" lang="zh-CN">连接这台设备</span><span class="en" lang="en">Connect this device</span></h1>
 <p><span class="zh" lang="zh-CN">连接后，这台设备可以查看和控制你电脑上的 Claude。只在你自己的设备上继续。</span><span class="en" lang="en">This device will be able to see and control Claude on your computer. Continue only on a device of your own.</span></p>
-{{if eq .Kind "password-failed"}}<p role="alert"><span class="zh" lang="zh-CN">配对密码不正确，请重试。</span><span class="en" lang="en">Incorrect pairing password. Try again.</span></p>{{end}}
-<form method="post" action="{{if eq .Kind "confirm"}}/p/{{.Code}}{{else}}/pair{{end}}">
-{{if ne .Kind "confirm"}}<label for="password"><span class="zh" lang="zh-CN">配对密码</span><span class="en" lang="en">Pairing password</span></label><input id="password" name="password" type="password" autocomplete="current-password" required>{{end}}
+<form method="post" action="/p/{{.Code}}">
 <label for="n"><span class="zh" lang="zh-CN">设备名称</span><span class="en" lang="en">Device name</span></label><input id="n" name="name" maxlength="60" value="{{.Name}}"><button><span class="zh" lang="zh-CN">连接</span><span class="en" lang="en">Connect</span></button></form>
 {{- end}}
 

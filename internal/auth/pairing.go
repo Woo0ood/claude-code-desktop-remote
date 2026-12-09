@@ -26,6 +26,8 @@ func Pairing(devices *Devices, codes *PairCodes, proxies TrustedProxies, passwor
 	if len(callbacks) == 1 {
 		onPaired = callbacks[0]
 	}
+	passwordOn := func() bool { return passwordPairingEnabled(passwords) }
+	devices.passwordOn.Store(&passwordOn)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -36,7 +38,7 @@ func Pairing(devices *Devices, codes *PairCodes, proxies TrustedProxies, passwor
 			}
 			switch r.Method {
 			case http.MethodGet, http.MethodHead:
-				renderPage(w, r, http.StatusOK, "password", pageData{Name: guessName(r.UserAgent())})
+				renderPage(w, r, http.StatusOK, "unpaired", pageData{Name: guessName(r.UserAgent()), PasswordOn: true, Mode: "password"})
 			case http.MethodPost:
 				pairDevice(w, r, devices, proxies, "password", http.StatusUnauthorized, onPaired, func(from string, pair func() error) (Result, error) {
 					return passwords.redeem(r.PostForm.Get("password"), from, pair)
@@ -53,11 +55,24 @@ func Pairing(devices *Devices, codes *PairCodes, proxies TrustedProxies, passwor
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			destination := "/"
-			if code := codeFromInput(r.URL.Query().Get("code")); code != "" {
-				destination = "/p/" + code
+			input := r.URL.Query().Get("code")
+			code := codeFromInput(input)
+			if code == "" {
+				if strings.TrimSpace(input) == "" {
+					http.Redirect(w, r, "/", http.StatusFound)
+					return
+				}
+				renderPage(w, r, http.StatusBadRequest, "unpaired", pageData{Name: guessName(r.UserAgent()), PasswordOn: passwordOn(), Error: "code", Entered: input})
+				return
 			}
-			http.Redirect(w, r, destination, http.StatusFound)
+			switch codes.preview(code, proxies.source(r)) {
+			case OK:
+				http.Redirect(w, r, "/p/"+code, http.StatusFound)
+			case Locked:
+				renderPage(w, r, http.StatusTooManyRequests, "locked", pageData{})
+			case Bad:
+				renderPage(w, r, http.StatusGone, "unpaired", pageData{Name: guessName(r.UserAgent()), PasswordOn: passwordOn(), Error: "code", Entered: input})
+			}
 			return
 		}
 
@@ -99,7 +114,7 @@ func passwordPairingEnabled(passwords *PairPasswords) bool {
 func pairDevice(w http.ResponseWriter, r *http.Request, devices *Devices, proxies TrustedProxies, via string, badStatus int, onPaired func(Device), redeem func(string, func() error) (Result, error)) {
 	failedPage, lockedPage := "failed", "locked"
 	if via == "password" {
-		failedPage, lockedPage = "password-failed", "password-locked"
+		lockedPage = "password-locked"
 	}
 	secure := proxies.secure(r)
 	if !pairingSameOrigin(r, secure) {
@@ -152,6 +167,10 @@ func pairDevice(w http.ResponseWriter, r *http.Request, devices *Devices, proxie
 	case Locked:
 		renderPage(w, r, http.StatusTooManyRequests, lockedPage, pageData{})
 	case Bad:
+		if via == "password" {
+			renderPage(w, r, badStatus, "unpaired", pageData{Name: name, PasswordOn: true, Mode: "password", Error: "password"})
+			return
+		}
 		renderPage(w, r, badStatus, failedPage, pageData{Name: name})
 	}
 }

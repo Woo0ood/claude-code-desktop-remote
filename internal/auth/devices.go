@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -72,6 +73,8 @@ type Devices struct {
 	watchers    map[string]*deviceWatch
 	deliveries  map[*pushDelivery]struct{}
 	revokeRetry *time.Timer
+	// passwordOn tells the unpaired page whether to offer the pairing password.
+	passwordOn atomic.Pointer[func() bool]
 }
 
 type deviceWatch struct {

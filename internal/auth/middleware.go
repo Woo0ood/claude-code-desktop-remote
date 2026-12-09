@@ -45,7 +45,7 @@ func (d *Devices) Require(proxies TrustedProxies, next http.Handler) http.Handle
 			}{Error: "unauthorized"})
 			return
 		}
-		renderPage(w, r, http.StatusUnauthorized, "unpaired", pageData{})
+		renderPage(w, r, http.StatusUnauthorized, "unpaired", pageData{Name: guessName(r.UserAgent()), PasswordOn: d.passwordPairing()})
 	})
 }
 
@@ -59,4 +59,11 @@ func setDeviceCookie(w http.ResponseWriter, value string, secure bool) {
 		SameSite: http.SameSiteLaxMode,
 		Secure:   secure,
 	})
+}
+
+func (d *Devices) passwordPairing() bool {
+	if on := d.passwordOn.Load(); on != nil {
+		return (*on)()
+	}
+	return false
 }
