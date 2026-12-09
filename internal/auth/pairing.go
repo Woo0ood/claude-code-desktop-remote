@@ -11,6 +11,8 @@ import (
 
 var pastedCode = regexp.MustCompile(`^[A-Za-z0-9]{8}$`)
 
+var codeSeparators = strings.NewReplacer("·", "", "•", "", "・", "", "-", "", " ", "", "\u00a0", "")
+
 // Pairing serves both pairing methods and optionally reports committed devices.
 // The password store, when supplied, must share the codes' limiter.
 func Pairing(devices *Devices, codes *PairCodes, proxies TrustedProxies, passwords *PairPasswords, callbacks ...func(Device)) http.Handler {
@@ -183,6 +185,10 @@ func codeFromInput(input string) string {
 	input = strings.TrimSpace(input)
 	if pastedCode.MatchString(input) {
 		return normalizeCode(input)
+	}
+	// A code copied as shown may carry the grouping dot, a dash or a space between its halves.
+	if bare := codeSeparators.Replace(input); pastedCode.MatchString(bare) {
+		return normalizeCode(bare)
 	}
 	u, err := url.Parse(input)
 	if err != nil || !strings.HasPrefix(u.Path, "/p/") {

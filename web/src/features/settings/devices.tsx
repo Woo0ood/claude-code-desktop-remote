@@ -144,8 +144,8 @@ export function DeviceList({ actions, queryKey, refreshEvery }: {
 
 const lifetime = 10 * 60 * 1000;
 const loopbackLink = (url: string) => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url);
-/** Eight-character codes read and type more easily as two groups of four. */
-export const groupCode = (code: string) => code.length === 8 ? code.slice(0, 4) + '·' + code.slice(4) : code;
+/** Eight-character codes read and type more easily as two groups of four. The dot is drawn by CSS, so a copied code is just the eight characters. */
+export const groupCode = (code: string) => code.length === 8 ? <><span className="pair-half">{code.slice(0, 4)}</span><span className="pair-half">{code.slice(4)}</span></> : code;
 
 /** The same card as the control page: QR on the side, then the code, its countdown, the link and what to do with it. */
 export function PairCode({ issue }: { issue: () => Promise<PairCodeData> }) {
