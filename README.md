@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Plain Claude Code, anywhere.</b><br>
-  Keep Claude Code working on a machine and network you trust, and drive it from a phone or any computer's browser<br>
+  Keep Claude Code working on a Mac or Linux machine and network you trust, and approve, answer and send from a phone or any browser<br>
   in a Claude Desktop-like interface, whatever Claude Code runs on: a subscription, an API key, a relay or a self-hosted model.
 </p>
 

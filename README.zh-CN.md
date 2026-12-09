@@ -6,8 +6,8 @@
 
 <p align="center">
   <b>纯粹的 Claude Code，随时随地。</b><br>
-  让 Claude Code 在你信任的机器和网络里干活，你在手机或任何一台电脑的浏览器里，<br>
-  用接近 Claude Desktop 的界面远程操作它。不管用的是订阅、API Key、中转站还是自部署模型。
+  让 Claude Code 在你信任的 Mac 或 Linux 机器和网络里干活，你在手机或任何一台电脑的浏览器里，<br>
+  用接近 Claude Desktop 的界面审批、回答、发消息。不管用的是订阅、API Key、中转站还是自部署模型。
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
