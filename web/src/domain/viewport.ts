@@ -4,15 +4,17 @@ const KEYBOARD = 120;   // a keyboard takes at least this much; toolbars and bar
  * The part of the screen the app should fill. On an iPhone the keyboard lies over the page instead of making it
  * shorter, so the app follows the visible part while something is typed. That is the only time a keyboard can be
  * up: an iPhone home-screen app is sometimes told a keyboard-short height with nothing focused (on opening or
- * coming back), and an offset from the keyboard can outlive it; neither may shrink or move the app.
- * A home-screen app on iOS 26 shrinks the page itself (`inner`) to above the keyboard, yet still reports an offset:
- * the visible part can only slide within the page, so an offset beyond what the page leaves over is already counted.
+ * coming back), and an offset from the keyboard can outlive it; neither may shrink the app.
+ *
+ * Where it goes is measured, not worked out from the reported offset: `origin` is where a box fixed at the top
+ * actually lands, from the top of what is seen. iOS scrolls the page under fixed boxes by the keyboard's height
+ * in one state (origin -427, offset 427) and reports an offset the page has already taken up in another (origin 0,
+ * offset 68); only the measurement is right in both.
  */
-export function viewportBox(v: { app: boolean; full: number; inner: number; typing: boolean; height: number; offsetTop: number }): { height: number; top: number; keys: boolean } {
+export function viewportBox(v: { app: boolean; full: number; typing: boolean; height: number; origin: number }): { height: number; top: number; keys: boolean } {
   const keys = v.typing && v.full - v.height > KEYBOARD;
   const height = Math.round(keys ? v.height : v.app ? Math.max(v.full, v.height) : v.height);
-  const room = Math.max(0, Math.round(v.inner) - height);
-  return { height, top: keys ? Math.min(room, Math.max(0, Math.round(v.offsetTop))) : 0, keys };
+  return { height, top: Math.max(0, Math.round(-v.origin)), keys };
 }
 
 /** Whether a keyboard may be up for the element that has the focus. */

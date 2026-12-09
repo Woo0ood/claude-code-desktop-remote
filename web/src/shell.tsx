@@ -65,11 +65,14 @@ function useVisibleHeight() {
     // An app on an iPhone's home screen fills the screen, but is often told a height without the status bar.
     const full = () => (app ? (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : window.innerHeight);
     const trail = viewportTrail();
+    // Where a box fixed at the top really lands, from the top of what is seen: iOS does not always say.
+    const probe = document.createElement('div'); probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none'; document.body.append(probe);
     const measure = (why: string) => {
       if (v.scale > 1.01) return;   // zoomed in by hand
-      const typing = typingIn(document.activeElement), inner = window.innerHeight;
-      const box = viewportBox({ app, full: full(), inner, typing, height: v.height, offsetTop: v.offsetTop });
-      trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, typing }, box);
+      const typing = typingIn(document.activeElement), inner = window.innerHeight, origin = probe.getBoundingClientRect().top;
+      const box = viewportBox({ app, full: full(), typing, height: v.height, origin });
+      trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, origin, typing }, box);
       if (box.top !== top) { top = box.top; e.style.setProperty('--vt', `${box.top}px`); }
       const changed = box.keys !== keyed || box.height !== h;
       if (box.keys !== keyed) { keyed = box.keys; e.classList.toggle('keys', box.keys); }
@@ -77,8 +80,9 @@ function useVisibleHeight() {
       // Closing the keyboard can leave the page slid up. Only then: focus elsewhere may scroll for its own reasons.
       if (changed && !box.keys && window.scrollY) window.scrollTo(0, 0);
       if (app && !box.keys && full() - v.height > 120 && !told) told = setTimeout(reportSizes, 0);   // what the phone said, for the log
-      // The odd cases, with how the phone got there, for the log: an offset the page already took up, or a short page with no keyboard.
-      if (box.keys && v.offsetTop - box.top > 2) trail.send('offset');
+      // The odd cases, with how the phone got there, for the log: the app not covering what is seen while typing, or a short page with no keyboard.
+      const at = document.getElementById('app')?.getBoundingClientRect();
+      if (box.keys && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - v.height) > 2)) trail.send('misplaced');
       else if (app && !typing && full() - inner > 120) trail.send('short');
     };
     // The keyboard moves for a while after the events that announce it, and the last of them is sometimes never sent:
@@ -96,7 +100,7 @@ function useVisibleHeight() {
     document.addEventListener('focusin', typed); document.addEventListener('focusout', typed); document.addEventListener('visibilitychange', shown);
     if (app && !told) told = setTimeout(reportSizes, 2500);
     return () => {
-      clearTimeout(told); later.forEach(clearTimeout);
+      clearTimeout(told); later.forEach(clearTimeout); probe.remove();
       v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs);
       window.removeEventListener('resize', wr); window.removeEventListener('orientationchange', or); window.removeEventListener('pageshow', ps);
       document.removeEventListener('focusin', typed); document.removeEventListener('focusout', typed); document.removeEventListener('visibilitychange', shown);

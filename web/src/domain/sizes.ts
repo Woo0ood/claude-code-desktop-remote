@@ -11,7 +11,7 @@ export function reportSizes(): void {
   local.set('ccdr.sizes', msg); void call('/api/clientlog', { body: { msg, ua: navigator.userAgent } }).catch(() => {});
 }
 
-type Seen = { inner: number; height: number; offsetTop: number; scrollY: number; typing: boolean };
+type Seen = { inner: number; height: number; offsetTop: number; scrollY: number; origin: number; typing: boolean };
 type Chosen = { height: number; top: number; keys: boolean };
 
 /** The last few things the phone said about its visible part, and where the app went, so an odd height in the log comes
@@ -23,7 +23,7 @@ export function viewportTrail() {
   return {
     mark(why: string) { push(`${why}@${when()}`, why + Date.now()); },
     note(why: string, s: Seen, box: Chosen) {
-      const n = `i${Math.round(s.inner)} v${Math.round(s.height)}+${Math.round(s.offsetTop)} y${Math.round(s.scrollY)}${s.typing ? 'f' : ''}>${box.height}@${box.top}${box.keys ? 'k' : ''}`;
+      const n = `i${Math.round(s.inner)} v${Math.round(s.height)}+${Math.round(s.offsetTop)} y${Math.round(s.scrollY)} o${Math.round(s.origin)}${s.typing ? 'f' : ''}>${box.height}@${box.top}${box.keys ? 'k' : ''}`;
       push(`${why}@${when()} ${n}`, n);
     },
     send(kind: string) {
