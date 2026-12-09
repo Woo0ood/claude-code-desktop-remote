@@ -102,8 +102,8 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     const ranked = [...groups.needs, ...groups.running, ...groups.idle];
     const lifted = !wide && order === 'project' ? [...groups.needs, ...groups.running]
       .sort((a, b) => Number(needsYou(b, b.live)) - Number(needsYou(a, a.live)) || byActivity(a, b)) : [];
-    const liftedIds = new Set(lifted.map(r => r.id));
-    const roots = sessionBranches(ranked.filter(r => !liftedIds.has(r.id)));
+    // In progress is a shortcut: those sessions stay in their project too.
+    const roots = sessionBranches(ranked);
     const pins: Row[] = [];
     for (const key of ['needs', 'running', 'idle'] as const) {
       groups[key] = groups[key].filter(row => {
