@@ -17,7 +17,7 @@ import { splitDrag } from './features/split/drag';
 import { dispatchSplitKey, splitKey } from './features/split/keys';
 import { CLIBackend, useT } from './i18n';
 import { installed, iPhone } from './domain/install';
-import { reportSizes } from './domain/sizes';
+import { reportSizes, viewportTrail } from './domain/sizes';
 import { typingIn, viewportBox } from './domain/viewport';
 import { leave } from './ui/leave';
 import { Toaster } from './ui/toast';
@@ -64,9 +64,12 @@ function useVisibleHeight() {
     const e = document.documentElement, app = installed() && iPhone(); let h = -1, top = -1, keyed = false, told: ReturnType<typeof setTimeout> | undefined; e.classList.toggle('app', app);
     // An app on an iPhone's home screen fills the screen, but is often told a height without the status bar.
     const full = () => (app ? (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : window.innerHeight);
-    const measure = () => {
+    const trail = viewportTrail();
+    const measure = (why: string) => {
       if (v.scale > 1.01) return;   // zoomed in by hand
-      const box = viewportBox({ app, full: full(), typing: typingIn(document.activeElement), height: v.height, offsetTop: v.offsetTop });
+      const typing = typingIn(document.activeElement), inner = window.innerHeight;
+      const box = viewportBox({ app, full: full(), inner, typing, height: v.height, offsetTop: v.offsetTop });
+      trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, typing }, box);
       if (box.top !== top) { top = box.top; e.style.setProperty('--vt', `${box.top}px`); }
       const changed = box.keys !== keyed || box.height !== h;
       if (box.keys !== keyed) { keyed = box.keys; e.classList.toggle('keys', box.keys); }
@@ -74,24 +77,28 @@ function useVisibleHeight() {
       // Closing the keyboard can leave the page slid up. Only then: focus elsewhere may scroll for its own reasons.
       if (changed && !box.keys && window.scrollY) window.scrollTo(0, 0);
       if (app && !box.keys && full() - v.height > 120 && !told) told = setTimeout(reportSizes, 0);   // what the phone said, for the log
+      // The odd cases, with how the phone got there, for the log: an offset the page already took up, or a short page with no keyboard.
+      if (box.keys && v.offsetTop - box.top > 2) trail.send('offset');
+      else if (app && !typing && full() - inner > 120) trail.send('short');
     };
     // The keyboard moves for a while after the events that announce it, and the last of them is sometimes never sent:
     // look again a few times as it settles. Timers, not every frame: a frame loop would fight menus over layout.
     let later: ReturnType<typeof setTimeout>[] = [];
-    const again = () => { later.forEach(clearTimeout); later = [100, 250, 500, 900].map(ms => setTimeout(measure, ms)); };
-    const settle = () => { measure(); again(); };
+    const again = () => { later.forEach(clearTimeout); later = [100, 250, 500, 900].map(ms => setTimeout(() => measure(`t${ms}`), ms)); };
+    const on = (why: string) => () => { measure(why); again(); };
+    const vr = on('vr'), vs = on('vs'), wr = on('wr'), or = on('or'), ps = on('ps');
     // Only focus that can bring up a keyboard, or take it down, matters.
-    const typed = (ev: FocusEvent) => { if (typingIn(ev.target as Element | null)) again(); };
-    const shown = () => { if (document.visibilityState === 'visible') settle(); };
-    settle();
-    v.addEventListener('resize', settle); v.addEventListener('scroll', settle);
-    window.addEventListener('resize', settle); window.addEventListener('orientationchange', settle); window.addEventListener('pageshow', settle);
+    const typed = (ev: FocusEvent) => { if (typingIn(ev.target as Element | null)) { trail.mark(ev.type === 'focusin' ? 'fi' : 'fo'); again(); } };
+    const shown = () => { if (document.visibilityState === 'visible') on('vis')(); else trail.mark('hid'); };
+    on('go')();
+    v.addEventListener('resize', vr); v.addEventListener('scroll', vs);
+    window.addEventListener('resize', wr); window.addEventListener('orientationchange', or); window.addEventListener('pageshow', ps);
     document.addEventListener('focusin', typed); document.addEventListener('focusout', typed); document.addEventListener('visibilitychange', shown);
     if (app && !told) told = setTimeout(reportSizes, 2500);
     return () => {
       clearTimeout(told); later.forEach(clearTimeout);
-      v.removeEventListener('resize', settle); v.removeEventListener('scroll', settle);
-      window.removeEventListener('resize', settle); window.removeEventListener('orientationchange', settle); window.removeEventListener('pageshow', settle);
+      v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs);
+      window.removeEventListener('resize', wr); window.removeEventListener('orientationchange', or); window.removeEventListener('pageshow', ps);
       document.removeEventListener('focusin', typed); document.removeEventListener('focusout', typed); document.removeEventListener('visibilitychange', shown);
     };
   }, []);
