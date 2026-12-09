@@ -76,7 +76,7 @@ export function Settings() {
     <div className="sc settings-wide">
       <nav className="stabs" aria-label={t('settings.title')}>{pages.map(p =>
         <Link key={p.id} to={`/settings/${p.id}`} className={p.id === id ? 'on' : undefined} aria-current={p.id === id ? 'page' : undefined}>{t(p.title)}</Link>)}</nav>
-      <div className="pg">{page?.body()}</div>
+      <div key={id} className="pg">{page?.body()}</div>
     </div>
   </SheetPage>;
 

@@ -147,7 +147,7 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .m section.pj>.more{margin:4px 16px -12px;min-height:36px}
 .m #side .hd:not(.on) .late{opacity:1;transform:none;text-align:left;padding-left:4px;font-size:30px;line-height:36px;font-weight:700}.m #side .lt h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .gp>.group-toggle{flex:1;min-width:0}.group-new{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-4px -6px -4px 4px;border-radius:50%;color:var(--dim)}.d .group-new{width:22px;height:22px;margin:-3px -2px -3px 4px;border-radius:6px}@media(hover:hover){.group-new:hover{background:var(--fill);color:var(--ink)}}
-@media(hover:hover){.d .group-new{opacity:0;transition:opacity .15s}.d h2.gp:hover .group-new,.d .group-new:focus-visible{opacity:1}}
+@media(hover:hover){.d .group-new{opacity:0;transition:opacity .15s,background-color .2s var(--sp),color .2s var(--sp)}.d h2.gp:hover .group-new,.d .group-new:focus-visible{opacity:1}}
 
 /* settings: a single centred column with tabs on a desktop; a short list with plain icons on a phone */
 .sg{margin-bottom:22px}
@@ -207,3 +207,27 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 /* Installed on a computer: a hairline under the system title bar, so the bar and the page do not run together. */
 @media (display-mode:standalone),(display-mode:window-controls-overlay){.d #app::before{content:"";position:fixed;z-index:30;top:0;left:0;right:0;height:1px;background:var(--hair);pointer-events:none}}
 .about-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 16px 26px}.about-hero img{width:72px;height:72px;border-radius:18px;margin-bottom:12px}.about-hero h2{margin:0;font-size:20px;line-height:26px;font-weight:600}.about-hero p{margin:4px 0 0;color:var(--dim);font-size:15px;line-height:20px}.about-state{margin-top:10px;padding:3px 10px;border-radius:999px;background:var(--fill);color:var(--dim);font-size:13px;line-height:18px}.about-state.new{color:var(--run)}.d .about-hero{padding:4px 12px 20px}.d .about-hero img{width:56px;height:56px;border-radius:14px}.d .about-hero h2{font-size:16px;line-height:22px}.d .about-hero p{font-size:13px;line-height:18px}.about-row .val.one{max-width:75%}
+
+/* motion: what changes eases instead of jumping. Presses answer at once and fade back; what arrives fades in, what leaves
+   fades out a little faster. Each piece keeps its own animation where it already has one. */
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}@keyframes sink{to{opacity:0;transform:translateY(4px)}}
+:is(.ln,.op,.pk button,.search-hit,.files-top li>button,.sched-link,.composer-chip,.composer-ring,.side-tab,.start-recent-chip,.read-aloud,.fork-toggle,.group-toggle,button.st,.sug1-pick,.sug1-close,.lk,.more,.new-task-btn,.cn){transition:background-color .2s var(--sp),color .2s var(--sp),border-color .2s var(--sp),box-shadow .2s var(--sp),filter .15s}
+:is(.ln,.op,.pk button,.search-hit,.start-recent-chip,.read-aloud,.sug1-pick,.sug1-close,.new-task-btn):active{transition-duration:0s}
+.mi{transition:background-color .1s,color .1s}
+.pk svg{transition:opacity .2s var(--sp)}.ck{transition:color .2s var(--sp),background-color .2s var(--sp),border-color .2s var(--sp)}.ck1{transition:border-color .3s var(--sp),border-width .3s var(--sp)}
+.settings-wide .stabs a{transition:color .2s var(--sp),border-color .25s var(--sp)}
+.gi i,.cn i,.st>i,.mcp-dot,.group-attention,.split-row-marker{transition:background-color .3s var(--sp),opacity .3s}
+.pr{transition:opacity .3s var(--sp)}
+.ring circle+circle,.composer-ring circle:not(.composer-ring-track){transition:stroke-dasharray .6s var(--sp)}
+.group-toggle .i,.fork-toggle .i{transition:transform .3s var(--sp)}.group-toggle[aria-expanded=true] .i,.fork-toggle[aria-expanded=true] .i{transform:rotate(90deg)}
+/* arriving */
+.bn,.running-line,.command-picker{animation:rise .32s var(--sp)}
+.nt[open]>:not(summary),.ps[open]>:not(summary),.sd,.chg-detail,.chg-confirm,.sched-detail,.tasks-detail,.composer-confirm,.rewind-confirm,.attach-drafts p{animation:rise .26s var(--sp)}
+.attach-chip{animation:pop .28s var(--sp)}
+.qr img,.pair-code-value,.pairc{animation:fi .3s var(--sp)}
+.empty{animation:fi .3s}.empty[role=status]{animation:fi .3s .2s both}
+.d .log,.settings-wide .pg,.start-intro,.d .ri[data-depth]{animation:fi .26s var(--sp)}
+.d section.pj>ul{animation:fi .26s var(--sp)}
+/* leaving */
+.toast.bye{animation:tu .2s var(--sp) forwards}@keyframes tu{to{opacity:0;transform:translate(-50%,-16px) scale(.96)}}
+.jump.bye,.sug1.bye{animation:fo .16s forwards}

@@ -2,6 +2,7 @@
 .chg p { margin: 0; overflow-wrap: anywhere; }
 .chg .gl { background: var(--cell); margin-bottom: 10px; }
 .chg .ln { text-align: left; }
+.chg .ln > svg:last-child { transition: transform .3s var(--sp); }
 .chg .ln[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 .chg .ln:disabled { cursor: default; }
 .chg-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }

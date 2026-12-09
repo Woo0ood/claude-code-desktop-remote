@@ -49,7 +49,7 @@ export function ContextSection({ context, ratio, percentUsed: n, isError, isPend
         {context && <>
           <p className="hint">{t('usage.contextTokens', { used: tokens(context.used, lang), limit: tokens(context.limit, lang), n })}</p>
           <div className="usage-meter" role="meter" aria-label={t('usage.context')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ratio * 100} aria-valuetext={words}>
-            <span style={{ width: `${ratio * 100}%` }} />
+            <span style={{ transform: `translateX(${ratio * 100 - 100}%)` }} />
           </div>
           {ratio > 0.8 && context.autoCompact && <p className="hint usage-hint">{t('usage.compact')}</p>}
         </>}
@@ -97,7 +97,7 @@ export function PlanUsage({ summary }: { summary?: boolean }) {
             <div className="fd">
               <div className="usage-quota-head"><h3>{label}</h3><span className="num usage-quota-percent">{value}</span></div>
               <div className="usage-meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.percent} aria-valuetext={value}>
-                <span style={{ width: `${w.percent}%` }} />
+                <span style={{ transform: `translateX(${Math.max(0, Math.min(w.percent, 100)) - 100}%)` }} />
               </div>
               <p className="hint usage-hint">{reset === null ? t('usage.noResetTime') : t(resetLabel, { at: reset })}</p>
             </div>

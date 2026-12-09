@@ -38,6 +38,7 @@
   background: var(--hair);
   pointer-events: none;
 }
+.side-divider::after { transition: background-color .2s var(--sp); }
 .side-divider:is(:hover, :active, :focus-visible)::after { background: var(--run); }
 .side-scrim {
   position: absolute;

@@ -49,7 +49,7 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .brand b { display: block; font-size: 13px; letter-spacing: -.005em; }
 .brand small { display: block; font-size: 11.5px; color: var(--faint); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
-.nav a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--dim); text-decoration: none; transition: background-color .15s ease, color .15s ease; }
+.nav a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--dim); text-decoration: none; transition: background-color .15s ease, color .15s ease, box-shadow .2s var(--ease); }
 @media (hover: hover) and (pointer: fine) { .nav a:hover { background: color-mix(in oklch, var(--surface) 60%, transparent); color: var(--ink); } }
 .nav a.on { background: var(--surface); color: var(--ink); font-weight: 550; box-shadow: 0 0 0 1px var(--hair), 0 1px 2px color-mix(in oklch, var(--ink) 6%, transparent); }
 .nav .n { margin-left: auto; font-size: 11.5px; font-weight: 500; color: color-mix(in oklch, var(--wait) 80%, var(--ink)); }
@@ -109,9 +109,9 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
 .unit-field .field { padding-right: 30px; }
 .unit-field span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 12px; pointer-events: none; }
 input[type=number].field::-webkit-inner-spin-button { display: none; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
 .dot.wait { background: var(--wait); } .dot.stop { background: var(--stop); } .dot.off { background: var(--hair-2); }
-.tag { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 500; background: var(--ok-soft); color: var(--ok); white-space: nowrap; vertical-align: 1px; }
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 500; background: var(--ok-soft); color: var(--ok); white-space: nowrap; vertical-align: 1px; transition: background-color .2s var(--ease), color .2s var(--ease); }
 .tag.wait { background: var(--wait-soft); color: color-mix(in oklch, var(--wait) 75%, var(--ink)); }
 .tag.stop { background: var(--stop-soft); color: var(--stop); }
 .tag.mute { background: var(--sunken); color: var(--dim); }
@@ -145,6 +145,24 @@ input[type=number].field::-webkit-inner-spin-button { display: none; }
 .mi.r svg.ic { color: var(--stop); }
 .ml { margin: 5px 4px !important; background: var(--hair) !important; height: 1px !important; }
 @keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+/* The menu's own animation above is !important, so closing needs the same weight to fade out instead of vanishing. */
+.mn[data-state=closed] { animation: menu-out .12s var(--ease) forwards !important; }
+@keyframes menu-out { to { opacity: 0; transform: scale(.98); } }
+
+/* motion: a page fades up when it is opened, and what loads, opens or warns fades in where it lands */
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes fade-out { to { opacity: 0; } }
+.col { animation: page-in .28s var(--ease); }
+.col .panel, .password, .confirm-row, .rename, .problem, .note, .field-error, .col .section-head .aside-text { animation: fade-in .24s var(--ease); }
+.password, .confirm-row { animation-name: rise; }
+.qr-box img, .pair .code { animation: fade-in .3s var(--ease); }
+.admin-dialog-overlay { animation: fade-in .2s var(--ease); }
+.admin-dialog-overlay[data-state=closed] { animation: fade-out .14s forwards; }
+.admin-dialog { animation: dialog-in .24s var(--ease); }
+.admin-dialog[data-state=closed] { animation: dialog-out .14s forwards; }
+@keyframes dialog-in { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
+@keyframes dialog-out { to { opacity: 0; transform: translate(-50%, -49%) scale(.98); } }
 
 /* overview */
 .health { display: grid; grid-template-columns: 1fr auto; gap: 22px; align-items: center; padding: 22px 24px; }
@@ -164,7 +182,8 @@ input[type=number].field::-webkit-inner-spin-button { display: none; }
 .facts > div + div { border-left: 1px solid var(--hair); }
 .facts dt { font-size: 12px; color: var(--faint); }
 .facts dd { margin: 3px 0 0; font-weight: 550; display: flex; align-items: center; gap: 8px; }
-.link { color: var(--ink); background: none; border: 0; padding: 0; font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }
+.link { color: var(--ink); background: none; border: 0; padding: 0; font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); transition: text-decoration-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .link:hover { text-decoration-color: currentColor; } }
 
 /* devices */
 .pair { display: grid; grid-template-columns: 132px 1fr; gap: 22px; padding: 22px 24px; align-items: center; }
@@ -179,7 +198,8 @@ input[type=number].field::-webkit-inner-spin-button { display: none; }
 .pair .acts { display: flex; gap: 8px; margin-top: 14px; }
 .pair .link-url { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 6px; overflow-wrap: anywhere; }
 .pair .warn { font-size: 12px; color: var(--faint); margin-top: 10px; }
-.disclose { width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 24px; border: 0; border-top: 1px solid var(--hair); background: none; font: inherit; color: var(--dim); text-align: left; cursor: pointer; }
+.disclose { width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 24px; border: 0; border-top: 1px solid var(--hair); background: none; font: inherit; color: var(--dim); text-align: left; cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .disclose:hover { background: color-mix(in oklch, var(--sunken) 60%, transparent); } }
 .disclose b { color: var(--ink); font-weight: 550; }
 .disclose svg.ic { transition: transform .2s var(--ease); }
 .disclose[aria-expanded=true] svg.ic { transform: rotate(90deg); }

@@ -6,6 +6,7 @@ import { drafts } from '../../domain/drafts';
 import { local } from '../../domain/local';
 import { useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
+import { useLinger } from '../../ui/linger';
 import './suggest.css';
 
 const SOON_MS = 60_000;   // Claude writes the suggestion a few seconds after a turn ends
@@ -35,10 +36,11 @@ export function SuggestionChip({ id, text, onPick }: { id: string; text: string;
   const t = useT(), [draft, setDraft] = useState(() => drafts.get(id)), [closed, setClosed] = useState(() => hidden()[id] === text);
   useLayoutEffect(() => { setDraft(drafts.get(id)); return drafts.subscribe(id, setDraft); }, [id]);
   useLayoutEffect(() => { setClosed(hidden()[id] === text); }, [id, text]);
-  if (draft.trim() || closed) return null;
+  const [shown, leaving] = useLinger(draft.trim() || closed ? null : text, 160);
+  if (shown === null) return null;
   return (
-    <div className="sug1">
-      <button type="button" className="sug1-pick" aria-label={t('suggest.label', { text })} onClick={() => onPick(text)}><Icon name="pen" small /><span className="one">{text}</span></button>
+    <div className={leaving ? 'sug1 bye' : 'sug1'} inert={leaving || undefined}>
+      <button type="button" className="sug1-pick" aria-label={t('suggest.label', { text: shown })} onClick={() => onPick(shown)}><Icon name="pen" small /><span className="one">{shown}</span></button>
       <button type="button" className="sug1-close" aria-label={t('suggest.hide')} onClick={() => { hide(id, text); setClosed(true); }}><Icon name="x" small /></button>
     </div>
   );

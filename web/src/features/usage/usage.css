@@ -5,7 +5,9 @@
 .usage-values > span:first-child, .usage-switch > span { min-width: 0; overflow-wrap: anywhere; }
 .usage-values .num { flex: none; color: var(--dim); }
 .usage-meter { height: 7px; border-radius: 4px; overflow: hidden; margin-top: 7px; background: var(--fill2); }
-.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--run); }
+.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--run); transition: transform .6s var(--sp), background-color .3s; }
+/* The bar fills from empty the first time it shows. */
+@starting-style { .usage-meter > span { transform: translateX(-100%); } }
 .usage .fd > .usage-hint { margin: 8px 0 0; }
 .usage-list { list-style: none; }
 .usage-list > li + li { border-top: .5px solid var(--hair); }

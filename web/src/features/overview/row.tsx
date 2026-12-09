@@ -33,7 +33,7 @@ function FoldSwitch({ fold }: { fold: ForkFold }) {
   const act = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); if (!fold.disabled) fold.toggle(); };
   return <span role="button" tabIndex={fold.disabled ? -1 : 0} className="fork-toggle" aria-expanded={fold.expanded} aria-label={fold.label} title={fold.label}
     aria-disabled={fold.disabled || undefined} draggable={false} onClick={act} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') act(e); }}>
-    <Icon name={fold.expanded ? 'dn' : 'cv'} small />
+    <Icon name="cv" small />
     {fold.attention && <span className="group-attention" title={t('group.hiddenAttention')} />}
   </span>;
 }

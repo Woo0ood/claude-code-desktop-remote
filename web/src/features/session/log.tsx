@@ -5,6 +5,7 @@ import { countNewMessages, endGap, nextFollow, sameSize, showLatest, type Scroll
 import { local } from '../../domain/local';
 import { useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
+import { useLinger } from '../../ui/linger';
 import { Blocks, type LogState } from './log-blocks';
 
 type Place = { key: string; offset: number };
@@ -201,7 +202,8 @@ export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump =
     b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' });
   };
 
-  const count = latest ? t('log.newMessages', { n: latest }) : null;
+  const [shownLatest, jumpLeaving] = useLinger(latest, 160);
+  const count = shownLatest ? t('log.newMessages', { n: shownLatest }) : null;
   return (
     <div className="logwrap">
       <div className="sc" ref={box} onScroll={onScroll} onScrollEnd={() => { intent.current = null; }}
@@ -214,7 +216,7 @@ export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump =
           {children}
         </div>
       </div>
-      {latest !== null && <button type="button" className={count ? 'jump counted' : 'jump'}
+      {shownLatest !== null && <button type="button" className={['jump', count && 'counted', jumpLeaving && 'bye'].filter(Boolean).join(' ')} inert={jumpLeaving || undefined}
         aria-label={count ? t('log.latestWithCount', { count }) : t('log.latest')} onClick={returnToEnd}>
         <Icon name="dw" small />{count}
       </button>}

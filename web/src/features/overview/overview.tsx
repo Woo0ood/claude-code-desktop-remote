@@ -51,7 +51,7 @@ function SessionGroup({ name, rows, collapsed, onToggle, showingResults, limited
         <button type="button" className="group-toggle" aria-expanded={!folded} aria-controls={id} onClick={onToggle} disabled={showingResults}>
           <span className="one" title={name}>{name}</span>
           <span className="num">{total}</span>
-          <Icon name={folded ? 'cv' : 'dn'} small />
+          <Icon name="cv" small />
           {hiddenAttention && <span className="group-attention"><span className="vh">{t('group.hiddenAttention')}</span></span>}
         </button>
         {newTo && <Link className="group-new" to={newTo} onClick={forward} viewTransition aria-label={t('group.newIn', { name })} title={t('group.newIn', { name })}><Icon name="plus" small /></Link>}
@@ -161,7 +161,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
     const foot = fold && (
       <button type="button" className="fork-toggle" aria-expanded={expanded} aria-label={label} title={label}
         disabled={fold.disabled} onClick={fold.toggle}>
-        <Icon name={expanded ? 'dn' : 'cv'} small />{label}
+        <Icon name="cv" small />{label}
         {fold.attention && <span className="group-attention" title={t('group.hiddenAttention')} />}
       </button>
     );

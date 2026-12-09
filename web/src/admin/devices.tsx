@@ -50,10 +50,10 @@ function PairNow() {
   </div>;
 
   return <div className="pair">
-    <div className="qr-box">{link.qr && <img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
+    <div className="qr-box">{link.qr && <img key={link.url} src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
     <div>
       <div className="t2" style={{ marginTop: 0 }}>{t('admin.pair.scan')}</div>
-      {pair.code && <div className="code" aria-label={pair.code}>{groupCode(pair.code)}</div>}
+      {pair.code && <div key={pair.code} className="code" aria-label={pair.code}>{groupCode(pair.code)}</div>}
       <div className="timer"><span className="bar"><i style={{ width: `${Math.max(0, Math.min(100, left / lifetime * 100))}%` }} /></span>
         {t('admin.pair.left', { time: elapsed(Math.max(left, 0)) })}</div>
       {pair.links.length > 1 && <div className="segmented" role="radiogroup" aria-label={t('devices.address')} style={{ marginTop: 12 }}>

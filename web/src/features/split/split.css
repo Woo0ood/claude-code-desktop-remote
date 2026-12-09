@@ -29,6 +29,7 @@
   border-radius: inherit;
   box-shadow: inset 0 0 0 1.5px var(--run);
   pointer-events: none;
+  animation: fi .2s var(--sp);
 }
 .cell .conversation > .logwrap > .sc {
   position: relative;
@@ -98,6 +99,7 @@
   inset: 0;
   z-index: 8;
   background: color-mix(in srgb, var(--run) 5%, transparent);
+  animation: fi .15s;
 }
 .split-drop-preview {
   position: absolute;
@@ -109,6 +111,9 @@
   color: var(--run);
   font-weight: 600;
   pointer-events: none;
+  animation: fi .15s;
+  /* Moving between zones slides the preview over instead of jumping. */
+  transition: left .24s var(--sp), right .24s var(--sp), top .24s var(--sp), bottom .24s var(--sp);
 }
 .split-drop[data-zone="left"] .split-drop-preview { right: 80%; }
 .split-drop[data-zone="right"] .split-drop-preview { left: 80%; }

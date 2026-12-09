@@ -177,10 +177,10 @@ export function PairCode({ issue }: { issue: () => Promise<PairCodeData> }) {
   const copy = () => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
   return <>
     <div className="fd pairc">
-      <div className="qr">{link.qr && <img src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
+      <div className="qr">{link.qr && <img key={link.url} src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
       <div className="pair-info">
         <div className="cap">{t('admin.pair.scan')}</div>
-        {pair.code && <div className="pair-code-value mono" aria-label={pair.code}>{groupCode(pair.code)}</div>}
+        {pair.code && <div key={pair.code} className="pair-code-value mono" aria-label={pair.code}>{groupCode(pair.code)}</div>}
         <div className="pair-timer"><span className="pair-bar"><i style={{ width: `${Math.max(0, Math.min(100, left / lifetime * 100))}%` }} /></span>
           {t('admin.pair.left', { time: elapsed(Math.max(left, 0)) })}</div>
         {pair.links.length > 1 && <Options label={t('devices.address')} value={link.kind} onPick={setKind}
