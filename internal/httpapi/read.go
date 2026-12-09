@@ -36,6 +36,7 @@ type ReadAPI struct {
 	cfg        *config.Config
 	runtime    *config.Runtime // settings that change while ccdr runs; nil means cfg as loaded
 	version    string          // the ccdr binary version, shown in the client's settings
+	claude     func(context.Context) (string, error)
 	sessions   *sessions.Store
 	reader     *desktop.Reader
 	snapshots  *desktop.Snapshots
@@ -115,8 +116,27 @@ type SlimSession struct {
 	PermissionMode *string                 `json:"permissionMode,omitempty"`
 }
 
-// SetVersion is the ccdr version the client shows under General › About.
+// SetVersion is the ccdr version the client shows under Settings › About.
 func (a *ReadAPI) SetVersion(version string) { a.version = version }
+
+// SetClaudeVersion reports the version of Claude Desktop or Claude Code that ccdr drives, for Settings › About.
+func (a *ReadAPI) SetClaudeVersion(read func(context.Context) (string, error)) { a.claude = read }
+
+// about is asked only while Settings › About is open, since finding the Claude version can start a process.
+func (a *ReadAPI) about(w http.ResponseWriter, r *http.Request) {
+	var version string
+	if a.claude != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if v, err := a.claude(ctx); err == nil {
+			version = v
+		}
+	}
+	writeDiscoveryJSON(w, http.StatusOK, struct {
+		OK     bool   `json:"ok"`
+		Claude string `json:"claude,omitempty"`
+	}{true, version})
+}
 
 // SetRuntime makes the phone read live settings saved from the admin page.
 func (a *ReadAPI) SetRuntime(runtime *config.Runtime) { a.runtime = runtime }
@@ -155,6 +175,7 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 func (a *ReadAPI) readRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /api/bootstrap":    a.bootstrap,
+		"GET /api/about":        a.about,
 		"GET /api/ext/sessions": a.sessionPage,
 		"GET /api/session/{id}": a.sessionDetail,
 		"GET /api/ext/live":     a.live,

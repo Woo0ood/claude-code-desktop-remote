@@ -103,6 +103,17 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	read := httpapi.NewReadAPI(ctx, cfg, sessionStore, reader, snapshots, system, devices, build, logger)
 	read.SetRuntime(runtime)
 	read.SetVersion(version)
+	if manager != nil {
+		read.SetClaudeVersion(func(ctx context.Context) (string, error) {
+			v, err := clihost.ProbeVersion(ctx, runtime.CLI().Command)
+			return strings.TrimSuffix(v, " (Claude Code)"), err
+		})
+	} else {
+		read.SetClaudeVersion(func(ctx context.Context) (string, error) {
+			health, err := reader.Check(ctx)
+			return health.Version, err
+		})
+	}
 	directories := sessionDirectories{reader: reader}
 	if manager != nil {
 		directories.additional = manager.AdditionalDirectories

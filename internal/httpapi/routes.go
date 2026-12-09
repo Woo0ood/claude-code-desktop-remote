@@ -15,6 +15,7 @@ import (
 func phoneRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /api/bootstrap":    nil,
+		"GET /api/about":        nil,
 		"GET /api/ext/sessions": nil,
 		"GET /api/ext/live":     nil,
 		"GET /api/session/{id}": nil,
