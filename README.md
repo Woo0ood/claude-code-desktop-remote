@@ -380,6 +380,9 @@ ccdr is released under the [MIT License](LICENSE).
 
 ## Acknowledgments
 
+Thank you to the [LINUX.DO](https://linux.do) and [V2EX](https://www.v2ex.com) communities for giving ccdr a place to
+talk with its users.
+
 ccdr's Desktop mode is inspired by [Relaymote](https://github.com/ashwarsadh/relaymote), a phone and desktop client
 for the Claude Desktop Code tab, and some of the JavaScript Desktop mode uses comes from that project. Thank you to the Relaymote
 contributors. Relaymote is released under the MIT License; its license is kept in

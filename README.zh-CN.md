@@ -325,4 +325,6 @@ ccdr 以 [MIT 许可证](LICENSE)发布。
 
 ## 致谢
 
+感谢 [LINUX.DO](https://linux.do) 和 [V2EX](https://www.v2ex.com) 社区为 ccdr 提供了交流的空间。
+
 ccdr 的 Desktop 模式受 [Relaymote](https://github.com/ashwarsadh/relaymote)（一个用手机和电脑操作 Claude 桌面应用 Code 标签页的客户端）启发，Desktop 模式的部分 JavaScript 代码也来自这个项目，感谢 Relaymote 的贡献者们。Relaymote 以 MIT 许可证发布，它的许可证原文保存在 [`licenses/relaymote/LICENSE`](licenses/relaymote/LICENSE)。
