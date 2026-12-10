@@ -596,7 +596,7 @@ func (s *Store) historyPoint(ctx context.Context, row Session, id string, rewind
 		var prompt *string
 		if entry.Type == "user" && (rewind || entry.UUID == id) {
 			if message := flatten(entry.TranscriptRow); message != nil && message.Role == "user" {
-				text := partText(entry.Message.Content)
+				text := promptText(entry.Message.Content)
 				prompt = &text
 			}
 		}

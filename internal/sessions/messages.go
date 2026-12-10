@@ -202,7 +202,7 @@ func TranscriptSpokenText(line []byte) string {
 	}
 	switch row.Type {
 	case "user":
-		text, notice := unwrap(caveat.ReplaceAllString(partText(row.Message.Content), ""))
+		text, notice := unwrap(caveat.ReplaceAllString(promptText(row.Message.Content), ""))
 		if notice {
 			return ""
 		}
@@ -275,6 +275,29 @@ func partText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(texts, "\n")
+}
+
+var reminderBlock = regexp.MustCompile(`(?s)^\s*<system-reminder>.*</system-reminder>\s*$`)
+
+// promptText is what a person sent: Desktop can put its own reminder block before their words in the same row,
+// and those words are theirs however short they are.
+func promptText(raw json.RawMessage) string {
+	if text, ok := rawString(raw); ok {
+		return text
+	}
+	var all, own []string
+	for _, b := range contentBlocks(raw) {
+		if b.Type == "text" {
+			all = append(all, b.Text)
+			if !reminderBlock.MatchString(b.Text) {
+				own = append(own, b.Text)
+			}
+		}
+	}
+	if len(own) == 0 {
+		return strings.Join(all, "\n")
+	}
+	return strings.Join(own, "\n")
 }
 
 func jsText(raw json.RawMessage) string {
@@ -592,7 +615,7 @@ func flatten(row TranscriptRow) *Message {
 		if len(results) > 0 {
 			return resultMessage(row, results, ts)
 		}
-		text := partText(content)
+		text := promptText(content)
 		// Claude Code's note before a local command (such as /context) is plumbing nobody typed.
 		if bare := caveat.ReplaceAllString(text, ""); bare != text {
 			if strings.TrimSpace(bare) == "" && len(row.Blocks()) <= 1 {
@@ -614,7 +637,7 @@ func flatten(row TranscriptRow) *Message {
 				raw, _ := rawString(a.Prompt)
 				return peerMessage(a.Origin, ts, raw)
 			case "human":
-				return userMessage(row, partText(a.Prompt), ts, true)
+				return userMessage(row, promptText(a.Prompt), ts, true)
 			}
 		}
 		switch a.Type {
