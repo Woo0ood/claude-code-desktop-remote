@@ -5,8 +5,7 @@ import { ago, elapsed } from '../../domain/format';
 import { language } from '../../domain/prefs';
 import { useT } from '../../i18n';
 import { useAct } from '../../ui/act';
-import { Button } from '../../ui/button';
-import { Options } from '../../ui/controls';
+import { Button, IconButton } from '../../ui/button';
 import { copyText } from '../../ui/copy';
 import { Icon } from '../../ui/icon';
 import { toast } from '../../ui/toast';
@@ -143,7 +142,9 @@ export function DeviceList({ actions, queryKey, refreshEvery }: {
 }
 
 const lifetime = 10 * 60 * 1000;
-const loopbackLink = (url: string) => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url);
+export const loopbackLink = (url: string) => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url);
+/** The public address when one is set, since it works from anywhere; otherwise this computer's own. */
+export const pairLink = (pair: PairCodeData) => pair.links.find(l => l.kind === 'public') ?? pair.links[0];
 /** Eight-character codes read and type more easily as two groups of four. The dot is drawn by CSS, so a copied code is just the eight characters. */
 export const groupCode = (code: string) => code.length === 8 ? <><span className="pair-half">{code.slice(0, 4)}</span><span className="pair-half">{code.slice(4)}</span></> : code;
 
@@ -152,7 +153,6 @@ export function PairCode({ issue }: { issue: () => Promise<PairCodeData> }) {
   const t = useT();
   const { busy, run } = useAct();
   const [pair, setPair] = useState<PairCodeData | null>(null);
-  const [kind, setKind] = useState('');
   const [left, setLeft] = useState(0);
   const make = () => void run(async () => {
     const next = await issue();
@@ -170,30 +170,31 @@ export function PairCode({ issue }: { issue: () => Promise<PairCodeData> }) {
     return () => clearInterval(timer);
   }, [pair]); // A new code starts a new countdown.
 
-  const link = pair && (pair.links.find(l => l.kind === kind) ?? pair.links.find(l => l.kind === 'public') ?? pair.links[0]);
+  const link = pair && pairLink(pair);
   if (!pair || !link) return <div className="fd"><div className="h add-row"><div>{t('devices.add')}<small>{t('devices.addHint')}</small></div>
     <Button small kind="primary" busy={busy} onClick={make}>{t('devices.make')}</Button></div></div>;
 
-  const copy = () => void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
+  const copy = (text: string) => void copyText(text).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
   return <>
     <div className="fd pairc">
       <div className="qr">{link.qr && <img key={link.url} src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
       <div className="pair-info">
         <div className="cap">{t('admin.pair.scan')}</div>
-        {pair.code && <div key={pair.code} className="pair-code-value mono" aria-label={pair.code}>{groupCode(pair.code)}</div>}
+        {pair.code && <div className="pair-code-row">
+          <div key={pair.code} className="pair-code-value mono" aria-label={pair.code}>{groupCode(pair.code)}</div>
+          <IconButton icon="copy" label={t('devices.copyCode')} onClick={() => copy(pair.code!)} />
+        </div>}
         <div className="pair-timer"><span className="pair-bar"><i style={{ width: `${Math.max(0, Math.min(100, left / lifetime * 100))}%` }} /></span>
           {t('admin.pair.left', { time: elapsed(Math.max(left, 0)) })}</div>
-        {pair.links.length > 1 && <Options label={t('devices.address')} value={link.kind} onPick={setKind}
-          options={pair.links.map(l => ({ id: l.kind, name: t(l.kind === 'public' ? 'admin.pair.public' : 'admin.pair.local') }))} />}
         <div className="pair-url mono">{link.url}</div>
         <div className="pair-acts">
-          <Button small onClick={copy}><Icon name="copy" small />{t('devices.copy')}</Button>
+          <Button small onClick={() => copy(link.url)}><Icon name="copy" small />{t('devices.copy')}</Button>
           <Button small disabled={busy} onClick={make}>{t('admin.pair.another')}</Button>
         </div>
         <p className="pair-warn">{t('devices.warn')}</p>
       </div>
     </div>
-    {pair.links.every(l => loopbackLink(l.url)) && <p className="hint foot">{t('devices.onlyHere')}</p>}
+    {link.kind !== 'public' && <p className="hint foot">{t(loopbackLink(link.url) ? 'devices.onlyHere' : 'devices.lanOnly')}</p>}
   </>;
 }
 

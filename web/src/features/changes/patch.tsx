@@ -44,11 +44,11 @@ export function Patch({ patch, binary, content, renamed, withheld }: Partial<Fil
     return <p className="hint">{t(key)}</p>;
   }
   return <div className="df" tabIndex={0} role="region" aria-label={t('chg.diff')}>
-    {(all ? rows : rows.slice(0, LIMIT)).map((row, i) => (
+    <div className="dh">{(all ? rows : rows.slice(0, LIMIT)).map((row, i) => (
       <div key={i} className={row.mark === '+' ? 'dl add' : row.mark === '-' ? 'dl del' : 'dl'}>
         <i>{row.old}</i><i>{row.next}</i><b aria-hidden="true">{row.mark}</b><span>{row.text || ' '}</span>
       </div>
-    ))}
+    ))}</div>
     {!all && rows.length > LIMIT && <button type="button" className="more" onClick={() => setAll(true)}>{t('chg.allLines', { n: rows.length })}</button>}
   </div>;
 }

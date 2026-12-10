@@ -13,6 +13,9 @@
   width: auto;
 }
 
+.tasks-row .ln > svg.i { transition: transform .3s var(--sp); }
+.tasks-row .ln[aria-expanded=true] > svg.i { transform: rotate(90deg); }
+
 .tasks-row .ln:focus-visible {
   outline-offset: -2px;
 }

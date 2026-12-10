@@ -6,6 +6,7 @@ import { ago } from '../../domain/format';
 import { useT, type Key, type T } from '../../i18n';
 import { language } from '../../domain/prefs';
 import { Button } from '../../ui/button';
+import { Collapse } from '../../ui/collapse';
 import { Icon } from '../../ui/icon';
 import { branchesQuery, changeKey, commitQuery, commitsQuery, fileQuery, repoQuery, summaryQuery, switchBranch, type ChangedFile } from './api';
 import { Patch } from './patch';
@@ -80,7 +81,7 @@ const FileRow = memo(function FileRow({ file, expanded, toggle, detail }: {
       <Counts {...file} />
       <Icon name="cv" small />
     </button>
-    {expanded && <div className="chg-detail">{detail(file)}</div>}
+    <Collapse open={expanded}>{() => <div className="chg-detail">{detail(file)}</div>}</Collapse>
   </li>;
 });
 
@@ -130,7 +131,7 @@ function Commits({ id }: { id: string }) {
                 </small>
               </span><Icon name="cv" small />
             </button>
-            {expanded && <div className="chg-detail chg-commit-diff"><CommitDetail key={c.sha} id={id} sha={c.sha} /></div>}
+            <Collapse open={expanded}><div className="chg-detail chg-commit-diff"><CommitDetail key={c.sha} id={id} sha={c.sha} /></div></Collapse>
           </li>;
         })}
       </ul> : <p className="hint">{t('chg.noCommits')}</p>}

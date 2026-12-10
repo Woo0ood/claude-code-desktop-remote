@@ -3,10 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { call } from '../api/http';
 import { ago, elapsed } from '../domain/format';
 import { language } from '../domain/prefs';
-import { DeviceTime, groupCode, type PairCodeData } from '../features/settings/devices';
+import { DeviceTime, groupCode, loopbackLink, pairLink, type PairCodeData } from '../features/settings/devices';
 import { useT } from '../i18n';
 import { useAct } from '../ui/act';
 import { copyText } from '../ui/copy';
+import { Collapse } from '../ui/collapse';
 import { Menu, MenuItem, MenuLine } from '../ui/menu';
 import { toast } from '../ui/toast';
 import { adminPath, keys, read, write, type AdminDevice } from './api';
@@ -19,7 +20,6 @@ function PairNow() {
   const t = useT();
   const { busy, run } = useAct();
   const [pair, setPair] = useState<PairCodeData | null>(null);
-  const [kind, setKind] = useState('');
   const [left, setLeft] = useState(0);
   const make = () => void run(async () => {
     const next = await write<PairCodeData>('/pair-code', {});
@@ -37,8 +37,8 @@ function PairNow() {
     return () => clearInterval(timer);
   }, [pair]); // A new code starts a new countdown.
 
-  const link = pair && (pair.links.find(l => l.kind === kind) ?? pair.links.find(l => l.kind === 'public') ?? pair.links[0]);
-  const copy = () => link && void copyText(link.url).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
+  const link = pair && pairLink(pair);
+  const copy = (text: string) => void copyText(text).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed') }));
 
   if (!pair || !link) return <div className="pair">
     <div className="qr-box is-empty"><Ic name="phone" /></div>
@@ -53,17 +53,16 @@ function PairNow() {
     <div className="qr-box">{link.qr && <img key={link.url} src={'data:image/svg+xml;utf8,' + encodeURIComponent(link.qr)} alt={t('devices.code')} />}</div>
     <div>
       <div className="t2" style={{ marginTop: 0 }}>{t('admin.pair.scan')}</div>
-      {pair.code && <div key={pair.code} className="code" aria-label={pair.code}>{groupCode(pair.code)}</div>}
+      {pair.code && <div className="code-row">
+        <div key={pair.code} className="code" aria-label={pair.code}>{groupCode(pair.code)}</div>
+        <button type="button" className="bt g icon" aria-label={t('devices.copyCode')} title={t('devices.copyCode')} onClick={() => copy(pair.code!)}><Ic name="copy" /></button>
+      </div>}
       <div className="timer"><span className="bar"><i style={{ width: `${Math.max(0, Math.min(100, left / lifetime * 100))}%` }} /></span>
         {t('admin.pair.left', { time: elapsed(Math.max(left, 0)) })}</div>
-      {pair.links.length > 1 && <div className="segmented" role="radiogroup" aria-label={t('devices.address')} style={{ marginTop: 12 }}>
-        {pair.links.map(l => <button key={l.kind} type="button" role="radio" aria-checked={l.kind === link.kind}
-          className={l.kind === link.kind ? 'on' : undefined} onClick={() => setKind(l.kind)}>
-          {t(l.kind === 'public' ? 'admin.pair.public' : 'admin.pair.local')}</button>)}
-      </div>}
       <div className="link-url">{link.url}</div>
+      {link.kind !== 'public' && <p className="reach-hint">{t(loopbackLink(link.url) ? 'admin.pair.loopback' : 'admin.pair.lanOnly')} <a href="#/settings">{t('admin.reach.setPublic')}</a></p>}
       <div className="acts">
-        <button type="button" className="bt" onClick={copy}><Ic name="copy" />{t('devices.copy')}</button>
+        <button type="button" className="bt" onClick={() => copy(link.url)}><Ic name="copy" />{t('devices.copy')}</button>
         <button type="button" className="bt g" disabled={busy} onClick={make}>{t('admin.pair.another')}</button>
       </div>
       <p className="warn">{t('devices.warn')}</p>
@@ -99,7 +98,7 @@ function PermanentPassword() {
         <span className="t2" style={{ marginLeft: 8 }}>{status.data ? t(on ? 'admin.password.onHint' : 'admin.password.offHint') : ''}</span></span>
       {status.data && <span className={'tag' + (on ? '' : ' mute')}>{t(on ? 'admin.passwordOn' : 'admin.passwordOff')}</span>}
     </button>
-    {open && <div className="password">
+    <Collapse open={open}><div className="password">
       <p className="t2" style={{ marginTop: 0 }}>{t('admin.passwordHint')}</p>
       {status.data?.updatedAt != null && <p className="t2">{t('admin.passwordUpdated')} <DeviceTime at={status.data.updatedAt} /></p>}
       <form className="form" onSubmit={event => { event.preventDefault(); update({ password }); }}>
@@ -114,7 +113,7 @@ function PermanentPassword() {
         <button type="button" className="bt sm" onClick={() => setConfirmOff(false)}>{t('ui.cancel')}</button>
         <button type="button" className="bt sm d1" disabled={busy} onClick={() => update({ enabled: false })}>{t('admin.passwordDisable')}</button>
       </div>}
-    </div>}
+    </div></Collapse>
   </>;
 }
 

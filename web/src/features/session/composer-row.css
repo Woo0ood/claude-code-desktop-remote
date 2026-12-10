@@ -55,29 +55,35 @@
 @keyframes popover-out { to { opacity: 0; transform: scale(.98); } }
 .m .composer-popover { width: calc(100dvw - 16px); max-height: min(var(--radix-popover-content-available-height), 55dvh); }
 .composer-popover:focus { outline: none; }
-.composer-popover h3 { margin: 0 0 5px; font-size: inherit; font-weight: 650; }
+.composer-popover h3 { margin: 0 0 6px; font-size: inherit; font-weight: 650; }
 .composer-popover p { margin: 5px 0; }
 .composer-popover > section + section {
   border-top: 1px solid var(--hair);
   padding-top: 10px;
   margin-top: 10px;
 }
-.composer-popover .pk button {
-  gap: 8px;
+/* Rows stand apart with a little air and reach out toward the box's edge, so their words line up with every
+   title in the box; only the tick marks the choice, so the row under the pointer is the only one shaded.
+   :is(.d, .m) outranks the app-wide `.d .pk button`, which loads later and would squash these rows. */
+:is(.d, .m) .composer-popover .pk { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+:is(.d, .m) .composer-popover .pk button {
+  gap: 10px;
   border: 0;
-  border-radius: 8px;
-  padding: 5px 8px;
+  border-radius: 9px;
+  padding: 7px 8px;
+  line-height: 18px;
   text-align: start;
 }
-.composer-popover .pk button > svg { flex: none; }
-.composer-popover .pk button[aria-checked=true] { background: var(--fill); }
+:is(.d, .m) .composer-popover .pk button + button { border-top: 0; }
+:is(.d, .m) .composer-popover .pk button > svg { flex: none; }
 @media (hover: hover) {
-  .composer-popover .pk button:hover:not(:disabled) { background: var(--fill); }
+  :is(.d, .m) .composer-popover .pk button:hover:not(:disabled) { background: var(--fill); }
 }
-.composer-permissions .pk small { display: block; color: var(--dim); }
+:is(.d, .m) .composer-popover .pk button:focus-visible { background: var(--fill); outline: 0; }
+.composer-permissions .pk small { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--dim); text-wrap: pretty; }
 .m .composer-confirm .bt { min-height: 44px; }
 .composer-confirm { padding: 8px; margin-top: 8px; border-radius: 8px; background: var(--waitbg); }
-.composer-all-models { min-height: 36px; padding: 0 8px; color: var(--run); }
+.composer-all-models { min-height: 36px; padding: 0 8px; margin: 2px -8px 0; border-radius: 9px; color: var(--run); }
 .d .composer-all-models { min-height: 28px; }
 .composer-effort .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; border-radius: 12px; }
 .composer-effort .seg button { padding: 0 4px; font-size: inherit; }

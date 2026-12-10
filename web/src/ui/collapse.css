@@ -1,0 +1,8 @@
+/* The row grows from 0fr to 1fr, which is the content's own height; the content is clipped only while it moves. */
+/* One column as wide as the box, never its content: a long unbroken line must scroll inside, not widen the page. */
+.clp { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; transition: grid-template-rows .32s var(--sp), opacity .32s var(--sp); }
+.clp > .clp-in { min-height: 0; min-width: 0; overflow: hidden; }
+.clp.settled > .clp-in { overflow: visible; }
+.clp.shut { grid-template-rows: 0fr; opacity: 0; transition-duration: .22s; }
+@starting-style { .clp { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .clp > .clp-in { overflow: visible; } }

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Collapse } from './collapse';
 import { Icon } from './icon';
 import './fold.css';
 
@@ -10,7 +11,7 @@ export function Fold({ label, summary, className, busy, children }: { label: str
       <button type="button" className="ln fold-h" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="grow">{label}</span>{summary != null && <span className="val one">{summary}</span>}<Icon name="cv" small />
       </button>
-      {open && children}
+      <Collapse open={open}>{children}</Collapse>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 .ri[data-depth="1"], .fork-foot[data-depth="1"] { --fork-indent: 14px; }
 .ri[data-depth="2"], .fork-foot[data-depth="2"] { --fork-indent: 28px; }
 .ri[data-depth] > .rw > .go1 { padding-inline-start: calc(16px + var(--fork-indent)); gap: 7px; }
-.d .ri[data-depth] > .rw > .go1 { padding-inline-start: calc(8px + var(--fork-indent)); gap: 5px; }
+.d .ri[data-depth] > .rw > .go1 { padding-inline-start: calc(10px + var(--fork-indent)); gap: 6px; }
 .fork-glyph { display: inline-flex; flex: none; color: var(--dim); }
 .fork-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); border-radius: 7px; }
 /* On a computer the switch follows the session's name. */

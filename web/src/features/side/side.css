@@ -67,6 +67,21 @@
 @keyframes side-fade-in {
   from { opacity: 0; }
 }
+/* Docked: the pane grows from the cell's edge and the conversation gives way; its content keeps its full width and
+   is revealed from the right, so nothing inside reflows while it moves. An animation, not a transition, so dragging the
+   divider or resizing the window still follows the pointer at once. */
+.side-pane:not(.side-overlay) { overflow: hidden; justify-content: flex-end; }
+.side-pane:not(.side-overlay) > .side-tabs { flex: none; width: var(--side-width); }
+.side-pane.enter:not(.side-overlay) { animation: side-open .36s var(--sp); }
+.side-pane.enter:not(.side-overlay) > .side-tabs { animation: side-fade-in .36s var(--sp); }
+.side-pane.bye:not(.side-overlay) { animation: side-close .26s var(--sp) forwards; }
+.side-pane.bye:not(.side-overlay) > .side-tabs { animation: side-fade-out .2s forwards; }
+.side-pane.side-overlay.bye { animation: side-leave .22s var(--sp) forwards; }
+.side-scrim.bye { animation: side-fade-out .22s forwards; pointer-events: none; }
+@keyframes side-open { from { width: 0; } }
+@keyframes side-close { to { width: 0; } }
+@keyframes side-leave { to { transform: translateX(24px); opacity: 0; } }
+@keyframes side-fade-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .side-pane.side-overlay { animation-name: side-fade-in; }
 }
@@ -80,7 +95,7 @@
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--hair);
-  padding: 8px;
+  padding: 8px 14px;
 }
 .side-overlay .side-bar { padding-inline: 12px; }
 .side-tab-scroll {
@@ -112,7 +127,8 @@
   z-index: 1;
 }
 .side-tab-close .ib { width: 30px; height: 30px; }
-.side-pane .sc { padding: 16px 12px; }
+/* The tab above and the cards below start at the same edge. */
+.side-pane .sc { padding: 16px; }
 /* Keep text readable where row, card and badge fills overlap in desktop tabs. */
 .side-pane :is(.chg, .pr-pane, .tasks-pane) {
   --dim: #53535b;

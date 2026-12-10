@@ -1,9 +1,10 @@
-import { createContext, memo, useContext, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { Message } from '../../api/types';
 import { toBlocks, toolKind, type Block, type Step } from '../../domain/blocks';
 import { language } from '../../domain/prefs';
 import { stepsSummary, stepVerb } from '../../domain/steps-summary';
 import { CLIBackend, useT, type T } from '../../i18n';
+import { Collapse } from '../../ui/collapse';
 import { Icon } from '../../ui/icon';
 import { Spark } from '../../ui/spark';
 import { AttachedFiles, splitAttachments } from '../attach/sent';
@@ -40,7 +41,7 @@ function StepRow({ s }: { s: Step }) {
   return (
     <>
       <button type="button" className={s.error ? 'st bad' : s.done || now ? 'st' : 'st no'} aria-expanded={open} onClick={() => setOpen(!open)}>{line}</button>
-      {open && (s.id && id ? <StepDetail id={id} tool={s.id} /> : <pre className="so" tabIndex={0} aria-label={t('log.output')}>{s.output}</pre>)}
+      <Collapse open={open}>{s.id && id ? <StepDetail id={id} tool={s.id} /> : <pre className="so" tabIndex={0} aria-label={t('log.output')}>{s.output}</pre>}</Collapse>
     </>
   );
 }
@@ -51,7 +52,7 @@ function StepGroup({ b }: { b: Extract<Block, { k: 'steps' }> }) {
   return (
     <>
       <button type="button" className={open ? 'st mr op' : 'st mr'} aria-expanded={open} onClick={() => setOpen(!open)}>{running ? <Spark /> : <Icon name="cv" />}{stepsSummary(b.steps, t, language())}</button>
-      {open && b.steps.map(s => <StepRow key={s.key} s={s} />)}
+      <Collapse open={open}>{b.steps.map(s => <StepRow key={s.key} s={s} />)}</Collapse>
     </>
   );
 }
@@ -59,14 +60,19 @@ function Note({ b }: { b: Extract<Block, { k: 'note' }> }) {
   const t = useT(), title = b.kind === 'peer' && b.title ? t('log.note.peerNamed', { name: b.title }) : t(`log.note.${b.kind}`);
   if (b.kind === 'attachment') return <div className="nt">{title} <span className="mono">{b.text}</span></div>;
   if (b.kind === 'retry') return <div className="nt" role="status">{title}{': '}{b.text}</div>;
-  return <details className="nt"><summary><Icon name="cv" />{title}</summary><pre>{b.text}</pre></details>;
+  return <Disclosure className="nt" label={title}><pre>{b.text}</pre></Disclosure>;
+}
+/** A line that opens what is under it, growing open and shrinking shut. */
+function Disclosure({ className, label, children }: { className: string; label: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className={className}><button type="button" className="dsum" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="cv" />{label}</button><Collapse open={open}>{children}</Collapse></div>;
 }
 const One = memo(({ b }: { b: Block }) => {
   const t = useT(), id = useContext(Session), onWidgetPrompt = useContext(WidgetPrompt);
   switch (b.k) {
     case 'prompt': {
       const { paths, text } = splitAttachments(b.text);
-      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <details key={i} className="ps"><summary><Icon name="cv" />{t('log.pasted', { n: p.split('\n').length })}</summary><pre tabIndex={0}>{p}</pre></details>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
+      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <Disclosure key={i} className="ps" label={t('log.pasted', { n: p.split('\n').length })}><pre tabIndex={0}>{p}</pre></Disclosure>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
     }
     case 'text': return <div className="tx"><Markdown text={b.md} /></div>;
     case 'steps': return <StepGroup b={b} />;

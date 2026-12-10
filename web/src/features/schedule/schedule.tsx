@@ -6,6 +6,7 @@ import { language } from '../../domain/prefs';
 import { useT, type Key } from '../../i18n';
 import { Button } from '../../ui/button';
 import { Switch } from '../../ui/controls';
+import { Collapse } from '../../ui/collapse';
 import { Icon } from '../../ui/icon';
 import { SheetPage } from '../../ui/page';
 import './schedule.css';
@@ -86,12 +87,12 @@ function TaskRow({ task }: { task: Task }) {
             </>}
           </span>
         </button>
-        <Icon name={open ? 'dn' : 'cv'} small />
+        <Icon name="cv" small />
         {task.canChange && <Switch on={task.enabled} label={t(task.enabled ? 'schedule.pause' : 'schedule.resume', { name: task.name })}
           disabled={change.isPending} onChange={enabled => change.mutate(enabled)} />}
       </div>
       {change.isError && <p className="err sched-err" role="alert">{t('schedule.changeError')}</p>}
-      <div className="sched-detail" id={details} hidden={!open}>
+      <Collapse open={open} keep id={details}><div className="sched-detail">
         {task.description && <p className="sched-desc">{task.description}</p>}
         {!task.canChange && <p className="hint">{t('schedule.manageOnComputer')}</p>}
         <dl className="sched-facts">
@@ -114,7 +115,7 @@ function TaskRow({ task }: { task: Task }) {
         </ul>}
         {task.historyUnavailable && <p className="hint">{t('schedule.historyError')}</p>}
         {!task.runs.length && !task.historyUnavailable && <p className="hint">{t('schedule.noRuns')}</p>}
-      </div>
+      </div></Collapse>
     </li>
   );
 }

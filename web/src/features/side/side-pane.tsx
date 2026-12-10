@@ -8,6 +8,7 @@ import { activate, closeTab, fit, revealForTab, setOpen, setWidth, SIDE_MIN, tab
 import { side, useSide } from '../../domain/side-store';
 import { useT } from '../../i18n';
 import { IconButton } from '../../ui/button';
+import { useLinger } from '../../ui/linger';
 import { Controls } from '../controls/controls';
 import { PANES } from '../panes';
 import { usePaneWidth } from './cell-width';
@@ -123,56 +124,65 @@ export function SidePane({ s, paneKey }: { s: SlimSession; paneKey: string }) {
   }, [paneKey, setOverlay]);
   useAskTarget(paneKey, s.id, width);
 
-  const floating = !fitted.docked && width > 0 && overlay;
-  // Keep the pane mounted until the resize effect can return focus from a closing overlay.
-  if (!((fitted.docked && shown.open) || (width > 0 && overlay))) return null;
+  const visible = (fitted.docked && shown.open) || (width > 0 && overlay);
+  const now = { shown, fitted, overlay, floating: !fitted.docked && width > 0 && overlay };
+  // What was on screen, so a closing pane slides away showing that rather than what closing left behind.
+  const last = useRef(now);
+  if (visible) last.current = now;
+  // Keep the pane mounted until it has slid away; the resize effect can still return focus from a closing overlay.
+  const [kept, leaving] = useLinger(visible ? true : null, 260);
+  // A pane that opens while the session is on screen slides in; one that is already open when the session opens does not.
+  const closedBefore = useRef(false);
+  if (!kept) { closedBefore.current = true; return null; }
+  const v = visible ? now : last.current;
   const dismissOverlay = () => {
     restoreToggle();
     setOverlay(paneKey, false);
   };
   return <>
-    {floating && <button type="button" className="side-scrim" tabIndex={-1}
+    {v.floating && <button type="button" className={leaving ? 'side-scrim bye' : 'side-scrim'} tabIndex={-1}
       aria-label={t('side.dismissOverlay')} onClick={dismissOverlay} />}
-    {fitted.docked && <PaneDivider paneId={paneId} title={s.title} cellWidth={width} width={fitted.width}
+    {v.fitted.docked && !leaving && <PaneDivider paneId={paneId} title={s.title} cellWidth={width} width={fitted.width}
       resize={value => act(paneKey, s.id, state => setWidth(state, value, width))} />}
-    <aside ref={pane} id={paneId} className={fitted.docked ? 'side-pane' : 'side-pane side-overlay'}
-      aria-label={t('side.landmark', { title: s.title })} style={{ width: fitted.width }}>
-      <Tabs.Root key={s.id} className="side-tabs" value={tabValue(shown.active)}
+    <aside ref={pane} id={paneId} className={['side-pane', !v.fitted.docked && 'side-overlay', leaving ? 'bye' : closedBefore.current && 'enter'].filter(Boolean).join(' ')}
+      inert={leaving || undefined}
+      aria-label={t('side.landmark', { title: s.title })} style={{ width: v.fitted.width, ['--side-width' as string]: `${v.fitted.width}px` }}>
+      <Tabs.Root key={s.id} className="side-tabs" value={tabValue(v.shown.active)}
         onValueChange={value => act(paneKey, s.id, state => {
           const key = decodeURIComponent(value);
           const next = activate(state, key, Date.now());
           return key === 'controls' ? setOpen(next) : next;
         })}>
         <div className="side-bar">
-          <div className="side-tab-scroll" style={{ gridTemplateColumns: `repeat(${shown.tabs.length}, max-content)` }}>
+          <div className="side-tab-scroll" style={{ gridTemplateColumns: `repeat(${v.shown.tabs.length}, max-content)` }}>
             <Tabs.List className="side-tab-list" aria-label={t('side.tabs')}>
-              {shown.tabs.map(tab => {
+              {v.shown.tabs.map(tab => {
                 const key = tabKey(tab), title = tabTitle(tab, t, prs);
                 return <Tabs.Trigger key={key} className={tab.kind === 'controls' ? 'side-tab one' : 'side-tab one closable'}
                   value={tabValue(key)} title={title}
-                  onClick={tab.kind === 'controls' && shown.auto ? () => act(paneKey, s.id, state => setOpen(state)) : undefined}
+                  onClick={tab.kind === 'controls' && v.shown.auto ? () => act(paneKey, s.id, state => setOpen(state)) : undefined}
                 >{title}</Tabs.Trigger>;
               })}
             </Tabs.List>
-            {shown.tabs.slice(1).map((tab, i) => {
+            {v.shown.tabs.slice(1).map((tab, i) => {
               const key = tabKey(tab), title = tabTitle(tab, t, prs);
               return <span className="side-tab-close" style={{ gridColumn: i + 2 }} key={key}>
                 <IconButton icon="x" label={t('side.closeTab', { title })} onClick={e => {
                   const list = e.currentTarget.closest('.side-tab-scroll');
                   act(paneKey, s.id, state => closeTab(state, key));
                   const updated = side.getState();
-                  const visible = fitted.docked ? updated.cells[paneKey]?.open : updated.overlay[paneKey];
+                  const visible = v.fitted.docked ? updated.cells[paneKey]?.open : updated.overlay[paneKey];
                   if (!visible) restoreToggle();
                   else requestAnimationFrame(() => list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
                 }} />
               </span>;
             })}
           </div>
-          {overlay && <IconButton icon="x" label={t('ui.close')} data-side-dismiss="" onClick={dismissOverlay} />}
+          {v.overlay && <IconButton icon="x" label={t('ui.close')} data-side-dismiss="" onClick={dismissOverlay} />}
         </div>
-        {shown.tabs.map(tab => {
+        {v.shown.tabs.map(tab => {
           const key = tabKey(tab);
-          const active = key === shown.active;
+          const active = key === v.shown.active;
           const keepMounted = tab.kind === 'file' && isHTML(tab.path);
           const page = tab.kind === 'pane' ? PANES.find(p => p.id === tab.id) : undefined;
           return <Tabs.Content key={key} value={tabValue(key)} className="sc"

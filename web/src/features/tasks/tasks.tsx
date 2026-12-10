@@ -5,6 +5,7 @@ import { call } from '../../api/http';
 import { CLIBackend, useT } from '../../i18n';
 import { Button } from '../../ui/button';
 import { Elapsed } from '../../ui/elapsed';
+import { Collapse } from '../../ui/collapse';
 import { Icon } from '../../ui/icon';
 import './tasks.css';
 
@@ -72,7 +73,7 @@ function TaskRow({ id, task, running, open, toggle }: { id: string; task: Task; 
           <span className="tasks-command mono one" title={name}>{name}</span>
           <small>{t(running ? 'tasks.running' : 'tasks.ended')}{running && <> · {t(cli ? 'tasks.about' : 'tasks.observed')} <Elapsed since={cli ? task.started ?? firstSeen : firstSeen} /></>}</small>
         </span>
-        <Icon name={open ? 'dn' : 'cv'} small />
+        <Icon name="cv" small />
       </button>
       {running && <Button kind="danger" small ref={stopButton} busy={stop.isPending}
         aria-label={t('tasks.stopNamed', { name })} aria-expanded={confirm} onClick={() => setConfirm(true)}>{t('tasks.stop')}</Button>}
@@ -87,9 +88,7 @@ function TaskRow({ id, task, running, open, toggle }: { id: string; task: Task; 
     {stop.isPending && <p className="hint tasks-detail" role="status">{t('tasks.stopping')}</p>}
     {stop.isSuccess && <p className="hint tasks-detail" role="status">{t(running ? 'tasks.requestedRunning' : 'tasks.requested')}</p>}
     {stop.isError && <p className="err tasks-detail" role="alert">{t(stopError === 'TASK_GONE' ? 'tasks.gone' : 'tasks.stopError')}</p>}
-    <div id={outputId} hidden={!open} className="tasks-detail">
-      {open && <TaskOutput id={id} task={task.id} running={running} />}
-    </div>
+    <Collapse open={open} keep id={outputId}><div className="tasks-detail"><TaskOutput id={id} task={task.id} running={running} /></div></Collapse>
   </li>;
 }
 
