@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TipProvider } from './ui/tip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applyPrefs, language } from './domain/prefs';
 import { useT } from './i18n';
@@ -35,6 +36,6 @@ document.head.append(Object.assign(document.createElement('link'), { rel: 'icon'
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>
-    <Control />
+    <TipProvider><Control /></TipProvider>
   </QueryClientProvider>,
 );

@@ -3,6 +3,7 @@ import { useLive } from '../../api/sessions';
 import { useT } from '../../i18n';
 import { useAct } from '../../ui/act';
 import { toast } from '../../ui/toast';
+import { Tip } from '../../ui/tip';
 
 export function useStop(id: string) {
   const t = useT(), live = useLive(), { busy, run } = useAct();
@@ -20,5 +21,5 @@ export function useStop(id: string) {
 /** The square stop button of a list row. */
 export function StopSquare({ id, title }: { id: string; title: string }) {
   const t = useT(), { busy, stop } = useStop(id);
-  return <button type="button" className="sq" disabled={busy} aria-busy={busy || undefined} aria-label={t('stop.named', { title })} title={t('stop.label')} onClick={stop}><i /></button>;
+  return <Tip label={t('stop.label')}><button type="button" className="sq" disabled={busy} aria-busy={busy || undefined} aria-label={t('stop.named', { title })} onClick={stop}><i /></button></Tip>;
 }

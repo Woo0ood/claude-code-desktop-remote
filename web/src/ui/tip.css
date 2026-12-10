@@ -1,0 +1,20 @@
+/* Ink on the page's own colour flipped, so it reads in light and dark alike. */
+.tip {
+  z-index: 100;
+  max-width: 260px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: pre-line;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+  animation: tip-in .14s cubic-bezier(.22, 1, .36, 1);
+}
+.tip[data-state=closed] { animation: tip-out .1s forwards; }
+@keyframes tip-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes tip-out { to { opacity: 0; } }

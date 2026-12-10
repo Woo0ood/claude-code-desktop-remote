@@ -495,7 +495,8 @@ func markPictures(m *Message, row TranscriptRow) {
 }
 
 func userMessage(row TranscriptRow, raw string, ts *string, midTurn bool) *Message {
-	m := &Message{Role: "user", TS: ts, MidTurn: midTurn}
+	// The uuid lets the client rewind or fork at this very message.
+	m := &Message{Role: "user", TS: ts, MidTurn: midTurn, UUID: row.UUID}
 	markPictures(m, row)
 	if strings.TrimSpace(raw) == "" {
 		if m.Images == 0 {
@@ -670,7 +671,7 @@ func assistantMessage(row TranscriptRow, ts *string) *Message {
 	if row.Message == nil {
 		return nil
 	}
-	m := &Message{Role: "assistant", TS: ts, Model: nullable(row.Message.Model), Stop: nullable(row.Message.StopReason), Tools: []ToolUse{}}
+	m := &Message{Role: "assistant", TS: ts, UUID: row.UUID, Model: nullable(row.Message.Model), Stop: nullable(row.Message.StopReason), Tools: []ToolUse{}}
 	var text, thinking strings.Builder
 	add := func(dst *strings.Builder, value string) {
 		if dst.Len() > 0 {

@@ -7,6 +7,7 @@ import { Elapsed } from '../../ui/elapsed';
 import { forward } from '../../ui/go';
 import { Icon } from '../../ui/icon';
 import { Spark } from '../../ui/spark';
+import { Tip } from '../../ui/tip';
 import { stars } from '../../domain/stars';
 import { useAsk } from '../controls/session-menu';
 import { StopSquare } from '../controls/stop';
@@ -31,11 +32,11 @@ export type ForkFold = { expanded: boolean; label: string; attention: boolean; d
 function FoldSwitch({ fold }: { fold: ForkFold }) {
   const t = useT();
   const act = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); if (!fold.disabled) fold.toggle(); };
-  return <span role="button" tabIndex={fold.disabled ? -1 : 0} className="fork-toggle" aria-expanded={fold.expanded} aria-label={fold.label} title={fold.label}
+  return <Tip label={fold.label}><span role="button" tabIndex={fold.disabled ? -1 : 0} className="fork-toggle" aria-expanded={fold.expanded} aria-label={fold.label}
     aria-disabled={fold.disabled || undefined} draggable={false} onClick={act} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') act(e); }}>
     <Icon name="cv" small />
     {fold.attention && <span className="group-attention" title={t('group.hiddenAttention')} />}
-  </span>;
+  </span></Tip>;
 }
 /** What a row uncovers when it is pulled to the left. */
 function Actions({ s, onDone }: { s: Row; onDone: () => void }) {

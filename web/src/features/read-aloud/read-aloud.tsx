@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { language } from '../../domain/prefs';
 import { useT } from '../../i18n';
+import { IconButton } from '../../ui/button';
 import { toast } from '../../ui/toast';
-import './read-aloud.css';
 
 function replyText(button: HTMLButtonElement) {
   // The log already rendered Markdown with the app's link and HTML rules.
-  let entry = button.parentElement?.previousElementSibling;
+  // The reply's action row sits in the entry that ends the reply; its text is there or in an entry before it.
+  let entry = button.closest('[data-key]');
   while (entry && !entry.matches('[data-key]:has(> .tx)')) entry = entry.previousElementSibling;
-  const reply = entry?.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
+  const reply = entry?.querySelector(':scope > .tx')?.cloneNode(true) as HTMLElement | undefined;
   if (!reply) return '';
   reply.querySelectorAll('pre').forEach(code => code.remove());
   reply.querySelectorAll('p, li, br, tr, th, td, h1, h2, h3, h4, h5, h6').forEach(block => block.after(' '));
@@ -126,5 +127,5 @@ export function ReadAloud({ reply }: { reply: string }) {
       done(true);
     }
   }
-  return <button className="read-aloud" type="button" onClick={e => toggle(e.currentTarget)}>{t(speaking ? 'readAloud.stop' : 'readAloud.start')}</button>;
+  return <IconButton icon={speaking ? 'mute' : 'vol'} on={speaking} label={t(speaking ? 'readAloud.stop' : 'readAloud.start')} onClick={e => toggle(e.currentTarget)} />;
 }

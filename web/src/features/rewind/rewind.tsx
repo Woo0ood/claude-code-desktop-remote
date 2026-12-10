@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { DropdownMenu } from 'radix-ui';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { asFailure } from '../../api/errors';
 import { call } from '../../api/http';
@@ -9,7 +8,6 @@ import { starting } from '../../domain/panel';
 import { CLIBackend, useT, type Key } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
 import { useGo } from '../../ui/go';
-import { Menu, MenuItem } from '../../ui/menu';
 import { Sheet } from '../../ui/sheet';
 import { toast } from '../../ui/toast';
 import { useCell } from '../split/cell';
@@ -21,7 +19,7 @@ type Choice = { kind: 'rewind' | 'fork'; uuid: string };
 type UndoChoice = { kind: 'undo'; before: string; prefill: string };
 
 const History = createContext<{
-  id: string; running: boolean; busy: boolean; choose: (choice: Choice) => void;
+  id: string; running: boolean; busy: boolean; cli: boolean; choose: (choice: Choice) => void;
 } | null>(null);
 
 const reasons: Record<string, Key> = {
@@ -119,7 +117,7 @@ export function PromptHistory({ id, running, onRewind, children }: {
     setChoice(next);
   };
   return (
-    <History.Provider value={{ id, running, busy, choose }}>
+    <History.Provider value={{ id, running, busy, cli, choose }}>
       {children}
       {focused && <Sheet open={!!choice} onClose={close} title={title}>
         <div className="rewind-confirm">
@@ -138,41 +136,52 @@ export function PromptHistory({ id, running, onRewind, children }: {
   );
 }
 
-export function PromptMenu({ target }: { target: Target }) {
-  const history = useContext(History), t = useT();
-  const cli = useContext(CLIBackend);
-  const [result, setResult] = useState<Eligibility | 'error' | null>(null);
-  const request = useRef<AbortController | null>(null);
-  const close = () => request.current?.abort();
-  useEffect(() => () => request.current?.abort(), []);
+/** Asks the server what a message allows: its uuid, and whether the conversation can go back to it now. */
+const eligibility = (id: string, target: Target) => call<Eligibility>('/api/ext/rewind/can?' + new URLSearchParams({ id, ...target }));
+const fail = (text: string) => toast.show({ text, tone: 'error' });
+
+/** Go back to a prompt, and branch off from it or from a reply, as buttons in the message's action row. */
+export function HistoryButtons({ target, rewind }: { target: Target; rewind?: boolean }) {
+  const history = useContext(History), t = useT(), [checking, setChecking] = useState(false);
   if (!history) return null;
-  const { id, running, busy, choose } = history;
-  const label = t('rewind.menu');
-
-  const open = () => {
-    close();
-    const controller = new AbortController();
-    request.current = controller;
-    setResult(null);
-    const query = new URLSearchParams({ id, ...target });
-    void call<Eligibility>('/api/ext/rewind/can?' + query, { signal: controller.signal }).then(
-      result => { if (!controller.signal.aborted) setResult(result); },
-      () => { if (!controller.signal.aborted) setResult('error'); },
-    );
+  const { id, running, busy, cli, choose } = history;
+  // Going back needs the server's word that it can; branching off a known message needs nothing more.
+  const resolve = async (check: boolean, then: (result: Eligibility & { uuid: string }) => void) => {
+    setChecking(true);
+    try {
+      const result = 'uuid' in target && !check ? { uuid: target.uuid, can: false } : await eligibility(id, target);
+      if (!result.uuid) fail(t('rewind.noPoint'));
+      else then({ ...result, uuid: result.uuid });
+    } catch (e) {
+      fail(t(asFailure(e).kind === 'unpaired' ? 'error.unpaired' : 'rewind.checkFailed'));
+    } finally {
+      setChecking(false);
+    }
   };
+  const back = () => void resolve(true, r => r.can ? choose({ kind: 'rewind', uuid: r.uuid }) : fail(t('rewind.unavailable')));
+  const fork = () => void resolve(false, r => choose({ kind: 'fork', uuid: r.uuid }));
+  return <>
+    {rewind && <IconButton icon="rewind" label={t(running ? 'rewind.running' : 'rewind.back')} disabled={busy || checking || running} onClick={back} />}
+    <IconButton icon="fork" label={t(cli && running ? 'rewind.running' : 'rewind.fork')} disabled={busy || checking || (cli && running)} onClick={fork} />
+  </>;
+}
 
-  return (
-    <Menu trigger={<IconButton icon="more" label={label} disabled={busy} />} label={label} onOpen={open} onClose={close}>
-      {cli && running ? (
-        <DropdownMenu.Item disabled className="mi rewind-menu-status" aria-live="polite">{t('rewind.running')}</DropdownMenu.Item>
-      ) : result && result !== 'error' && result.uuid ? <>
-        {result.can && !running && <MenuItem onPick={() => choose({ kind: 'rewind', uuid: result.uuid! })}>{t('rewind.back')}</MenuItem>}
-        <MenuItem onPick={() => choose({ kind: 'fork', uuid: result.uuid! })}>{t('rewind.fork')}</MenuItem>
-      </> : (
-        <DropdownMenu.Item disabled className="mi rewind-menu-status" aria-live="polite">
-          {t(result === 'error' ? 'rewind.checkFailed' : result ? 'rewind.noPoint' : 'rewind.checking')}
-        </DropdownMenu.Item>
-      )}
-    </Menu>
-  );
+/** Branches a whole session off, as it is now, and opens the new one. */
+export function useForkSession() {
+  const t = useT(), q = useQueryClient(), go = useGo(), busy = useRef(false);
+  return async (id: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const { sessionId } = await call<{ sessionId: string }>('/api/ext/fork', { body: { id } });
+      starting.set(sessionId, Date.now() + 20_000);
+      void q.invalidateQueries({ queryKey: ['sessions'] });
+      toast.show({ text: t('fork.done') });
+      go.to('/s/' + encodeURIComponent(sessionId));
+    } catch (e) {
+      fail(t(errorKey(e, 'fork')));
+    } finally {
+      busy.current = false;
+    }
+  };
 }

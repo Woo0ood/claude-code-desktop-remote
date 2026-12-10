@@ -13,7 +13,7 @@ export type Block =
   | { k: 'widget'; key: string; tool: string; title: string }
   | { k: 'page'; key: string; title: string; url: string | null; path: string | null }
   | ({ k: 'chart'; key: string } & ReturnType<typeof easelOutput>)
-  | { k: 'text'; key: string; md: string; ts: string | null }
+  | { k: 'text'; key: string; md: string; ts: string | null; uuid?: string }
   | { k: 'steps'; key: string; steps: Step[]; collapsed: boolean }
   | { k: 'note'; key: string; kind: NoteKind; title: string; text: string }
   | { k: 'answered'; key: string; pairs: { q: string; a: string }[]; dismissed: boolean }
@@ -150,7 +150,7 @@ export function toBlocks(messages: Message[], cliIdle = false): Block[] {
     if (m.role === 'result') { for (const id of m.forTools ?? []) { const s = byId.get(id); if (s) { s.error = !!m.error; s.output = text || null; s.images = pics(m); } const p = pages.get(id); if (p) p.url = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/.exec(text)?.[0] ?? null; } continue; }
     if (m.role === 'answered') { push({ k: 'answered', key, pairs: (m.pairs ?? []) as { q: string; a: string }[], dismissed: !!m.dismissed }); continue; }
     if (m.role === 'assistant') {
-      if (text.trim()) push({ k: 'text', key, md: text, ts: m.ts });
+      if (text.trim()) push({ k: 'text', key, md: text, ts: m.ts, ...(m.uuid && { uuid: m.uuid }) });
       (m.tools ?? []).forEach((t, i) => {
         if (isTurnTool(t.name)) return;
         const stopped = cliIdle && index > lastPrompt && t.id != null && !answered.has(t.id);

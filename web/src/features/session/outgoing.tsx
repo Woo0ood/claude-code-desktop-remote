@@ -5,7 +5,6 @@ import { blockedByDialog, needsManualRetry, type OutItem } from '../../domain/ou
 import type { PendingEntry } from '../../domain/pending';
 import { has, useT, type T } from '../../i18n';
 import { useAct } from '../../ui/act';
-import { IconButton } from '../../ui/button';
 import { AttachedFiles } from '../attach/sent';
 import { Blocker } from '../notify/blocker';
 
@@ -53,13 +52,11 @@ function Status({ id, e }: { id: string; e: PendingEntry }) {
 
 /** Messages of this session that the conversation does not show yet, where they will appear. */
 export function Pending({ id, entries }: { id: string; entries: PendingEntry[] }) {
-  const t = useT();
   return <>{entries.map(e => <div key={e.key} className="pend">
     {queued(e)
       ? <div className="pr h"><div>{e.text}<AttachedFiles id={id} paths={e.atts} /></div></div>
-      // Laid out as the conversation will show it, menu button included, so nothing moves when it takes over.
-      : <div className="pr rewind-prompt"><div>{e.text}<AttachedFiles id={id} paths={e.atts} /></div>
-        <IconButton icon="more" label={t('rewind.menu')} disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }} /></div>}
+      // Laid out as the conversation will show it, room for its action row included, so nothing moves when it takes over.
+      : <div className="pm"><div className="pr"><div>{e.text}<AttachedFiles id={id} paths={e.atts} /></div></div><div className="ma user" aria-hidden="true" /></div>}
     <Status id={id} e={e} />
   </div>)}</>;
 }

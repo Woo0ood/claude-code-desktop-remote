@@ -17,25 +17,23 @@ import { language } from '../../domain/prefs';
 import { CLIBackend, useT } from '../../i18n';
 import { starting } from '../../domain/panel';
 import { useCurrent } from '../../shell';
-import { Button, IconButton } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { keepDock, morph } from '../../ui/dock';
 import { forward } from '../../ui/go';
 import { PageHead } from '../../ui/page';
 import { useWide } from '../../ui/wide';
 import { SuggestionChip, useSuggestion } from '../suggest/suggest';
-import { copyText } from '../../ui/copy';
 import { Elapsed } from '../../ui/elapsed';
 import { Spark } from '../../ui/spark';
-import { toast } from '../../ui/toast';
 import { modeSubtitle } from '../commands/permission-mode';
 import { useStop } from '../controls/stop';
 import { closeSessionNotices } from '../notify/push';
 import { useExtras } from '../../api/extras';
 import { Chips } from './chips';
 import { Banner } from '../connection/banner';
-import { ReadAloud } from '../read-aloud/read-aloud';
 import { LimitResume } from '../usage/usage';
 import { PromptHistory } from '../rewind/rewind';
+import { Replies } from './message-actions';
 import { usePaneKey } from '../side/pane-key';
 import { CellWidth, useCellWidth } from '../side/cell-width';
 import { SidePane } from '../side/side-pane';
@@ -170,14 +168,15 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
       {header(s?.title ?? '', sub, s && head?.(s), parentLink)}
       <Banner inSession />
       {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div> : (
+        <Replies.Provider value={{ quote: setQuote, done: !running && !card && replyEnds }}>
         <Log id={id} state={logState} jump={sent} messages={messages} hasMore={!!log.data?.hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} hide={hide} onWidgetPrompt={onWidgetPrompt} sending={pending.length > 0}>
-          {!running && !card && last && replyEnds && <div className="mb"><IconButton icon="copy" label={t('copy.label')} onClick={() => void copyText(last.text!).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }))} /><IconButton icon="reply" label={t('quote.label')} onClick={() => setQuote(last.text!)} /><ReadAloud reply={last.text!} /></div>}
           {box && <NextBox id={id} box={box} onSent={onSent} />}
           {!running && (replyEnds || !last) && <Chips id={id} chips={extras.chips} />}
           <Pending id={id} entries={pending} />
           {processCrashed && <div className="nt" role="status">{t('log.processCrashed')}</div>}
           {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
         </Log>
+        </Replies.Provider>
       )}
       <div className="dk" ref={dockRef}>
         <LimitResume id={id} running={!!s?.running} lastUserAt={lastUserAt} />

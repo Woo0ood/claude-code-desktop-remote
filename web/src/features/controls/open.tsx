@@ -10,6 +10,7 @@ import { useT } from '../../i18n';
 import { IconButton } from '../../ui/button';
 import { useGo } from '../../ui/go';
 import { Icon } from '../../ui/icon';
+import { Tip } from '../../ui/tip';
 import { MenuItem, MenuLine, MenuSub } from '../../ui/menu';
 import { Sheet } from '../../ui/sheet';
 import { useWide } from '../../ui/wide';
@@ -40,7 +41,7 @@ export function Tools({ s }: { s: SlimSession }) {
     return <><MoreButton s={s}><SplitItems id={s.id} /></MoreButton>
       <IconButton data-side-toggle="" icon="side" label={t('controls.title')} on={docked ? shown.open : overlay} onClick={toggle} /></>;
   }
-  return <Link className="ib" to={`/s/${encodeURIComponent(s.id)}/controls`} aria-label={t('controls.title')} title={t('controls.title')}><Icon name="ctl" /></Link>;
+  return <Tip label={t('controls.title')}><Link className="ib" to={`/s/${encodeURIComponent(s.id)}/controls`} aria-label={t('controls.title')}><Icon name="ctl" /></Link></Tip>;
 }
 
 const directions = [

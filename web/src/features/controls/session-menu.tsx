@@ -10,6 +10,7 @@ import { Menu, MenuItem, MenuLine } from '../../ui/menu';
 import { toast } from '../../ui/toast';
 import { useWide } from '../../ui/wide';
 import { PaneItems } from '../panes';
+import { useForkSession } from '../rewind/rewind';
 import { focusSideCell } from '../side/open';
 import { useCell } from '../split/cell';
 
@@ -25,13 +26,14 @@ export function useAsk() {
   };
 }
 export function SessionItems({ s }: { s: SlimSession }) {
-  const t = useT(), ask = useAsk(), starred = stars(x => x.ids.has(s.id));
+  const t = useT(), ask = useAsk(), fork = useForkSession(), starred = stars(x => x.ids.has(s.id));
   const copy = () => void copyText(`${window.location.origin}/s/${encodeURIComponent(s.id)}`).then(ok => toast.show({ text: ok ? t('copy.done') : t('copy.failed'), ...(ok ? {} : { tone: 'error' as const }) }));
   return (
     <>
       <PaneItems s={s} />
       <MenuItem icon="star" onPick={() => stars.getState().toggle(s.id)}>{starred ? t('star.remove') : t('star.add')}</MenuItem>
       <MenuItem icon="pen" onPick={() => ask(s.id, 'rename')}>{t('rename.title')}</MenuItem>
+      {!s.archived && <MenuItem icon="fork" onPick={() => void fork(s.id)}>{t('fork.session')}</MenuItem>}
       <MenuItem icon="copy" onPick={copy}>{t('menu.link')}</MenuItem>
       {!s.archived && <><MenuLine /><MenuItem icon="box" danger onPick={() => ask(s.id, 'archive')}>{t('archive.title')}</MenuItem></>}
     </>

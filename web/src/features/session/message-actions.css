@@ -1,0 +1,33 @@
+/* A prompt is the user's words in a bubble on the right; Claude's replies run full width on the left. */
+.pm { display: flex; flex-direction: column; align-items: flex-end; margin: 22px 0 8px; }
+.d .pm { margin: 18px 0 6px; }
+.pm > .pr { margin: 0; }
+/* After a reply's own row, that row already makes the break. */
+.reply-end + [data-key] > .pm { margin-top: 10px; }
+:is(.pm, .reply-end):focus { outline: 0; }
+
+/* Under a prompt and at the end of a reply: when, then what can be done with it. */
+.ma { display: flex; align-items: center; gap: 2px; min-height: 44px; color: var(--dim); }
+.ma.user { justify-content: flex-end; margin-right: -8px; }
+.ma.reply { margin: -10px 0 6px -10px; }
+.ma .ib { color: var(--dim); }
+.ma svg.i { width: 18px; height: 18px; }
+.ma-time { padding: 0 8px; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.d .ma { min-height: 28px; }
+.d .ma.user { margin: 2px -6px 0 0; }
+.d .ma.reply { margin: -8px 0 8px -6px; }
+.d .ma .ib { width: 28px; height: 26px; border-radius: 7px; }
+.d .ma svg.i { width: 15px; height: 15px; }
+.d .ma-time { padding: 0 6px; font-size: 12px; }
+
+/* The row keeps its room and shows on hover or keyboard focus, so the conversation never shifts under the pointer.
+   A touch screen has no hover: tapping the message focuses it and opens its row there. */
+@media (hover: hover) {
+  .ma { opacity: 0; transition: opacity .16s var(--sp); }
+  :is(.pm, .reply-end):is(:hover, :focus-within) > .ma { opacity: 1; }
+  .ma .ib:hover { background: var(--fill); color: var(--ink); }
+}
+@media (hover: none) {
+  .ma { display: none; }
+  :is(.pm, .reply-end):focus-within > .ma { display: flex; animation: fi .2s var(--sp); }
+}

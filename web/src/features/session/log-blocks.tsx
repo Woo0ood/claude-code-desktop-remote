@@ -6,9 +6,9 @@ import { stepsSummary, stepVerb } from '../../domain/steps-summary';
 import { CLIBackend, useT, type T } from '../../i18n';
 import { Collapse } from '../../ui/collapse';
 import { Icon } from '../../ui/icon';
+import { PromptActions, Replies, ReplyActions } from './message-actions';
 import { Spark } from '../../ui/spark';
 import { AttachedFiles, splitAttachments } from '../attach/sent';
-import { PromptMenu } from '../rewind/rewind';
 import { useQuery } from '@tanstack/react-query';
 import { extrasQuery } from '../../api/extras';
 import { EaselCard } from './easel-card';
@@ -72,7 +72,9 @@ const One = memo(({ b }: { b: Block }) => {
   switch (b.k) {
     case 'prompt': {
       const { paths, text } = splitAttachments(b.text);
-      return <div className={b.queued ? 'pr h' : b.target ? 'pr rewind-prompt' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <Disclosure key={i} className="ps" label={t('log.pasted', { n: p.split('\n').length })}><pre tabIndex={0}>{p}</pre></Disclosure>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div>{b.target && <PromptMenu target={b.target} />}</div>;
+      const bubble = <div className={b.queued ? 'pr h' : 'pr'}><div className={b.shell ? 'mono' : undefined}>{text}{b.queued && <span className="dim"> · {t('log.queued')}</span>}{b.pastes.map((p, i) => <Disclosure key={i} className="ps" label={t('log.pasted', { n: p.split('\n').length })}><pre tabIndex={0}>{p}</pre></Disclosure>)}{b.images && id && <Pictures id={id} of={b.images} />}{id && <AttachedFiles id={id} paths={paths} />}</div></div>;
+      // Tapping a prompt on a touch screen focuses it, which shows its actions there the way hovering does elsewhere.
+      return b.queued ? bubble : <div className="pm" tabIndex={-1}>{bubble}<PromptActions text={b.text} ts={b.ts} target={b.target} /></div>;
     }
     case 'text': return <div className="tx"><Markdown text={b.md} /></div>;
     case 'steps': return <StepGroup b={b} />;
@@ -87,8 +89,31 @@ const One = memo(({ b }: { b: Block }) => {
   }
 }, (a, b) => a.b.key === b.b.key && JSON.stringify(a.b) === JSON.stringify(b.b));
 
+type Reply = Extract<Block, { k: 'text' }>;
+/** The last entry of each reply that has words, with the words it ends on. A reply ends where the next prompt starts;
+ * the latest one only once it has finished. */
+function replyEnds(blocks: Block[], lastDone: boolean): Map<string, Reply> {
+  const ends = new Map<string, Reply>();
+  let text: Reply | null = null, last: Block | null = null;
+  for (const b of blocks) {
+    if (b.k === 'prompt') {
+      if (text && last) ends.set(last.key, text);
+      text = last = null;
+      continue;
+    }
+    if (b.k === 'text') text = b;
+    last = b;
+  }
+  if (lastDone && text && last) ends.set(last.key, text);
+  return ends;
+}
+
 export function Blocks({ messages, hide, state = 'run', id = '', onWidgetPrompt }: { state?: LogState; id?: string; messages: Message[]; hide?: (b: Block) => boolean; onWidgetPrompt?: (text: string) => void }) {
-  const cliIdle = useContext(CLIBackend) && state === 'idle';
-  const blocks = useMemo(() => toBlocks(messages, cliIdle), [messages, cliIdle]);
-  return <Session.Provider value={id}><State.Provider value={state}><WidgetPrompt.Provider value={onWidgetPrompt}>{blocks.filter(b => !hide?.(b)).map(b => <div key={b.key} data-key={b.key}><One b={b} /></div>)}</WidgetPrompt.Provider></State.Provider></Session.Provider>;
+  const cliIdle = useContext(CLIBackend) && state === 'idle', replies = useContext(Replies);
+  const all = useMemo(() => toBlocks(messages, cliIdle), [messages, cliIdle]);
+  const blocks = all.filter(b => !hide?.(b)), ends = replies ? replyEnds(blocks, replies.done) : new Map<string, Reply>();
+  return <Session.Provider value={id}><State.Provider value={state}><WidgetPrompt.Provider value={onWidgetPrompt}>{blocks.map(b => {
+    const end = ends.get(b.key);
+    return <div key={b.key} data-key={b.key} {...(end && { className: 'reply-end', tabIndex: -1 })}><One b={b} />{end && <ReplyActions text={end.md} ts={end.ts} uuid={end.uuid} />}</div>;
+  })}</WidgetPrompt.Provider></State.Provider></Session.Provider>;
 }

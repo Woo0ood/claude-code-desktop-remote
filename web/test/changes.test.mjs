@@ -9,7 +9,7 @@ import { transformWithOxc } from 'vite';
 const src = new URL('../src/', import.meta.url);
 const changes = new URL('features/changes/changes.tsx', src).href;
 const sources = new Map(await Promise.all([
-  'features/changes/changes.tsx', 'features/changes/patch.tsx', 'ui/button.tsx', 'ui/icon.tsx', 'ui/collapse.tsx', 'ui/linger.ts', 'api/errors.ts',
+  'features/changes/changes.tsx', 'features/changes/patch.tsx', 'ui/button.tsx', 'ui/icon.tsx', 'ui/tip.tsx', 'ui/collapse.tsx', 'ui/linger.ts', 'api/errors.ts',
 ].map(async name => {
   const url = new URL(name, src);
   const { code } = await transformWithOxc(readFileSync(url, 'utf8'), name, { jsx: { runtime: 'automatic' } });

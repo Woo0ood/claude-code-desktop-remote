@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TipProvider } from './ui/tip';
 import { App, makeClient } from './app';
 import { applyPrefs, language, prefs } from './domain/prefs';
 import { registerWorker } from './features/notify/push';
@@ -14,4 +15,4 @@ if (window.isSecureContext && navigator.serviceWorker) {
   tell(); prefs.subscribe(tell);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
-createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={makeClient()}><App /></QueryClientProvider></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={makeClient()}><TipProvider><App /></TipProvider></QueryClientProvider></StrictMode>);
