@@ -6,12 +6,13 @@ import { ago, limitResetTime, tokens } from '../../domain/format';
 import { language } from '../../domain/prefs';
 import { CLIBackend, useT, type Key } from '../../i18n';
 import { Switch } from '../../ui/controls';
+import { toast } from '../../ui/toast';
 import { useWide } from '../../ui/wide';
 import { useCell } from '../split/cell';
 import { useUsage } from './queries';
 import './usage.css';
 
-type Context = { used: number; limit: number; breakdown: { name: string; tokens: number }[]; autoCompact: boolean };
+type Context = { used: number; limit: number; breakdown: { name: string; tokens: number }[]; autoCompact: boolean; threshold?: number };
 type PlanWindow = { id: string; label: string; percent: number; resetsAt: string | null };
 type Plan = { windows: PlanWindow[]; readAt?: number; unavailable?: 'NO_ORGANIZATION' | 'REQUEST_FAILED' | 'DESKTOP_UNAVAILABLE' };
 type ResumeAnswer = { state: { canChange: boolean; offByOwnSettings?: boolean; offByOrg?: boolean; windows: { id: string; resetMs: number | null; armed: boolean; capped?: boolean }[] } };
@@ -36,11 +37,39 @@ export function useContextUsage(id: string, shown: boolean) {
   const read = query.data?.context;
   const context = read && read.limit > 0 && !query.isError ? read : null;
   const ratio = context ? Math.max(0, Math.min(1, context.used / context.limit)) : 0;
-  return { context, ratio, percentUsed: percent(ratio, language()), isError: query.isError, isPending: query.isPending };
+  return { id, context, ratio, percentUsed: percent(ratio, language()), isError: query.isError, isPending: query.isPending };
 }
 
-export function ContextSection({ context, ratio, percentUsed: n, isError, isPending }: ReturnType<typeof useContextUsage>) {
-  const t = useT(), lang = language();
+function CompactRow({ id, context, ratio }: { id: string; context: Context; ratio: number }) {
+  const t = useT(), lang = language(), client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  if (ratio < 0.5) return null;
+  const threshold = context.threshold ?? 0;
+  const compact = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await call('/api/compact', { body: { id } });
+      toast.show({ text: t('usage.compactStarted') });
+      void client.invalidateQueries({ queryKey: ['usage'] });
+    } catch {
+      toast.show({ text: t('usage.actionFailed'), tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="usage-compact-row">
+    {context.autoCompact && threshold > 0 && <span className="hint">
+      {threshold > context.used ? t('usage.untilCompact', { n: tokens(threshold - context.used, lang) }) : t('usage.compact')}
+    </span>}
+    <button type="button" className="usage-compact" disabled={busy} onClick={() => void compact()}>
+      {busy ? t('usage.compacting') : t('usage.compactNow')}
+    </button>
+  </div>;
+}
+
+export function ContextSection({ id, context, ratio, percentUsed: n, isError, isPending }: ReturnType<typeof useContextUsage>) {
+  const t = useT(), lang = language(), cli = useContext(CLIBackend);
   const words = t('usage.contextPercent', { n });
   return (
     <section className="gl usage" aria-label={t('usage.context')}>
@@ -63,6 +92,7 @@ export function ContextSection({ context, ratio, percentUsed: n, isError, isPend
           return <li className="ln usage-values" key={i}><span>{label ? t(label) : name}</span><span className="num">{tokens(n, lang)}</span></li>;
         })}
       </ul>}
+      {context && !cli && <CompactRow id={id} context={context} ratio={ratio} />}
     </section>
   );
 }
