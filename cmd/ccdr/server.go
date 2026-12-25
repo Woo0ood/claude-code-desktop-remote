@@ -180,13 +180,13 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	read.SetPushPublicKey(push.PublicKey())
 	push.SetAttention(read, prompts.PeekPermission)
 
-	appListener, err := net.Listen("tcp", bind.AppAddr)
+	appListener, err := listenWithRetry("tcp", bind.AppAddr)
 	if err != nil {
 		return fmt.Errorf("listen for phone requests: %w", err)
 	}
 	defer appListener.Close()
 
-	adminListener, err := net.Listen("tcp4", bind.AdminAddr)
+	adminListener, err := listenWithRetry("tcp4", bind.AdminAddr)
 	if err != nil {
 		return fmt.Errorf("listen for admin requests: %w", err)
 	}

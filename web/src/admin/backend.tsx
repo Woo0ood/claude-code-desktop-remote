@@ -67,7 +67,7 @@ export function Connection({ status }: { status?: BackendStatus }) {
             <div className="t1">{name}</div>
             <div className="t2">{t(backend === 'desktop' ? 'admin.backend.desktopHint' : 'admin.backend.cliHint')}</div>
             <div className="t2 backend-status">
-              {unavailable ? t('error.BACKEND_REQUIRES_MACOS') : check && <>
+              {unavailable ? t('error.DESKTOP_BACKEND_UNSUPPORTED') : check && <>
                 <span className={'dot' + (check.connected ? '' : ' wait')} />
                 {backend === 'desktop' ? t(check.connected ? 'admin.backend.debuggerOn' : 'admin.backend.debuggerOff', { port: status.desktop?.port ?? '' })
                   : check.connected ? check.version

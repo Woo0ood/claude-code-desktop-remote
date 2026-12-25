@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"ccdr/internal/auth"
+	"ccdr/internal/platform"
 	"unicode/utf8"
 )
 
@@ -283,7 +284,7 @@ func (a *UploadAPI) saveUpload(ctx context.Context, name string, body io.Reader,
 		return "", 0, err
 	}
 	defer directory.Close()
-	if err := directory.Sync(); err != nil {
+	if err := platform.SyncDir(directory); err != nil {
 		return "", 0, err
 	}
 	if err := checkUploadDirectory(home, info); err != nil {

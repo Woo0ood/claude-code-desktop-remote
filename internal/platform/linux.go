@@ -11,8 +11,13 @@ import (
 	"time"
 )
 
+// ClaudeAppDir mirrors the macOS profile layout with XDG-style directories:
+// "Claude" for official accounts, "Claude-3p" for third-party inference mode.
 func (unixPlatform) ClaudeAppDir() string {
-	return homePath(".config", "Claude")
+	return activeClaudeAppDir([]string{
+		homePath(".config", "Claude"),
+		homePath(".config", "Claude-3p"),
+	})
 }
 
 func (unixPlatform) IdleFor() (time.Duration, error) {
@@ -36,7 +41,7 @@ func FilePath(file *os.File) (string, error) {
 }
 
 // FileIdentity identifies a file across CCDR restarts and atomic replacement.
-func FileIdentity(info os.FileInfo) string {
+func FileIdentity(_ *os.File, info os.FileInfo) string {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return ""

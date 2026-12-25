@@ -8,8 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"syscall"
 	"time"
+
+	"ccdr/internal/platform"
 )
 
 type UsageLimit struct {
@@ -40,7 +41,7 @@ func (s *Store) LatestUsageLimit(ctx context.Context, row Session) (TranscriptUs
 	if !ok {
 		return TranscriptUsageLimit{}, os.ErrNotExist
 	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|platform.OpenNoFollowFlags, 0)
 	if err != nil {
 		return TranscriptUsageLimit{}, err
 	}

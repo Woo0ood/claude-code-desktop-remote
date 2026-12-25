@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 type Worktree struct {
@@ -113,16 +112,20 @@ func (r *Repository) excludeWorktreeDirectory(ctx context.Context) error {
 	if info, err := common.Lstat("info"); err != nil || !info.IsDir() {
 		return ErrOutsideRoot
 	}
-	file, err := common.OpenFile("info/exclude", os.O_RDWR|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o666)
+	file, err := common.OpenFile("info/exclude", os.O_RDWR|os.O_APPEND|os.O_CREATE|OpenNoFollowFlags, 0o666)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	actual, err := FilePath(file)
+	if err != nil || !samePath(actual, filepath.Join(r.common, "info", "exclude")) {
+		return ErrOutsideRoot
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if !info.Mode().IsRegular() || !SingleLink(file, info) {
 		return ErrOutsideRoot
 	}
 	rule := claudeWorktreeExclude + "\n"

@@ -207,7 +207,7 @@ func TestLoadBackendSettings(t *testing.T) {
 func TestBackendPlatformDefaults(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux", "freebsd", "windows"} {
 		want := BackendCLI
-		if goos == "darwin" {
+		if goos == "darwin" || goos == "windows" {
 			want = BackendDesktop
 		}
 		if got := defaultBackend(goos); got != want || DesktopSupported(goos) != (want == BackendDesktop) {

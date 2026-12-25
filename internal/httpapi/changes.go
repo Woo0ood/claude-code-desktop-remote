@@ -647,8 +647,8 @@ func applyWorktreeStatus(file *changedFile, item worktreeChange) {
 }
 
 func readWorkingFile(ctx context.Context, repo *platform.Repository, base, name, previous string, reader worktreeFileReader) (map[string]any, error) {
-	if !filepath.IsLocal(name) || filepath.Clean(name) != name ||
-		(previous != "" && (!filepath.IsLocal(previous) || filepath.Clean(previous) != previous)) {
+	name, previous = filepath.ToSlash(name), filepath.ToSlash(previous)
+	if !platform.ValidWorktreePath(name) || (previous != "" && !platform.ValidWorktreePath(previous)) {
 		return nil, errChangeFile
 	}
 	paths := []string{name}

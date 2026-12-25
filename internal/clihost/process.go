@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"ccdr/internal/desktop"
@@ -140,7 +139,8 @@ func (m *Manager) launch(r record, resume resumeOptions, session *liveSession) (
 	}
 	args := append(processArgs(r, resume), planArgs(m.logger)...)
 	cmd := exec.Command(command, args...)
-	cmd.Dir, cmd.SysProcAttr = r.CWD, &syscall.SysProcAttr{Setpgid: true}
+	cmd.Dir = r.CWD
+	platform.SetupProcessGroup(cmd)
 	cmd.Env = append(cliEnv(cmd), "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1")
 	input, err := cmd.StdinPipe()
 	if err != nil {
@@ -180,7 +180,7 @@ func (m *Manager) launch(r record, resume resumeOptions, session *liveSession) (
 		input.Close()
 		stdout.Close()
 		stderr.Close()
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, os.ErrNotExist) || platform.IsNotDir(err) {
 			if cwdErr := checkWorkingDirectory(r.CWD); errors.Is(cwdErr, desktop.ErrSessionFolderMissing) {
 				return nil, cwdErr
 			}
@@ -199,7 +199,7 @@ func (m *Manager) launch(r record, resume resumeOptions, session *liveSession) (
 
 func checkWorkingDirectory(cwd string) error {
 	info, err := os.Stat(cwd)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.IsDir()) {
+	if errors.Is(err, os.ErrNotExist) || platform.IsNotDir(err) || (err == nil && !info.IsDir()) {
 		return fmt.Errorf("%w: working folder %q no longer exists", desktop.ErrSessionFolderMissing, cwd)
 	}
 	return err

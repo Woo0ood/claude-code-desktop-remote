@@ -5,8 +5,6 @@ package platform
 import (
 	"context"
 	"errors"
-	"io"
-	"log"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -90,198 +88,11 @@ func (unixPlatform) ValidName(name string) bool {
 }
 
 func (p unixPlatform) SafeWrite(path string, data []byte) error {
-	dirPath := filepath.Dir(path)
-	dir, err := os.Open(dirPath)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-
-	tmp, err := os.CreateTemp(dirPath, ".ccdr-write-*")
-	if err != nil {
-		return err
-	}
-	renamed := false
-	defer func() {
-		if !renamed {
-			tmp.Close()
-			os.Remove(tmp.Name())
-		}
-	}()
-
-	n, err := p.writeFile(tmp, data)
-	if err != nil {
-		return err
-	}
-	if n != len(data) {
-		return io.ErrShortWrite
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	renamed = true
-	syncDir := p.syncDir
-	if syncDir == nil {
-		syncDir = (*os.File).Sync
-	}
-	if err := syncDir(dir); err != nil {
-		// The rename already published the data. Callers must publish it in memory too.
-		log.Printf("sync directory %q after replacing %q: %v", dirPath, path, err)
-	}
-	return nil
-}
-
-// SameFilePath compares two paths using the volume's file identity.
-func SameFilePath(a, b string) bool {
-	first, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	second, err := os.Stat(b)
-	return err == nil && os.SameFile(first, second)
-}
-
-// RelativeWithin maps an absolute path to a root-relative name. The returned
-// name must still be opened through OpenWithin to enforce containment.
-func RelativeWithin(root, path string) (string, error) {
-	if !filepath.IsAbs(root) || !filepath.IsAbs(path) {
-		return "", ErrOutsideRoot
-	}
-	if relative, err := scopedRelative(root, path); err == nil {
-		return relative, nil
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		return "", err
-	}
-	// Let the filesystem compare ancestor names, including case and mount aliases.
-	for ancestor := filepath.Clean(path); ; ancestor = filepath.Dir(ancestor) {
-		if found, err := os.Stat(ancestor); err == nil && os.SameFile(info, found) {
-			return filepath.Rel(ancestor, path)
-		}
-		if filepath.Dir(ancestor) == ancestor {
-			return "", ErrOutsideRoot
-		}
-	}
-}
-
-func scopedRelative(root, path string) (string, error) {
-	rel, err := filepath.Rel(root, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return "", ErrOutsideRoot
-	}
-	return rel, nil
+	return safeWriteFile(path, data, p.writeFile, p.syncDir)
 }
 
 func (unixPlatform) OpenWithin(root, name string) (*os.File, error) {
 	return OpenWithin(root, name)
-}
-
-// OpenWithin returns a descriptor for a regular file or directory under root.
-func OpenWithin(root, name string) (*os.File, error) {
-	file, _, _, err := OpenWithinPaths(root, name)
-	return file, err
-}
-
-// OpenWithinPaths also returns the kernel's paths for the opened root and file.
-func OpenWithinPaths(root, name string) (*os.File, string, string, error) {
-	if !filepath.IsAbs(root) || !validRootName(name) {
-		return nil, "", "", ErrOutsideRoot
-	}
-	scoped, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, "", "", err
-	}
-	defer scoped.Close()
-
-	return openWithinRootPaths(scoped, name)
-}
-
-// OpenWithinRootPaths uses a caller's open root so any directory identity
-// checks apply to the same descriptor used to open the file.
-func OpenWithinRootPaths(scoped *os.Root, name string) (*os.File, string, string, error) {
-	if !validRootName(name) {
-		return nil, "", "", ErrOutsideRoot
-	}
-	return openWithinRootPaths(scoped, name)
-}
-
-func validRootName(name string) bool {
-	if !filepath.IsLocal(name) || strings.ContainsRune(name, 0) {
-		return false
-	}
-	for part := range strings.SplitSeq(name, "/") {
-		if part == ".." {
-			return false
-		}
-	}
-	return true
-}
-
-func openWithinRootPaths(scoped *os.Root, name string) (*os.File, string, string, error) {
-	rootFile, err := scoped.Open(".")
-	if err != nil {
-		return nil, "", "", err
-	}
-	defer rootFile.Close()
-
-	file, err := scoped.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	// os.Root rejects absolute symlinks. An absolute link with a target inside
-	// the same root can be reopened by its resolved relative path.
-	if rootEscape(err) {
-		real, resolveErr := filepath.EvalSymlinks(filepath.Join(scoped.Name(), name))
-		if resolveErr != nil {
-			return nil, "", "", ErrOutsideRoot
-		}
-		realRoot, rootErr := FilePath(rootFile)
-		if rootErr != nil {
-			return nil, "", "", rootErr
-		}
-		rel, relErr := scopedRelative(realRoot, real)
-		if relErr != nil {
-			return nil, "", "", relErr
-		}
-		file, err = scoped.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-		if rootEscape(err) {
-			return nil, "", "", ErrOutsideRoot
-		}
-	}
-	if err != nil {
-		return nil, "", "", err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		file.Close()
-		return nil, "", "", err
-	}
-	if !info.Mode().IsRegular() && !info.IsDir() {
-		file.Close()
-		return nil, "", "", errors.New("path is not a regular file or directory")
-	}
-
-	realRoot, rootErr := FilePath(rootFile)
-	realFile, fileErr := FilePath(file)
-	if err := errors.Join(rootErr, fileErr); err != nil {
-		file.Close()
-		return nil, "", "", err
-	}
-	if _, err := scopedRelative(realRoot, realFile); err != nil {
-		file.Close()
-		return nil, "", "", err
-	}
-	return file, realRoot, realFile, nil
-}
-
-// os.Root does not export its path escape error.
-func rootEscape(err error) bool {
-	var pathErr *os.PathError
-	return errors.As(err, &pathErr) && pathErr.Err.Error() == "path escapes from parent"
 }
 
 // OpenSentFile pins an authorized path and rejects redirection through a link.
@@ -300,4 +111,47 @@ func OpenSentFile(path string) (*os.File, error) {
 		return nil, ErrOutsideRoot
 	}
 	return file, nil
+}
+
+// unixProcessGroup starts commands in their own process group so a timeout can
+// stop the whole tree, and reports which helpers differ on Unix.
+const (
+	openRootFlags      = os.O_RDONLY | syscall.O_NONBLOCK
+	OpenNoFollowFlags  = syscall.O_NONBLOCK | syscall.O_NOFOLLOW
+	nullDevice         = "/dev/null"
+	falseCommand       = "/usr/bin/false"
+)
+
+func SingleLink(_ *os.File, info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Nlink == 1
+}
+
+func ProcessExists(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || err == syscall.EPERM
+}
+
+func SetupProcessGroup(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = true
+}
+
+func KillProcessGroup(cmd *exec.Cmd) error {
+	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if err == syscall.ESRCH {
+		return os.ErrProcessDone
+	}
+	return err
+}
+
+func IsNotDir(err error) bool {
+	return errors.Is(err, syscall.ENOTDIR)
+}
+
+// SyncDir flushes a directory entry update to disk.
+func SyncDir(dir *os.File) error {
+	return dir.Sync()
 }

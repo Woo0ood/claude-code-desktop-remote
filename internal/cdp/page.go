@@ -198,7 +198,7 @@ func (s *session) pickChat(ctx context.Context) (id, rows int, err error) {
 	}
 	var candidates []int
 	for _, window := range windows {
-		if strings.Contains(window.URL, "claude"+".ai") {
+		if isChatWindowURL(window.URL) {
 			candidates = append(candidates, window.ID)
 		}
 	}
@@ -273,4 +273,11 @@ func (s *session) waitForSidebar(ctx context.Context) error {
 	case <-s.done:
 		return unavailable("connection closed", s.err)
 	}
+}
+
+// isChatWindowURL reports whether a webContents URL hosts the Claude Code chat
+// UI. macOS and claude.ai builds serve it from claude.ai; recent desktop builds
+// (including the Windows app) load local sessions from app://localhost/.
+func isChatWindowURL(raw string) bool {
+	return strings.Contains(raw, "claude"+".ai") || strings.HasPrefix(raw, "app://localhost/")
 }

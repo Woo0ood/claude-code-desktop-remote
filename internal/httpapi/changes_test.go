@@ -171,9 +171,24 @@ type longChangesStatus struct {
 
 func (p longChangesStatus) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	if name == "git" && slices.Contains(args, "status") {
-		return exec.CommandContext(ctx, "/bin/cat", p.output)
+		return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPrintChangesFixture$", "--", p.output)
 	}
 	return p.Platform.Command(ctx, name, args...)
+}
+
+// Stream the same bytes on Windows where /bin/cat is unavailable.
+func TestPrintChangesFixture(t *testing.T) {
+	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "--" {
+		return
+	}
+	b, err := os.ReadFile(os.Args[len(os.Args)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stdout.Write(b); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
 }
 
 func TestChangesSummaryStreamsStatusPastOutputLimit(t *testing.T) {
@@ -234,7 +249,15 @@ func TestChangesFileReadsOnlyRequestedPath(t *testing.T) {
 	for i := range 1010 {
 		f.write(t, fmt.Sprintf("untracked-%04d.txt", i), "one\ntwo\n")
 	}
-	f.write(t, "special[?]*.txt", "literal")
+	special := "special[?]*.txt"
+	if filepath.Separator == '\\' {
+		special = "special[abc].txt"
+	}
+	f.write(t, special, "literal")
+	if err := os.Mkdir(filepath.Join(f.root, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "src/new.txt", "nested")
 	f.write(t, "untracked.bin", "binary\x00")
 	f.write(t, "untracked.large", strings.Repeat("x", changePatchLimit+1))
 
@@ -258,7 +281,8 @@ func TestChangesFileReadsOnlyRequestedPath(t *testing.T) {
 		{path: "deleted-destination.txt", prev: "removed-after-move.txt", patch: []string{"-moved and deleted\n"}},
 		{path: "deleted-destination.txt", patch: []string{"-moved and deleted\n"}},
 		{path: "untracked-1009.txt", patch: []string{"@@ -0,0 +1,2 @@\n+one\n+two\n"}, read: true},
-		{path: "special[?]*.txt", patch: []string{"+literal\n\\ No newline at end of file\n"}, read: true},
+		{path: "src/new.txt", patch: []string{"+nested"}, read: true},
+		{path: special, patch: []string{"+literal\n\\ No newline at end of file\n"}, read: true},
 		{path: "binary.dat", patch: []string{"Binary files "}, read: true, binary: true},
 		{path: "untracked.bin", read: true, binary: true},
 		{path: "untracked.large", read: true},

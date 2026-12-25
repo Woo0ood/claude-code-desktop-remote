@@ -555,7 +555,10 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	running, chips := []sessions.BackgroundTask{}, []sessions.PendingChip{}
 	var question *sessions.PendingQuestion
-	if !q.Has("before") {
+	// The conversation already gets tasks, questions and chips via the live
+	// and extras endpoints. Don't make the first page wait for a full job scan
+	// or a Desktop bridge round trip. Keep the full response for other clients.
+	if !q.Has("before") && q.Get("view") != "messages" {
 		cached, fresh := a.recentCachedJobs(row, time.Now())
 		if fresh {
 			running = cached
@@ -571,7 +574,7 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		all, _ := a.sessions.List(ctx, false)
 		chips = a.sessions.PendingChips(row, all)
 	}
-	transcript := a.sessions.Transcript(row, clampReadLimit(q.Get("limit"), 60, 200), before)
+	transcript := a.sessions.TranscriptContext(ctx, row, clampReadLimit(q.Get("limit"), 60, 200), before)
 	type detailTranscript struct {
 		sessions.Transcript
 		PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`

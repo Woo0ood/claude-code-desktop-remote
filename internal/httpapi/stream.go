@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -274,13 +275,24 @@ func signalStream(ch chan<- struct{}) {
 
 func (a *ReadAPI) runStreamPoller(wake <-chan struct{}, readTail streamTailReader) {
 	hub := &a.streams
-	tick := time.NewTicker(streamPollInterval)
+	// Check only open transcripts between the regular session-list updates.
+	// Keep the expensive Desktop snapshot and list encoding at their old rate.
+	steps := 1
+	if runtime.GOOS == "windows" {
+		steps = 5
+	}
+	tick := time.NewTicker(streamPollInterval / time.Duration(steps))
 	defer tick.Stop()
+	var view []SlimSession
+	var step int
 	for {
+		tailOnly := false
 		select {
 		case <-a.ctx.Done():
 		case <-wake:
 		case <-tick.C:
+			step = (step + 1) % steps
+			tailOnly = step != 0
 		}
 
 		hub.mu.Lock()
@@ -290,9 +302,17 @@ func (a *ReadAPI) runStreamPoller(wake <-chan struct{}, readTail streamTailReade
 			hub.mu.Unlock()
 			return
 		}
+		watched := len(hub.watches) != 0
 		hub.mu.Unlock()
 
-		view, err := a.sessionView(a.ctx)
+		if tailOnly {
+			if watched && view != nil {
+				a.pollStreamWatches(view, readTail)
+			}
+			continue
+		}
+		var err error
+		view, err = a.sessionView(a.ctx)
 		if err != nil {
 			if a.ctx.Err() == nil {
 				a.logger.Printf("stream sessions: %v", err)

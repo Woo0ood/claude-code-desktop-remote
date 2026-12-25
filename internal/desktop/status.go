@@ -70,7 +70,7 @@ func (r *Reader) status(ctx context.Context, clock func() time.Time, check func(
 	}
 	state.State = "link-off"
 	state.Title = "Claude Desktop link is off"
-	state.Text = "Open Claude Desktop on the Mac and choose Developer → Enable Main Process Debugger. Claude Code Desktop Remote reconnects when the debugger is available."
+	state.Text = "Open Claude Desktop (Help → Troubleshooting → Enable Developer Mode if the menu is missing) and choose Developer → Enable Main Process Debugger. Claude Code Desktop Remote reconnects when the debugger is available."
 	return false, state
 }
 

@@ -40,7 +40,7 @@ func main() {
 	}
 	cfg, err := config.LoadWithBackend(backend())
 	if err == nil && cfg.Backend == config.BackendDesktop && !config.DesktopSupported(runtime.GOOS) {
-		err = fmt.Errorf("the desktop backend needs Claude Desktop on macOS; use --backend cli")
+		err = fmt.Errorf("the desktop backend needs Claude Desktop on macOS or Windows; use --backend cli")
 	}
 	if err == nil {
 		if *showProbe {

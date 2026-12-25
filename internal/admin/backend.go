@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"ccdr/internal/config"
+	"ccdr/internal/platform"
 )
 
 type BackendControl struct {
@@ -48,7 +48,7 @@ func (c *BackendControl) cliStatus(ctx context.Context) cliStatus {
 	version, err := checkCLIVersion(ctx, c.ProbeCLI, command)
 	version = strings.TrimSuffix(strings.TrimSpace(version), " (Claude Code)")
 	status := cliStatus{Command: command, Connected: err == nil, Version: version}
-	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || platform.IsNotDir(err) {
 		status.Missing = "path"
 		if !strings.ContainsRune(command, filepath.Separator) {
 			status.Missing = "path-search"
@@ -109,7 +109,7 @@ func (d Deps) saveBackend(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if input.Backend == config.BackendDesktop && !config.DesktopSupported(c.GOOS) {
-		adminError(w, http.StatusBadRequest, "BACKEND_REQUIRES_MACOS")
+		adminError(w, http.StatusBadRequest, "DESKTOP_BACKEND_UNSUPPORTED")
 		return false
 	}
 	if input.Backend == d.Backend {

@@ -431,7 +431,7 @@
  "error.BACKEND_DESKTOP_UNAVAILABLE": "Claude Desktop 调试器未在配置的端口响应。",
  "error.BACKEND_LOCKED": "连接方式已由启动参数或环境变量指定。",
  "error.BACKEND_NOT_SAVED": "无法保存连接方式。",
- "error.BACKEND_REQUIRES_MACOS": "需要在 macOS 上运行 Claude Desktop",
+ "error.DESKTOP_BACKEND_UNSUPPORTED": "需要在 macOS 或 Windows 上运行 Claude Desktop",
  "error.BACKEND_RESTARTING": "ccdr 正在重启，请在控制页恢复后重试。",
  "error.BAD_CWD": "该文件夹已不存在",
  "error.BRIDGE_ERROR": "Claude 没有接受这个操作",

@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -49,7 +48,17 @@ func CLIRepositoryFolder(cwd string) (string, error) {
 	if !filepath.IsAbs(cwd) {
 		return "", ErrOutsideRoot
 	}
-	return repositoryFolder(cwd, string(filepath.Separator))
+	return repositoryFolder(cwd, volumeRoot(cwd))
+}
+
+// volumeRoot returns the filesystem root of an absolute path: "/" on Unix and
+// the drive root such as `C:\` on Windows.
+func volumeRoot(path string) string {
+	root := string(filepath.Separator)
+	if volume := filepath.VolumeName(path); volume != "" {
+		root = volume + root
+	}
+	return root
 }
 
 func repositoryFolder(cwd, boundary string) (string, error) {
@@ -78,7 +87,7 @@ func inspectRepository(cwd string, outsideHome bool) (*Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	boundary := string(filepath.Separator)
+	boundary := volumeRoot(dir)
 	if !outsideHome {
 		boundary, err = filepath.EvalSymlinks(HomeDir())
 		if err != nil {
@@ -144,7 +153,7 @@ func (r *Repository) linkedMetadata(marker string, folder func(string) (string, 
 		return ErrOutsideRoot
 	}
 	main, err := folder(filepath.Dir(common))
-	if err != nil || filepath.Join(main, ".git") != common {
+	if err != nil || !samePath(filepath.Join(main, ".git"), common) {
 		return ErrOutsideRoot
 	}
 	for _, path := range []string{common, worktrees, gitDir} {
@@ -156,8 +165,8 @@ func (r *Repository) linkedMetadata(marker string, folder func(string) (string, 
 	backlink, backErr := readRepositoryFile(filepath.Join(gitDir, "gitdir"), 4096)
 	commonDir, commonErr := readRepositoryFile(filepath.Join(gitDir, "commondir"), 4096)
 	if backErr != nil || commonErr != nil ||
-		resolveGitPath(gitDir, strings.TrimSpace(string(backlink))) != marker ||
-		resolveGitPath(gitDir, strings.TrimSpace(string(commonDir))) != common {
+		!samePath(resolveGitPath(gitDir, strings.TrimSpace(string(backlink))), marker) ||
+		!samePath(resolveGitPath(gitDir, strings.TrimSpace(string(commonDir))), common) {
 		return ErrOutsideRoot
 	}
 	r.gitDir, r.common = gitDir, common
@@ -328,18 +337,41 @@ func (r *Repository) SameWorktree(other *Repository) bool {
 		os.SameFile(r.gitInfo, other.gitInfo) && os.SameFile(r.commonInfo, other.commonInfo)
 }
 
+// ValidWorktreePath accepts Git's slash-separated names and the host's native
+// separators, but rejects traversal and metadata before running any Git command.
+func ValidWorktreePath(name string) bool {
+	if !validRootName(name) || name == "." || filepath.ToSlash(filepath.Clean(name)) != filepath.ToSlash(name) {
+		return false
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(name), "/") {
+		if samePath(part, ".git") || !Current().ValidName(part) {
+			return false
+		}
+	}
+	return true
+}
+
 // ReadWorktreeFile reads a bounded, regular path from the checked worktree.
 func (r *Repository) ReadWorktreeFile(name string, max int64) ([]byte, error) {
-	if !filepath.IsLocal(name) || filepath.Clean(name) != name || slices.Contains(strings.Split(name, "/"), ".git") {
+	if !ValidWorktreePath(name) {
 		return nil, ErrOutsideRoot
 	}
-	file, _, actual, err := OpenWithinPaths(r.root, name)
+	root, err := os.OpenRoot(r.root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(name, os.O_RDONLY|OpenNoFollowFlags, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	actual, err := FilePath(file)
+	if err != nil || !samePath(actual, filepath.Join(r.root, name)) {
+		return nil, ErrOutsideRoot
+	}
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || actual != filepath.Join(r.root, name) || info.Sys().(*syscall.Stat_t).Nlink > 1 {
+	if err != nil || !info.Mode().IsRegular() || !SingleLink(file, info) {
 		return nil, ErrOutsideRoot
 	}
 	if info.Size() > max {
@@ -356,15 +388,15 @@ func (r *Repository) ReadWorktreeFile(name string, max int64) ([]byte, error) {
 // textconv, checkout disables merge fallback, and filter keys are cleared
 // before index/worktree operations. Includes are checked before discovery.
 var gitRepoOptions = []string{
-	"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-	"-c", "core.attributesFile=/dev/null", "-c", "core.pager=",
+	"-c", "core.hooksPath=" + nullDevice, "-c", "core.fsmonitor=false",
+	"-c", "core.attributesFile=" + nullDevice, "-c", "core.pager=",
 	"-c", "diff.external=", "-c", "diff.relative=false",
 	"-c", "submodule.recurse=false", "-c", "protocol.allow=never",
 	"-c", "maintenance.auto=false", "-c", "gc.auto=0",
-	"-c", "log.showSignature=false", "-c", "gpg.program=/usr/bin/false",
-	"-c", "gpg.openpgp.program=/usr/bin/false",
-	"-c", "gpg.ssh.program=/usr/bin/false", "-c", "gpg.x509.program=/usr/bin/false",
-	"-c", "core.sshCommand=/usr/bin/false", "-c", "core.askPass=/usr/bin/false",
+	"-c", "log.showSignature=false", "-c", "gpg.program=" + falseCommand,
+	"-c", "gpg.openpgp.program=" + falseCommand,
+	"-c", "gpg.ssh.program=" + falseCommand, "-c", "gpg.x509.program=" + falseCommand,
+	"-c", "core.sshCommand=" + falseCommand, "-c", "core.askPass=" + falseCommand,
 	"-c", "credential.helper=", "-c", "checkout.workers=1",
 }
 
@@ -395,7 +427,7 @@ func (r *Repository) verifyGit(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if strings.TrimSuffix(string(out), "\n") != check.want {
+		if !samePath(strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r"), check.want) {
 			return ErrOutsideRoot
 		}
 	}
@@ -413,7 +445,7 @@ func (r *Repository) rejectConfigIncludes(ctx context.Context) error {
 		if err != nil || !info.Mode().IsRegular() {
 			return ErrOutsideRoot
 		}
-		args := append([]string{"-C", r.cwd, "--git-dir=/dev/null"}, gitRepoOptions...)
+		args := append([]string{"-C", r.cwd, "--git-dir=" + nullDevice}, gitRepoOptions...)
 		args = append(args, "config", "--file", path, "--no-includes", "--name-only", "--get-regexp", "^(include|includeif)\\.")
 		_, err = r.command(ctx, "git", args...)
 		if !RepositoryExitCode(err, 1) {
@@ -518,16 +550,9 @@ func (r *Repository) commandIO(ctx context.Context, input io.Reader, output io.W
 	cmd.Dir = r.cwd
 	cmd.Env = repositoryEnv(cmd.Environ())
 	cmd.Stdin = input
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.Setpgid = true
+	SetupProcessGroup(cmd)
 	killGroup := func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
+		return KillProcessGroup(cmd)
 	}
 	cmd.Cancel = killGroup
 	cmd.WaitDelay = time.Second
@@ -571,9 +596,9 @@ func repositoryEnv(env []string) []string {
 		clean = append(clean, variable)
 	}
 	return append(clean,
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + nullDevice, "GIT_ATTR_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1",
-		"GIT_ALLOW_PROTOCOL=", "GIT_SSH_COMMAND=/usr/bin/false", "GIT_ASKPASS=/usr/bin/false", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1",
+		"GIT_ALLOW_PROTOCOL=", "GIT_SSH_COMMAND=" + falseCommand, "GIT_ASKPASS=" + falseCommand, "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1",
 		"GH_NO_EXTENSION_UPDATE_NOTIFIER=1", "GH_PAGER=cat", "LC_ALL=C",
 	)
 }

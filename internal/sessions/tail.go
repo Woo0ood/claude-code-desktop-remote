@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"ccdr/internal/platform"
@@ -658,7 +657,7 @@ func (s *Store) ScanTranscriptTail(ctx context.Context, row Session, window int6
 	if !ok {
 		return 0, nil
 	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|platform.OpenNoFollowFlags, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -736,7 +735,7 @@ func (s *Store) ReadTranscriptWindow(row Session, window int64) (TranscriptWindo
 		}
 		skip = prev != "\n"
 	}
-	identity := platform.FileIdentity(info)
+	identity := platform.FileIdentity(file, info)
 	end := TranscriptBoundary{
 		File: identity, Read: identity != "", Offset: info.Size(),
 		Anchor: sha256.Sum256(data[max(0, len(data)-transcriptAnchorBytes):]),

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -178,6 +179,9 @@ func (s *Store) refresh(ctx context.Context, force bool) error {
 		return err
 	}
 	parsed := make(map[string]recordEntry, len(s.parsed))
+	// Many records belong to the same worktree. Limit Git metadata probes to
+	// one per distinct working directory in this refresh.
+	worktrees := make(map[string]string)
 	list := make([]Session, 0, len(s.list))
 	positions := make(map[string]int, len(s.byID))
 	for _, account := range accounts {
@@ -213,7 +217,7 @@ func (s *Store) refresh(ctx context.Context, force bool) error {
 				}
 				entry, ok := s.parsed[path]
 				if !ok || !sameVersion(entry.info, info) {
-					entry = recordEntry{info: info, row: s.readRecord(path)}
+					entry = recordEntry{info: info, row: s.readRecord(path, worktrees)}
 				}
 				parsed[path] = entry
 				row := entry.row
@@ -274,7 +278,7 @@ func (s *Store) IsScratch(cwd string) bool {
 	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
-func (s *Store) readRecord(path string) Session {
+func (s *Store) readRecord(path string, worktrees map[string]string) Session {
 	var raw struct {
 		SessionID, CLISessionID, Title, CWD, OriginCWD, Model, Effort string
 		PermissionMode, PromptSuggestion, LastAssistantUUID           string
@@ -338,7 +342,12 @@ func (s *Store) readRecord(path string) Session {
 		if !row.Scratch {
 			row.Project = raw.OriginCWD
 			if row.Project == "" {
-				row.Project = firstString(platform.MainWorktree(row.CWD), row.CWD)
+				main, found := worktrees[row.CWD]
+				if !found {
+					main = firstString(platform.MainWorktree(row.CWD), row.CWD)
+					worktrees[row.CWD] = main
+				}
+				row.Project = main
 			}
 			row.Project = filepath.Clean(row.Project)
 			row.ProjectName = filepath.Base(row.Project)
@@ -436,13 +445,23 @@ func (s *Store) indexProjects() {
 		if !d.IsDir() {
 			continue
 		}
-		info, err := d.Info()
+		path := filepath.Join(s.projects, d.Name())
+		// On Windows, directory enumeration can return an older timestamp
+		// than a direct stat right after the first transcript is created.
+		var info fs.FileInfo
+		if runtime.GOOS == "windows" {
+			info, err = os.Stat(path)
+		} else {
+			info, err = d.Info()
+		}
 		if err != nil {
 			continue
 		}
-		path := filepath.Join(s.projects, d.Name())
 		prev, ok := s.dirs[path]
-		if ok && os.SameFile(prev.info, info) && prev.info.ModTime().Equal(info.ModTime()) {
+		// A directory and its first file can share a timestamp. Never treat an
+		// empty list as proof of absence, or reuse a still-changing directory.
+		if ok && len(prev.names) > 0 && time.Since(info.ModTime()) >= time.Second &&
+			prev.info.ModTime().Equal(info.ModTime()) && os.SameFile(prev.info, info) {
 			dirs[path] = prev
 			continue
 		}
@@ -490,6 +509,19 @@ func (s *Store) Stamp(row Session) (Stamp, bool) {
 	}
 	identity, ok := s.stampInfo[path]
 	if !ok || !os.SameFile(identity.info, info) {
+		// os.Stat on Windows defers loading the file ID until SameFile.
+		// Pin it now so a later replacement cannot change the cached ID.
+		if runtime.GOOS == "windows" {
+			file, err := os.Open(path)
+			if err != nil {
+				return Stamp{}, false
+			}
+			info, err = file.Stat()
+			file.Close()
+			if err != nil || !info.Mode().IsRegular() {
+				return Stamp{}, false
+			}
+		}
 		s.stampID++
 		identity = fileIdentity{info: info, id: s.stampID}
 		s.stampInfo[path] = identity

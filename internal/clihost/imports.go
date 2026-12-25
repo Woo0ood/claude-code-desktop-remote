@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"ccdr/internal/desktop"
@@ -353,8 +352,7 @@ func (a cliAgent) live() bool {
 		return true
 	}
 	if a.PID > 0 {
-		err := syscall.Kill(a.PID, 0)
-		return err == nil || errors.Is(err, syscall.EPERM)
+		return platform.ProcessExists(a.PID)
 	}
 	return false
 }
@@ -370,7 +368,7 @@ func (m *Manager) listAgents(ctx context.Context, command, cwd string, fresh boo
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, "agents", "--json")
 	cmd.Dir, cmd.Env = cwd, cliEnv(cmd)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	platform.SetupProcessGroup(cmd)
 	cmd.Cancel = func() error { return platform.NewProcessTree(cmd.Process).Stop(nil) }
 	cmd.WaitDelay = 250 * time.Millisecond
 	data, err := cmd.Output()

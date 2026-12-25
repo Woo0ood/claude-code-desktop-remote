@@ -24,9 +24,11 @@ func FilePathForms(path string) PathForms {
 // foldedRelative is used for privacy checks on both case-sensitive and
 // case-insensitive volumes. It does not grant filesystem access.
 func foldedRelative(root, path string) (string, bool) {
-	if root == "" {
+	if root == "" || path == "" {
 		return "", false
 	}
+	root = filepath.ToSlash(filepath.Clean(root))
+	path = filepath.ToSlash(filepath.Clean(path))
 	if strings.EqualFold(root, path) {
 		return ".", true
 	}
@@ -66,8 +68,12 @@ type PrivatePathError string
 func (e PrivatePathError) Error() string { return "private path: " + string(e) }
 
 func (s FileScope) Denial(path string) error {
-	for part := range strings.SplitSeq(filepath.Clean(path), "/") {
-		if secretName.MatchString(part) {
+	clean := filepath.Clean(path)
+	parts := strings.TrimPrefix(clean, filepath.VolumeName(clean))
+	for part := range strings.SplitSeq(filepath.ToSlash(parts), "/") {
+		// Windows aliases trailing dots/spaces and uses ':' for data streams.
+		if secretName.MatchString(part) || (filepath.Separator == '\\' && part != "." && part != ".." &&
+			(strings.ContainsRune(part, ':') || strings.TrimRight(part, ". ") != part)) {
 			return PrivatePathError(path)
 		}
 	}

@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 
 `ccdr` 是一个跑在 Claude Code 所在机器上的小服务。它有两种方式连接 Claude：
 
-- **Desktop**（macOS）：通过 Claude 自带的主进程调试器，读取和操作你正在用的 Claude 桌面应用。会话始终留在桌面应用里，`ccdr` 只是把你在那里看到和做的事转过来。
+- **Desktop**（macOS / Windows）：通过 Claude 自带的主进程调试器，读取和操作你正在用的 Claude 桌面应用。会话始终留在桌面应用里，`ccdr` 只是把你在那里看到和做的事转过来。
 - **CLI**（Linux，或者没装桌面应用的 Mac）：由 `ccdr` 自己运行 Claude Code，每个会话一个 `claude` 进程，启动参数和桌面应用用的一样。
 
 两种方式下，它都提供两个网页：
@@ -79,7 +79,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 
 | | Desktop | CLI |
 | --- | --- | --- |
-| 运行环境 | 装有 Claude 桌面应用的 macOS | 装好 Claude Code 的 Linux 或 macOS |
+| 运行环境 | 装有 Claude 桌面应用的 macOS 或 Windows | 装好 Claude Code 的 Linux 或 macOS |
 | 会话从哪来 | 桌面应用里的会话，正在运行的也能接管 | 从客户端发起的会话，以及终端里开过的对话 |
 | 准备工作 | 每次重启 Claude 后打开调试器 | 装好 Claude Code 就行 |
 | 审批、提问、计划、排队、停止 | ✓ | ✓ |
@@ -136,11 +136,11 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 
 ## 环境要求
 
-- **Desktop 模式：** macOS，并装有 Claude 桌面应用
+- **Desktop 模式：** macOS 或 Windows，并装有 Claude 桌面应用
 - **CLI 模式：** Linux 或 macOS，装好并登录了 [Claude Code](https://code.claude.com/docs/en/setup)。Claude Code 用什么方式连模型都可以，只要在终端里 `claude` 能正常用
 - 只有从源码编译时才需要 Go 1.26.3 或更高版本，以及 Node.js 22
 
-发布的安装包有 macOS（Apple 芯片和 Intel 通用）和 Linux（x86-64 和 arm64）版本，Homebrew 只支持 macOS。不支持 Windows。
+发布的安装包有 macOS（Apple 芯片和 Intel 通用）和 Linux（x86-64 和 arm64）版本，Homebrew 只支持 macOS。官方发布包不含 Windows；本分支已适配 Windows：从源码编译出 `bin/ccdr.exe` 即可运行 Desktop 模式，接管 Windows 版 Claude 桌面应用（含聊天窗口使用 `app://localhost/` 地址的新版桌面端，例如 19.56994.1）。CLI 模式仍只在 Linux 和 macOS 上受支持。
 
 ## 快速开始
 
@@ -168,7 +168,7 @@ Linux 版是静态链接的单个程序，glibc 和 musl（比如 Alpine）的�
 
 程序会放在 `ccdr/ccdr`。macOS 的发布版本没有经过 Apple 公证：用 Homebrew 或 `curl` 安装不会有任何提示；如果是在浏览器里下载的压缩包，macOS 会拦住它，需要对解压出来的目录运行 `xattr -dr com.apple.quarantine ccdr` 后才能打开。
 
-或者在 macOS 或 Linux 上从源码编译：
+或者在 macOS、Linux 或 Windows 上从源码编译（Windows 需在 PowerShell 中执行 `cd web; npm ci; cd ..; npm run build; go build -o bin/ccdr.exe ./cmd/ccdr`，需要 Go 1.26.3+ 与 Node.js 22）：
 
 ```bash
 cd web && npm ci && cd ..
@@ -223,7 +223,7 @@ ssh -L 8791:127.0.0.1:8791 user@server
 | --- | --- | --- |
 | `appAddr` | `127.0.0.1:8790` | 客户端监听的地址 |
 | `adminAddr` | `127.0.0.1:8791` | 控制页地址，必须在 `127.0.0.1` 上 |
-| `backend` | macOS 为 `desktop`，Linux 为 `cli` | 连接方式。通过 `--backend` 或 `CCDR_BACKEND` 指定后，控制页会锁定选项。 |
+| `backend` | macOS / Windows 为 `desktop`，Linux 为 `cli` | 连接方式。通过 `--backend` 或 `CCDR_BACKEND` 指定后，控制页会锁定选项。 |
 | `cli.command` | `claude` | CLI 模式：Claude Code 可执行文件，可以是 `PATH` 里的名称，也可以是完整路径 |
 | `cli.idleMinutes` | `30` | CLI 模式：`claude` 进程空闲多少分钟后停掉，可设为 1 至 1440 |
 | `cli.importSdkSessions` | `false` | CLI 模式：会话列表里是否也显示 `claude -p` 和 Agent SDK 产生的会话。默认只显示在终端里交互式运行的对话 |
@@ -236,6 +236,8 @@ ssh -L 8791:127.0.0.1:8791 user@server
 | `trustedProxies` | 无 | 客户端前面的反向代理的 IP 或 CIDR |
 
 环境变量会覆盖配置文件：`CCDR_HOME`（数据目录，默认 `~/.ccdr`）、`CCDR_APP_ADDR`、`CCDR_ADMIN_ADDR`、`CCDR_BACKEND`、`CCDR_CLAUDE_COMMAND`、`CCDR_WEB_DIST`、`CLAUDE_CONFIG_DIR`，以及 Desktop 模式用的 `CCDR_CLAUDE_APP_DIR`。
+
+Desktop 模式会自动在官方账号数据目录（macOS `~/Library/Application Support/Claude`、Windows `%APPDATA%\Claude`、Linux `~/.config/Claude`）和第三方推理模式数据目录（同级的 `Claude-3p`，如 CC Switch 在 macOS 使用的 `~/Library/Application Support/Claude-3p`、Windows 使用的 `%LOCALAPPDATA%\Claude-3p`）之间选择会话记录最近更新的一个。也可以用 `claudeAppDir` 配置项或 `CCDR_CLAUDE_APP_DIR` 环境变量手动指定。
 
 ## 命令行
 

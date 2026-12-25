@@ -16,8 +16,14 @@ import (
 	"unsafe"
 )
 
+// ClaudeAppDir returns the Claude Desktop user-data directory: official
+// accounts use "Claude", third-party inference mode (CC Switch) uses
+// "Claude-3p"; the latest session record decides between them.
 func (unixPlatform) ClaudeAppDir() string {
-	return homePath("Library", "Application Support", "Claude")
+	return activeClaudeAppDir([]string{
+		homePath("Library", "Application Support", "Claude"),
+		homePath("Library", "Application Support", "Claude-3p"),
+	})
 }
 
 func (p unixPlatform) IdleFor() (time.Duration, error) {
@@ -70,7 +76,7 @@ func FilePath(file *os.File) (string, error) {
 }
 
 // FileIdentity identifies a file across CCDR restarts and atomic replacement.
-func FileIdentity(info os.FileInfo) string {
+func FileIdentity(_ *os.File, info os.FileInfo) string {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return ""

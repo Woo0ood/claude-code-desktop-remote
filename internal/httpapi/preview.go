@@ -404,6 +404,8 @@ func (f *FileAPI) openPreview(grant previewGrant, rel, mime string) (*os.File, o
 		return nil, nil
 	}
 	actualRel, err := filepath.Rel(grant.dir, actual)
+	// Keep URL validation strict. Only the filesystem result uses native separators.
+	actualRel = filepath.ToSlash(actualRel)
 	if err != nil || actualDir != grant.dir || !previewRelativePath(actualRel) ||
 		previewAssetTypes[strings.ToLower(filepath.Ext(actualRel))] != mime ||
 		(!grant.assets && actualRel != grant.entry) || scope.openedDenial(path, actual) != nil {

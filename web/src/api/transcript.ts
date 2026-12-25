@@ -28,7 +28,7 @@ export function useTranscript(id: string) {
   const query = useQuery({
     queryKey: transcriptKey(id),
     queryFn: async ({ signal }) => {
-      const d = await call<SessionDetail>(`/api/session/${encodeURIComponent(id)}?limit=60`, { signal });
+      const d = await call<SessionDetail>(`/api/session/${encodeURIComponent(id)}?limit=60&view=messages`, { signal });
       return addTail(q.getQueryData<Loaded>(transcriptKey(id)), { ...d.transcript, pendingQuestion: d.transcript.pendingQuestion ?? null, meta: d.meta });
     },
   });

@@ -431,7 +431,7 @@
  "error.BACKEND_DESKTOP_UNAVAILABLE": "The Claude Desktop debugger didn’t answer on the configured port.",
  "error.BACKEND_LOCKED": "The startup flag or environment variable fixes the connection.",
  "error.BACKEND_NOT_SAVED": "Couldn’t save the connection.",
- "error.BACKEND_REQUIRES_MACOS": "Needs Claude Desktop on macOS",
+ "error.DESKTOP_BACKEND_UNSUPPORTED": "Needs Claude Desktop on macOS or Windows",
  "error.BACKEND_RESTARTING": "ccdr is restarting. Try again when the control page returns.",
  "error.BAD_CWD": "The folder no longer exists",
  "error.BRIDGE_ERROR": "Claude did not accept that",

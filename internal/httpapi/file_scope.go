@@ -229,7 +229,7 @@ func (s fileScope) resolve(ref string, roots fileRoots) (*os.File, string, strin
 				return nil, "", "", failure
 			}
 			if file != nil {
-				child, _, nested := strings.Cut(rel, "/")
+				child, _, nested := strings.Cut(filepath.ToSlash(rel), "/")
 				if !nested || fileBelowSibling(actual, root, child) {
 					return file, path, actual, nil
 				}
@@ -279,7 +279,7 @@ func (s fileScope) siblingFile(ref string, roots, ancestors, parents fileRoots) 
 		}
 	}
 	relative := filepath.Clean(ref)
-	child, _, nested := strings.Cut(relative, "/")
+	child, _, nested := strings.Cut(filepath.ToSlash(relative), "/")
 	if !nested {
 		child = ""
 	}

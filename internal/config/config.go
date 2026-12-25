@@ -31,7 +31,9 @@ const (
 	BackendCLI = "cli"
 )
 
-func DesktopSupported(goos string) bool { return goos == "darwin" }
+// DesktopSupported reports whether the Claude Desktop main-process debugger
+// backend can run on this OS: macOS and Windows.
+func DesktopSupported(goos string) bool { return goos == "darwin" || goos == "windows" }
 
 func defaultBackend(goos string) string {
 	if DesktopSupported(goos) {

@@ -16,7 +16,9 @@ var directoryDrive = regexp.MustCompile(`^[A-Za-z]:`)
 // SessionDirectory resolves relative names under cwd and absolute names under
 // one of the session's roots. The caller still needs to check physical scope.
 func SessionDirectory(cwd string, additional []string, path string) (root, relative string, ok bool) {
-	if strings.ContainsAny(path, "\\\x00") || directoryDrive.MatchString(path) ||
+	path = filepath.ToSlash(path)
+	if strings.ContainsAny(path, "\\\x00") || (directoryDrive.MatchString(path) && !filepath.IsAbs(path)) ||
+		(filepath.Separator == '\\' && strings.HasPrefix(path, "/")) ||
 		slices.Contains(strings.Split(path, "/"), "..") {
 		return "", "", false
 	}

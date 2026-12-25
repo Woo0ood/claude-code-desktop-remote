@@ -23,8 +23,9 @@ const (
 
 // knownVersions are the Claude Desktop versions the page scripts were checked against. Another version
 // only logs a warning: Claude updates often, and a missing interface is reported by its own feature.
-// 3.1623.0 is the version upstream recorded; 18.35363.2 was checked read-only on 2026-12-05.
-var knownVersions = map[string]bool{"3.1623.0": true, "18.35363.2": true}
+// 3.1623.0 is the version upstream recorded; 18.35363.2 was checked read-only on 2026-12-05;
+// 19.56994.1 was checked read-only on Windows on 2026-12-24.
+var knownVersions = map[string]bool{"3.1623.0": true, "18.35363.2": true, "19.56994.1": true}
 
 // KnownVersion reports whether the page scripts were checked against this Claude Desktop version.
 func KnownVersion(version string) bool { return knownVersions[version] }

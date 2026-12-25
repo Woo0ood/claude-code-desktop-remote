@@ -75,6 +75,20 @@ func restoreRestartPorts(cfg *config.Config) error {
 	return nil
 }
 
+// listenWithRetry waits briefly for a restarted process to inherit the ports
+// from its exiting predecessor (Restart on Windows starts a child rather than
+// replacing the process image).
+func listenWithRetry(network, addr string) (net.Listener, error) {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		listener, err := net.Listen(network, addr)
+		if err == nil || os.Getenv("CCDR_RESTART_CHILD") != "1" || time.Now().After(deadline) {
+			return listener, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func automaticPort(addr string) (host string, automatic bool) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {

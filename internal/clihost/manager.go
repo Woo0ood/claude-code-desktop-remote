@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"ccdr/internal/cdp"
@@ -273,14 +272,14 @@ func (m *Manager) Probe(ctx context.Context) (string, error) {
 func ProbeVersion(ctx context.Context, command string) (string, error) {
 	cmd := exec.CommandContext(ctx, command, "--version")
 	cmd.Env = cliEnv(cmd)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	platform.SetupProcessGroup(cmd)
 	cmd.Cancel = func() error {
 		return platform.NewProcessTree(cmd.Process).Stop(nil)
 	}
 	cmd.WaitDelay = 250 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || platform.IsNotDir(err) {
 			return "", &commandNotFound{command, err}
 		}
 		return "", fmt.Errorf("Claude Code --version: %w", err)

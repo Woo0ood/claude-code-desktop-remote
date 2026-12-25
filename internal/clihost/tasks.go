@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
 )
 
@@ -214,7 +214,7 @@ func (m *Manager) taskOutput(id, taskID string) *taskOutput {
 
 	// Nonblocking open makes FIFOs safe to reject. Check the opened
 	// descriptor so a path replacement cannot bypass the file type check.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|platform.OpenNoFollowFlags, 0)
 	if err != nil {
 		return nil
 	}

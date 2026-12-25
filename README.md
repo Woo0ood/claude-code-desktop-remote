@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/7efeff84-e94f-4c61-8965-3568c4ff8f74
 
 `ccdr` is a small server that runs on the machine where Claude Code works. It reaches Claude in one of two ways:
 
-- **Desktop** (macOS): it reads and drives the Claude desktop app you already use, through Claude's own main-process
+- **Desktop** (macOS / Windows): it reads and drives the Claude desktop app you already use, through Claude's own main-process
   debugger. Your sessions stay in the app; `ccdr` only relays what you see and do there.
 - **CLI** (Linux, or a Mac without the desktop app): it runs Claude Code itself, one `claude` process per session,
   started with the same options the desktop app uses.
@@ -89,7 +89,7 @@ Both modes use the same client and most features work the same way. Where they d
 
 | | Desktop | CLI |
 | --- | --- | --- |
-| Runs on | macOS with the Claude desktop app | Linux or macOS with Claude Code installed |
+| Runs on | macOS or Windows with the Claude desktop app | Linux or macOS with Claude Code installed |
 | Sessions | The ones in the desktop app, including running ones | Started from the client, plus conversations from the terminal |
 | Setup | Turn on Claude's debugger after each Claude restart | Nothing beyond Claude Code itself |
 | Approvals, questions, plan, queue, stop | ✓ | ✓ |
@@ -147,13 +147,15 @@ mode is available.
 
 ## Requirements
 
-- **Desktop mode:** macOS with the Claude desktop app
+- **Desktop mode:** macOS or Windows with the Claude desktop app
 - **CLI mode:** Linux or macOS with [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in.
   However Claude Code reaches its model works, as long as `claude` works in a terminal.
 - Go 1.26.3 or newer and Node.js 22, only to build from source
 
 Releases come for macOS (one universal program for Apple silicon and Intel) and Linux (x86-64 and arm64). Homebrew is
-for macOS only. Windows is not supported.
+for macOS only. Official releases do not cover Windows; this branch adds Windows support: build `bin/ccdr.exe` from
+source to run Desktop mode against the Windows Claude desktop app (including builds whose chat window loads from
+`app://localhost/`, e.g. 19.56994.1). CLI mode remains Linux and macOS only.
 
 ## Quick start
 
@@ -183,7 +185,7 @@ This puts the program at `ccdr/ccdr`. The macOS release is not notarized by Appl
 a warning; if you download the archive in a browser instead, macOS blocks it until you run
 `xattr -dr com.apple.quarantine ccdr` on the unpacked folder.
 
-Or build it from source, on macOS or Linux:
+Or build it from source, on macOS, Linux or Windows (on Windows run `cd web; npm ci; cd ..; npm run build; go build -o bin/ccdr.exe ./cmd/ccdr` in PowerShell; needs Go 1.26.3+ and Node.js 22):
 
 ```bash
 cd web && npm ci && cd ..
@@ -254,7 +256,7 @@ writes this file and applies the change without a restart.
 | --- | --- | --- |
 | `appAddr` | `127.0.0.1:8790` | Address the client listens on |
 | `adminAddr` | `127.0.0.1:8791` | Control page address; must stay on `127.0.0.1` |
-| `backend` | `desktop` on macOS, `cli` on Linux | Connection mode. `--backend` or `CCDR_BACKEND` locks the choice in the control page. |
+| `backend` | `desktop` on macOS and Windows, `cli` on Linux | Connection mode. `--backend` or `CCDR_BACKEND` locks the choice in the control page. |
 | `cli.command` | `claude` | CLI mode: Claude Code executable, a name on `PATH` or a full path |
 | `cli.idleMinutes` | `30` | CLI mode: minutes before an idle `claude` process is stopped, from 1 to 1440 |
 | `cli.importSdkSessions` | `false` | CLI mode: also list sessions from `claude -p` and the Agent SDK. By default only conversations run interactively in a terminal are listed |
@@ -269,6 +271,11 @@ writes this file and applies the change without a restart.
 Environment variables override the file: `CCDR_HOME` (data directory, default `~/.ccdr`),
 `CCDR_APP_ADDR`, `CCDR_ADMIN_ADDR`, `CCDR_BACKEND`, `CCDR_CLAUDE_COMMAND`, `CCDR_WEB_DIST`, `CLAUDE_CONFIG_DIR`, and
 for Desktop mode `CCDR_CLAUDE_APP_DIR`.
+
+Desktop mode automatically picks the profile with the most recently updated session record between the official account directory
+(macOS `~/Library/Application Support/Claude`, Windows `%APPDATA%\Claude`, Linux `~/.config/Claude`) and the third-party
+inference profile next to it (`Claude-3p`, e.g. CC Switch uses `~/Library/Application Support/Claude-3p` on macOS and
+`%LOCALAPPDATA%\Claude-3p` on Windows). Set `claudeAppDir` or `CCDR_CLAUDE_APP_DIR` to choose manually.
 
 ## Command line
 
