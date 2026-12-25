@@ -239,6 +239,7 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .d .hd{left:calc(20px + var(--l));right:calc(16px + var(--r))}
 .m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
 .m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
+.m.over .sc{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}
 .m .dk{left:calc(10px + var(--l));right:calc(10px + var(--r))}
 .m .nw{left:calc(16px + var(--l));right:calc(16px + var(--r))}
 .m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
