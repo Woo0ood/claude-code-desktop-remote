@@ -244,6 +244,7 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
 .m .ov:is(.full,[data-tall]) .oh{padding:0 calc(16px + var(--r)) 8px calc(16px + var(--l))}
 .m .ov:is(.full,[data-tall]) .bd{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}
+.m :is(#main,.cell,.conversation)>.bn{margin-left:calc(12px + var(--l));margin-right:calc(12px + var(--r))}
 .m .toast{max-width:min(calc(100% - var(--l) - var(--r) - 24px),420px)}
 @media (orientation:landscape) and (display-mode:standalone),(orientation:landscape) and (display-mode:window-controls-overlay){
   .m.over #main{top:calc(var(--t) + 8px);height:calc(100% - var(--t) - 8px)}
