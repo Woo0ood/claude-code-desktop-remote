@@ -75,3 +75,6 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+  test-windows:
+    uses: ./.github/workflows/windows.yml

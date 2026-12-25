@@ -8,7 +8,13 @@ permissions:
   contents: write
 
 jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+    permissions:
+      contents: read
+
   release:
+    needs: windows
     runs-on: macos-latest
     outputs:
       sha256: ${{ steps.package.outputs.sha256 }}
@@ -50,7 +56,8 @@ jobs:
         run: |
           scripts/release-notes.sh "$GITHUB_REF_NAME" > release/notes.md
           gh release create "$GITHUB_REF_NAME" release/ccdr-macos.tar.gz release/ccdr-linux-amd64.tar.gz \
-            release/ccdr-linux-arm64.tar.gz release/checksums.txt \
+            release/ccdr-linux-arm64.tar.gz release/ccdr-windows-amd64.zip \
+            release/ccdr-windows-arm64.zip release/checksums.txt \
             --title "$GITHUB_REF_NAME" --notes-file release/notes.md
 
   homebrew:

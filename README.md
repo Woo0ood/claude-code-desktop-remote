@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Plain Claude Code, anywhere.</b><br>
-  Keep Claude Code working on a Mac or Linux machine and network you trust, and approve, answer and send from a phone or any browser<br>
+  Keep Claude Code working on a Mac, Windows or Linux machine and network you trust, and approve, answer and send from a phone or any browser<br>
   in a Claude Desktop-like interface, whatever Claude Code runs on: a subscription, an API key, a relay or a self-hosted model.
 </p>
 
@@ -57,7 +57,7 @@ service `ccdr` talks to is your browser's push service, for notifications.
 ## How it works
 
 ```
-  phone / laptop                    your Mac or Linux machine
+  phone / laptop                    your Mac / Windows / Linux machine
  ┌──────────────┐  HTTPS / LAN   ┌──────────────────────────────┐
  │   client     │ ─────────────▶ │  ccdr  :8790  client         │──▶ Desktop: Claude desktop app
  │  (browser)   │                │        :8791  control page   │      (debugger :6665)
@@ -101,7 +101,7 @@ Both modes use the same client and most features work the same way. Where they d
 | Send a queued message now | Joins the running turn | Sent as soon as the running turn ends |
 
 On a Mac you choose under **Settings → Connection** in the control page; switching restarts `ccdr`. On Linux only CLI
-mode is available.
+mode is available. Windows supports Desktop mode only.
 
 ## Features
 
@@ -152,10 +152,9 @@ mode is available.
   However Claude Code reaches its model works, as long as `claude` works in a terminal.
 - Go 1.26.3 or newer and Node.js 22, only to build from source
 
-Releases come for macOS (one universal program for Apple silicon and Intel) and Linux (x86-64 and arm64). Homebrew is
-for macOS only. Official releases do not cover Windows; this branch adds Windows support: build `bin/ccdr.exe` from
-source to run Desktop mode against the Windows Claude desktop app (including builds whose chat window loads from
-`app://localhost/`, e.g. 19.56994.1). CLI mode remains Linux and macOS only.
+Releases come for macOS (one universal program for Apple silicon and Intel), Linux (x86-64 and arm64),
+and Windows (x86-64 and arm64). Homebrew is for macOS only. Windows supports Desktop mode; CLI mode
+remains Linux and macOS only.
 
 ## Quick start
 
@@ -185,17 +184,29 @@ This puts the program at `ccdr/ccdr`. The macOS release is not notarized by Appl
 a warning; if you download the archive in a browser instead, macOS blocks it until you run
 `xattr -dr com.apple.quarantine ccdr` on the unpacked folder.
 
-Or build it from source, on macOS, Linux or Windows (on Windows run `cd web; npm ci; cd ..; npm run build; go build -o bin/ccdr.exe ./cmd/ccdr` in PowerShell; needs Go 1.26.3+ and Node.js 22):
+On Windows, download `ccdr-windows-amd64.zip` (Intel/AMD) or `ccdr-windows-arm64.zip` (Windows on ARM)
+from [Releases](https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest), extract the archive,
+and open PowerShell in the extracted directory. Start with `.\ccdr\ccdr.exe` after enabling Claude's debugger
+(see step 2). The executable is portable and not Authenticode-signed; verify the archive against `checksums.txt`.
+
+Or build from source (Go 1.26.3+ and Node.js 22):
 
 ```bash
 cd web && npm ci && cd ..
-```
-
-```bash
 make build
 ```
 
-This builds the web pages and embeds them in a single binary at `bin/ccdr`.
+On Windows, run these commands in PowerShell instead:
+
+```powershell
+cd web
+npm ci
+npm run build
+cd ..
+go build -o bin/ccdr.exe ./cmd/ccdr
+```
+
+This builds the web pages and embeds them in a single binary at `bin/ccdr` (`bin/ccdr.exe` on Windows).
 
 **2. Get Claude ready**
 
@@ -214,7 +225,8 @@ control page.
 ccdr
 ```
 
-Use `./ccdr/ccdr` for the downloaded release and `./bin/ccdr` for a build from source. Check the connection with
+Use `./ccdr/ccdr` for the downloaded release and `./bin/ccdr` for a build from source (on Windows use
+`.\ccdr\ccdr.exe` or `.\bin\ccdr.exe`). Check the connection with
 `ccdr --probe`: it prints the Claude window ID in Desktop mode and the Claude Code version in CLI mode. With Homebrew,
 `brew services start ccdr` keeps it running in the background and starts it again when you log in.
 

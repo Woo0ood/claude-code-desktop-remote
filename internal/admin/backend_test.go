@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ import (
 )
 
 func TestMissingCLIStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("CLI mode is not supported on Windows; fixture is a POSIX shell script")
+	}
 	folder := t.TempDir()
 	command := filepath.Join(folder, "fake-claude")
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '2.1.328 (Claude Code)\\n'\n"), 0o700); err != nil {
