@@ -18,5 +18,6 @@ return (async () => {
     turn: !!session?.turnRunning,
     title: session?.title || '',
     archived: typeof session?.isArchived === 'boolean' ? session.isArchived : null,
+    sideChat: !!session?.spawnedFrom?.btw,
   };
 })();

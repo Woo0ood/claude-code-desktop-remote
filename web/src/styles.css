@@ -134,7 +134,7 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .sm1{position:absolute;inset:0;background:var(--scrim);animation:fi .3s}@keyframes fi{from{opacity:0}}.bye .sm1{animation:fo .34s forwards}@keyframes fo{to{opacity:0}}
 .ov{position:absolute;left:8px;right:8px;bottom:8px;max-height:calc(100% - env(safe-area-inset-top,0px) - 16px);display:flex;flex-direction:column;border-radius:40px;overflow:hidden;animation:up .46s var(--sp);transition:translate .4s var(--sp),max-height .45s var(--sp),height .45s var(--sp),left .4s var(--sp),right .4s var(--sp),bottom .4s var(--sp),border-radius .4s,background .4s}.m .ov:not(.full){height:auto;max-height:64%}.ov.drag{transition:none}@keyframes up{from{transform:translateY(calc(100% + 20px))}}.bye .ov{animation:dn .34s var(--sp) forwards;transition:none}@keyframes dn{to{transform:translateY(calc(100% + 20px))}}
 .m .ov:is(.full,[data-tall]){left:0;right:0;bottom:0;height:calc(100% - env(safe-area-inset-top,0px) - 8px);max-height:calc(100% - env(safe-area-inset-top,0px) - 8px);border-radius:38px 38px 0 0;background:var(--group)}.m.dark .ov:is(.full,[data-tall]){background:#161618;--cell:#242427;--code:#0c0c0e}.m .ov.full .fv,.m .ov.full pre{background:var(--cell)}
-.oh{flex:none;display:flex;align-items:center;padding:0 16px 8px;min-height:48px;touch-action:none}.oh b{flex:1;text-align:center;font-weight:600;padding:0 44px 0 8px}.oh .ib{background:var(--fill)}.ov .bd{overflow:hidden auto;padding:4px 16px calc(var(--b) + 12px);overscroll-behavior:contain;min-height:0;scrollbar-width:none;outline:0}.ov .bd>.hint:first-child{margin:0 0 10px}.ov.full .bd{flex:1}
+.oh{flex:none;display:flex;align-items:center;padding:0 16px 8px;min-height:48px;touch-action:none}.oh b{flex:1;text-align:center;font-weight:600;padding:0 44px 0 8px}.oh.back b{padding:0 8px}.oh .ib{background:var(--fill)}.ov .bd{overflow:hidden auto;padding:4px 16px calc(var(--b) + 12px);overscroll-behavior:contain;min-height:0;scrollbar-width:none;outline:0}.ov .bd>.hint:first-child{margin:0 0 10px}.ov.full .bd{flex:1}
 .d .ov{inset:auto;left:50%;top:12%;width:520px;max-height:76%;margin-left:-260px;border-radius:24px;animation:pop .34s var(--spring)}.d .ov.wide{width:820px;margin-left:-410px}.d .bye .ov{animation:fo .18s forwards}.d #over.bye{animation-duration:.18s}.d .oh{padding:10px 12px 6px;min-height:44px}.d .oh .ib{width:28px;height:28px;border-radius:50%}.d .oh svg.i{width:13px;height:13px;stroke-width:2.3}.d .oh b{padding-right:28px}.d .ov .bd{padding:6px 16px 16px}@keyframes pop{from{opacity:0;transform:scale(.9)}}
 .mn{position:relative;z-index:60;min-width:220px;max-width:min(320px,90vw);max-height:var(--radix-dropdown-menu-content-available-height);overflow:hidden auto;border-radius:24px;padding:8px;transform-origin:var(--radix-dropdown-menu-content-transform-origin);animation:mi .34s var(--spring)}.mn::after{display:none}.mn{box-shadow:inset 0 .5px 0 var(--hi),inset 0 0 0 .5px var(--lo),0 0 0 .5px var(--rim),var(--gsh)}@keyframes mi{from{opacity:0;transform:scale(.6)}}.mn[data-state=closed]{animation:fo .16s forwards}.at0{position:fixed;width:0;height:0}
 .mi{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 14px;border-radius:17px;cursor:default;user-select:none;-webkit-user-select:none}.mi svg.i{width:19px;height:19px}.mi[data-highlighted]{background:var(--fill)}.mi.r{color:var(--stop)}.mk{width:19px;flex:none}.ml{height:.5px;margin:6px 14px;background:var(--hair)}.d .mn{min-width:180px;border-radius:14px;padding:5px}.d .mi{min-height:26px;border-radius:9px;padding:0 9px;gap:8px}.d .mi svg.i{width:14px;height:14px}.d .mk{width:14px}.d .mi[data-highlighted]{background:var(--tf);color:#fff}.d .ml{margin:5px 9px}
@@ -237,11 +237,25 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 /* Landscape safe areas: keep header buttons and text clear of the status bar and cutout ears. */
 .m .hd{left:calc(16px + var(--l));right:calc(16px + var(--r))}
 .d .hd{left:calc(20px + var(--l));right:calc(16px + var(--r))}
+/* The header keeps the right inset only while nothing stands between it and the screen's edge: with a side pane
+   docked beside it, the buttons sit at the pane's edge with ordinary room, not the pill's. */
+.d .session-layout:has(> .side-pane:not(.bye):not(.side-overlay)) > .conversation > .hd{right:16px}
+/* A side pane docked at the screen's right edge also has to keep clear of the floating status pill: its tab bar,
+   its card pages and a side chat's log end at the safe area itself — the inset the system reports — rather than
+   an extra margin added on top of it. The side chat's composer keeps its full width. */
+.d .side-pane .side-bar{padding-right:max(14px,var(--r))}
+.d .side-pane .side-tabs>.sc:not(.sidechat-tab){padding-right:max(16px,var(--r))}
+.d .side-pane .sidechat-tab .log{padding-right:max(24px,var(--r))}
+.d .side-pane .sidechat-tab .hd{right:max(16px,var(--r))}
 .m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
 .m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
+.m.over .sc{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}
 .m .dk{left:calc(10px + var(--l));right:calc(10px + var(--r))}
 .m .nw{left:calc(16px + var(--l));right:calc(16px + var(--r))}
 .m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
+.m .ov:is(.full,[data-tall]) .oh{padding:0 calc(16px + var(--r)) 8px calc(16px + var(--l))}
+.m .ov:is(.full,[data-tall]) .bd{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}
+.m :is(#main,.cell,.conversation)>.bn{margin-left:calc(12px + var(--l));margin-right:calc(12px + var(--r))}
 .m .toast{max-width:min(calc(100% - var(--l) - var(--r) - 24px),420px)}
 @media (orientation:landscape) and (display-mode:standalone),(orientation:landscape) and (display-mode:window-controls-overlay){
   .m.over #main{top:calc(var(--t) + 8px);height:calc(100% - var(--t) - 8px)}
@@ -260,8 +274,17 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 @media (orientation:landscape) and (display-mode:standalone) and (max-width:899px),(orientation:landscape) and (display-mode:window-controls-overlay) and (max-width:899px){
   :root{--t:max(env(safe-area-inset-top,0px),24px)}
 }
-/* At the top the short header ends before the first message. Extend the fade only over scrolled text. */
-.conversation:where(:has(> .logwrap > [data-scrolled]))::before{height:calc(var(--t) + 132px);background:linear-gradient(var(--bg) calc(var(--t) + 54px),color-mix(in srgb,var(--bg) 70%,transparent) calc(var(--t) + 92px),transparent calc(var(--t) + 132px));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px));mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px))}
+/* A cover screen whose status pill floats at the side reports no top safe area at all. Give the
+   header the same minimum room while the keyboard is down; with it up, the viewport shift the
+   keyboard causes already clears the top. */
+@media (orientation:portrait) and (display-mode:standalone) and (max-width:899px),(orientation:portrait) and (display-mode:window-controls-overlay) and (max-width:899px){
+  :root:not(.keys){--t:max(env(safe-area-inset-top,0px),24px)}
+  :root:not(.keys) .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
+}
+/* At the top the short header ends before the first message. Extend the fade only over scrolled text.
+   No backdrop blur here: Chrome applies it under the mask and smears the text into a white cloud, while
+   Safari shows only the gradient. The gradient alone fades text the same way in both. */
+.conversation:where(:has(> .logwrap > [data-scrolled]))::before{height:calc(var(--t) + 132px);background:linear-gradient(var(--bg) calc(var(--t) + 54px),color-mix(in srgb,var(--bg) 70%,transparent) calc(var(--t) + 92px),transparent calc(var(--t) + 132px));-webkit-backdrop-filter:none;backdrop-filter:none;-webkit-mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px));mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px))}
 /* Wide layout in landscape: the status bar can float as a large pill in the top-right corner without
    being reported through safe-area-inset-right. Keep the header buttons and conversation text clear of
    that corner; the header keeps its normal top position so it does not crowd the conversation. */
@@ -269,3 +292,13 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
   :root{--r:max(env(safe-area-inset-right,0px),84px)}
   .d .session-layout:not(:has(> .side-pane:not(.bye))) > .conversation .log{padding-right:calc(24px + var(--r))}
 }
+/* Only the cell reaching the screen's top-right corner meets the floating status pill: the top cell of the
+   rightmost visible column. Split cells ending at a divider or stacked below it keep their ordinary margins
+   instead of the right safe-area inset (header, log, and any side pane they hold). SplitCell marks that top
+   corner cell with data-screen-corner. */
+.d .split .cell:not([data-screen-corner]) .hd{right:16px}
+.d .split .cell:not([data-screen-corner]) .session-layout:not(:has(> .side-pane:not(.bye))) > .conversation .log{padding-right:24px}
+.d .split .cell:not([data-screen-corner]) .side-pane .side-bar{padding-right:14px}
+.d .split .cell:not([data-screen-corner]) .side-pane .side-tabs>.sc:not(.sidechat-tab){padding-right:16px}
+.d .split .cell:not([data-screen-corner]) .side-pane .sidechat-tab .log{padding-right:24px}
+.d .split .cell:not([data-screen-corner]) .side-pane .sidechat-tab .hd{right:16px}

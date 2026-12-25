@@ -72,6 +72,9 @@ type Store struct {
 
 	tailMu sync.Mutex
 	tails  map[string]*scanEntry
+
+	promptMu sync.Mutex
+	prompts  map[promptKey]promptEntry
 }
 
 type recordEntry struct {
@@ -105,6 +108,7 @@ func NewFiltered(appDir, configDir string, hidden func(string) bool) *Store {
 		scratch: filepath.Join(appDir, "scratch"),
 		hidden:  hidden,
 		paths:   make(map[string]pathEntry), stampInfo: make(map[string]fileIdentity), tails: make(map[string]*scanEntry),
+		prompts: make(map[promptKey]promptEntry),
 	}
 }
 

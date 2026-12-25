@@ -11,6 +11,7 @@ import { sessionPaneKey } from './pane-key';
 export function tabHref(id: string, tab: Tab): string {
   const session = '/s/' + encodeURIComponent(id);
   if (tab.kind === 'controls') return session + '/controls';
+  if (tab.kind === 'sidechat') return '/s/' + encodeURIComponent(tab.id);
   if (tab.kind === 'pane') return tab.id === 'pr' ? prPath(id, tab.arg) : session + '/' + tab.id;
   return session + '?file=' + encodeURIComponent(tab.path) + (tab.source === 'sent' ? '&sent=1' : tab.artifact ? '&artifact=1' : '');
 }

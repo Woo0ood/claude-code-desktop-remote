@@ -1,14 +1,13 @@
 import type { ComponentType, ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { extrasQuery } from '../api/extras';
-import { useMatch, useSearchParams } from 'react-router';
+import { useMatch } from 'react-router';
 import type { SlimSession } from '../api/types';
 import { useSide } from '../domain/side-store';
 import { useT, type Key } from '../i18n';
 import { useGo } from '../ui/go';
 import { Icon, type IconName } from '../ui/icon';
 import { MenuItem, MenuLine } from '../ui/menu';
-import { Sheet } from '../ui/sheet';
 import { ChangesAvailable, ChangesPane } from './changes/changes';
 import { Files } from './files/files';
 import { useHasPr } from './pr/api';
@@ -16,6 +15,8 @@ import { PrPane } from './pr/pr-pane';
 import { TasksPane, useTasks } from './tasks/tasks';
 import { SideLink, tabHref, useSideOpen } from './side/open';
 import { usePaneKey } from './side/pane-key';
+import { useSideChats } from './side-chat/side-chat';
+import { SideChatsPane } from './side-chat/side-chats-pane';
 
 /**
  * Pages about one session. The controls and the session menu use PANES to list them.
@@ -24,9 +25,10 @@ import { usePaneKey } from './side/pane-key';
  * - `Available` wraps the entry and renders it only once its own reading says there is something to show.
  * - `Hint` is a short live line under the title (e.g. how many are running).
  * - `Rows` replaces the entry's one row in the controls with rows of its own (it gets the usual row as children).
+ * - `compact` opens the pane as a small sheet on a phone, like the controls, rather than a full page.
  */
 export type Pane = {
-  id: string; icon: IconName; title: Key; hint?: Key; show?: (s: SlimSession) => boolean; wide?: boolean;
+  id: string; icon: IconName; title: Key; hint?: Key; show?: (s: SlimSession) => boolean; wide?: boolean; compact?: boolean;
   Available?: ComponentType<{ s: SlimSession; children: ReactNode }>; Hint?: ComponentType<{ s: SlimSession }>; Body: ComponentType<{ s: SlimSession; arg?: string }>;
   Rows?: ComponentType<{ s: SlimSession; children: ReactNode }>;
 };
@@ -47,9 +49,15 @@ function TasksHint({ s }: { s: SlimSession }) {
   const t = useT(), n = useTasks(s.id, true).data?.tasks?.length ?? 0;
   return n ? <>{t('tasks.count', { n })}</> : null;
 }
+function SideChatsHint({ s }: { s: SlimSession }) {
+  const n = useSideChats(s.id).length;
+  return n ? <>{n}</> : null;
+}
 
 export const PANES: Pane[] = [
   { id: 'tasks', icon: 'jobs', title: 'tasks.title', Available: TasksAvailable, Hint: TasksHint, wide: false, Body: TasksPane },
+  // Always offered: the list page is where a side chat is started.
+  { id: 'sidechats', icon: 'chat', title: 'sidechat.title', Hint: SideChatsHint, compact: true, Body: SideChatsPane },
   { id: 'pr', icon: 'share', title: 'pr.title', Available: PrAvailable, Rows: PrRows, Body: PrPane },
   { id: 'changes', icon: 'file', title: 'chg.title', Available: ChangesAvailable, Body: ChangesPane },
   { id: 'files', icon: 'dir', title: 'files.title', wide: false, Body: Files },
@@ -84,11 +92,4 @@ export function PaneItems({ s }: { s: SlimSession }) {
     return <Entry key={p.id} p={p} s={s}><MenuItem icon={p.icon} current={!!open && active === 'pane:' + p.id}
       onPick={() => open ? open(s.id, tab) : go.to(tabHref(s.id, tab))}>{t(p.title)}{p.Hint && <span className="dim"><p.Hint s={s} /></span>}</MenuItem></Entry>;
   })}{list.length > 0 && <MenuLine />}</>;
-}
-/** The pane that the address asks for, over the session. */
-export function PaneSheet({ s }: { s: SlimSession }) {
-  const t = useT(), go = useGo(), m = useMatch('/s/:id/:pane'), [params] = useSearchParams();
-  const p = PANES.find(x => x.id === m?.params.pane);
-  const arg = p?.id === 'pr' ? params.get('pr') || undefined : undefined;
-  return <Sheet open={!!p} full wide={p?.wide ?? true} title={p ? t(p.title) : ''} onClose={() => go.back(`/s/${encodeURIComponent(s.id)}`)}>{p && <p.Body s={s} arg={arg} />}</Sheet>;
 }

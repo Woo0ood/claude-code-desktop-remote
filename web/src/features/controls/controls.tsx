@@ -13,20 +13,10 @@ import { Button } from '../../ui/button';
 import { useGo } from '../../ui/go';
 import { toast } from '../../ui/toast';
 import { useStop } from './stop';
+import { Rename } from './rename';
 
 const IDLE_MS = 260000;   // the server itself waits up to 240 s for the computer to be idle
 
-function Rename({ s, onDone }: { s: SlimSession; onDone: () => void }) {
-  const t = useT(), q = useQueryClient(), { busy, run } = useAct(), [name, setName] = useState(s.title), clean = name.trim();
-  const save = () => void run(async () => { await runJob('/api/rename', { id: s.id, title: clean }, { timeoutMs: IDLE_MS }); patchSession(q, s.id, { title: clean }); toast.show({ text: t('rename.done') }); onDone(); });
-  return (
-    <form className="fd" onSubmit={e => { e.preventDefault(); if (clean && clean !== s.title) save(); else onDone(); }}>
-      <input className="tf" type="text" autoFocus maxLength={200} value={name} onChange={e => setName(e.target.value)} aria-label={t('rename.label')} disabled={busy} />
-      {busy && <p className="hint" role="status">{t('idle.waiting')}</p>}
-      <div className="ac"><Button onClick={onDone}>{busy ? t('ui.close') : t('ui.cancel')}</Button><Button kind="primary" type="submit" busy={busy} disabled={!clean}>{t('rename.save')}</Button></div>
-    </form>
-  );
-}
 function Archive({ s, onDone }: { s: SlimSession; onDone: () => void }) {
   // Why Claude Desktop holds the archive back: a turn running or waiting, or a reply nobody has read yet.
   const t = useT(), q = useQueryClient(), go = useGo(), { busy, run } = useAct(), [force, setForce] = useState<false | 'busy' | 'unread'>(false);

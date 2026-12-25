@@ -8,9 +8,7 @@ import { ApprovalCard } from './features/session/approval-card';
 import { DialogCard } from './features/session/dialog-card';
 import { OfferCard } from './features/session/offer-card';
 import { QuestionCard } from './features/session/question-card';
-import { Controls } from './features/controls/controls';
-import { ControlsSheet, Tools } from './features/controls/open';
-import { PaneSheet } from './features/panes';
+import { SessionSheet, Tools } from './features/controls/open';
 import { NewTask } from './features/new-task/new-task';
 import type { DeckProps } from './features/session/session-page';
 import { SplitPage } from './features/split/split-view';
@@ -36,7 +34,7 @@ function Broken() {
   console.error(e);
   return <main id="main"><div className="empty" role="alert"><p>{t('app.broken')}</p><Button small onClick={() => location.reload()}>{t('app.reload')}</Button></div></main>;
 }
-const session = <SplitPage deck={deck} head={s => <Tools s={s} />} aside={s => <><ControlsSheet><Controls s={s} /></ControlsSheet><PaneSheet s={s} /></>} />;
+const session = <SplitPage deck={deck} head={s => <Tools s={s} />} aside={s => <SessionSheet s={s} />} />;
 
 const routes = () => createBrowserRouter([{
   element: <Shell quick={s => <Quick s={s} />} notices={<Banner />} />,

@@ -15,6 +15,7 @@ import { usePaneWidth } from './cell-width';
 import { fileName, filePath, isHTML } from './file-reference';
 import { FileView, type PreviewCache } from './file-view';
 import { openSideTab } from './open';
+import { SideChatPane } from '../side-chat/side-chat-pane';
 import './side.css';
 
 // Radix interpolates its value into HTML IDs and ARIA ID references.
@@ -38,6 +39,7 @@ function prTitle(url: string, prs: Pr[]): string | undefined {
 function tabTitle(tab: Tab, t: ReturnType<typeof useT>, prs: Pr[] | undefined): string {
   if (tab.kind === 'controls') return t('controls.title');
   if (tab.kind === 'file') return fileName(filePath(tab.path));
+  if (tab.kind === 'sidechat') return t('sidechat.action');
   if (tab.id === 'pr' && tab.arg) {
     return prs ? prTitle(tab.arg, prs) ?? t('pr.title') : tab.prTitle ?? tab.arg;
   }
@@ -65,11 +67,13 @@ function PaneDivider({ paneId, title, cellWidth, width, resize }: {
       e.preventDefault();
       grab.current = { x: e.clientX, width };
       e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.classList.add('drag');
     }}
     onPointerMove={e => {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
       resize(grab.current.width + grab.current.x - e.clientX);
-    }} />;
+    }}
+    onLostPointerCapture={e => e.currentTarget.classList.remove('drag')} />;
 }
 
 export function SidePane({ s, paneKey }: { s: SlimSession; paneKey: string }) {
@@ -185,11 +189,12 @@ export function SidePane({ s, paneKey }: { s: SlimSession; paneKey: string }) {
           const active = key === v.shown.active;
           const keepMounted = tab.kind === 'file' && isHTML(tab.path);
           const page = tab.kind === 'pane' ? PANES.find(p => p.id === tab.id) : undefined;
-          return <Tabs.Content key={key} value={tabValue(key)} className="sc"
+          return <Tabs.Content key={key} value={tabValue(key)} className={tab.kind === 'sidechat' ? 'sc sidechat-tab' : 'sc'}
             forceMount={keepMounted ? true : undefined} hidden={!active}>
             {(active || keepMounted) && (tab.kind === 'controls' ? <Controls s={s} />
-              : tab.kind === 'file' ? <FileView id={s.id} path={tab.path} source={tab.source} artifact={tab.artifact} previews={previews} active={active} />
-                : page && <page.Body s={s} arg={tab.arg} />)}
+              : tab.kind === 'sidechat' ? <div className="conversation"><SideChatPane id={tab.id} header /></div>
+                : tab.kind === 'file' ? <FileView id={s.id} path={tab.path} source={tab.source} artifact={tab.artifact} previews={previews} active={active} />
+                  : page && <page.Body s={s} arg={tab.arg} />)}
           </Tabs.Content>;
         })}
       </Tabs.Root>
