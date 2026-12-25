@@ -578,6 +578,8 @@
  "list.none": "还没有会话",
  "list.title": "会话",
  "live.background": "{{n}} 个后台任务",
+ "live.compactHint": "通常需要 1–2 分钟",
+ "live.compacting": "正在压缩上下文",
  "live.context": "上下文 {{n}}",
  "live.thinking": "正在思考",
  "live.tokens": "{{n}} tokens",

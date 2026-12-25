@@ -578,6 +578,8 @@
  "list.none": "No sessions yet",
  "list.title": "Sessions",
  "live.background": "{{n}} in background",
+ "live.compactHint": "Usually 1–2 minutes",
+ "live.compacting": "Compacting session",
  "live.context": "{{n}} context",
  "live.thinking": "Thinking",
  "live.tokens": "{{n}} tokens",

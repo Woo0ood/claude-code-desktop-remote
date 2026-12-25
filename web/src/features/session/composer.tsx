@@ -88,7 +88,7 @@ export function Composer({ id, session, running, stop, quote, onQuoteDone, onSen
           if (images.length) { e.preventDefault(); add(images); }
         }} readOnly={attach.busy} aria-label={t('compose.label')} placeholder={running ? t('compose.running') : suggestion ? `${suggestion}  →` : t('compose.idle')} enterKeyHint={wide ? 'send' : 'enter'} />
       <ComposerMeasure measure={measure} />
-      <ComposerRow form={form} id={id} session={session} attach={attach} tools={tools}
+      <ComposerRow form={form} id={id} session={session} attach={attach} tools={tools} running={running}
         stop={running ? stop : undefined} showStop={running && !hasContent}
         canSend={!attach.busy && (attach.files.length ? attach.online : !!text.trim())} />
     </form>

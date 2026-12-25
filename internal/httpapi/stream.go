@@ -88,12 +88,18 @@ type streamMessages struct {
 	HasMore         bool                      `json:"hasMore"`
 	PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`
 	Meta            *SlimSession              `json:"meta"`
+	Compacting      *int64                    `json:"compacting,omitempty"`
 }
 
 type streamTail struct {
 	stamp          sessions.Stamp
 	processCrashed bool
-	frame          []byte
+	// running is the session list's view of the row when frame was built; a change
+	// re-evaluates whether a transcript's /compact is still in flight.
+	running bool
+	// compactingUntil bounds how long a /compact reads as in flight without the list's running flag.
+	compactingUntil time.Time
+	frame           []byte
 }
 
 type streamWatch struct {
@@ -388,7 +394,9 @@ func (hub *streamHub) updateStreamWatch(watch *streamWatch, row sessions.Session
 func (a *ReadAPI) readStreamTail(ctx context.Context, row sessions.Session, meta *SlimSession, prior *streamTail) *streamTail {
 	stamp, found := a.sessions.TranscriptStamp(row)
 	crashed := meta != nil && meta.ProcessCrashed
-	if prior != nil && prior.stamp == stamp && prior.processCrashed == crashed {
+	running := meta != nil && meta.Running
+	if prior != nil && prior.stamp == stamp && prior.processCrashed == crashed && prior.running == running &&
+		(prior.compactingUntil.IsZero() || time.Now().Before(prior.compactingUntil)) {
 		return prior
 	}
 	var page sessions.Transcript
@@ -413,15 +421,20 @@ func (a *ReadAPI) readStreamTail(ctx context.Context, row sessions.Session, meta
 		// Retry if Claude replaced or appended to the file while we read it.
 		return prior
 	}
+	compacting := compactingSince(page.Compacting, running, time.Now())
+	var compactingUntil time.Time
+	if compacting != nil && !running {
+		compactingUntil = time.UnixMilli(*compacting).Add(compactingGrace)
+	}
 	frame, err := streamFrame("messages", streamMessages{
 		ID: row.ID, Messages: page.Messages, StartByte: page.StartByte,
-		HasMore: page.HasMore, PendingQuestion: question, Meta: meta,
+		HasMore: page.HasMore, PendingQuestion: question, Meta: meta, Compacting: compacting,
 	})
 	if err != nil {
 		a.logger.Printf("stream transcript: %v", err)
 		return prior
 	}
-	return &streamTail{stamp: stamp, processCrashed: crashed, frame: frame}
+	return &streamTail{stamp: stamp, processCrashed: crashed, running: running, compactingUntil: compactingUntil, frame: frame}
 }
 
 func (a *ReadAPI) stream(w http.ResponseWriter, r *http.Request) {

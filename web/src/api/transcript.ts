@@ -4,14 +4,14 @@ import { mergeTail } from '../domain/blocks';
 import { call } from './http';
 import type { Message, PendingQuestion, SessionDetail, SlimSession, StreamEvents, Transcript } from './types';
 
-export type Loaded = { messages: Message[]; startByte: number | null; hasMore: boolean; question: PendingQuestion | null; meta: SlimSession | null };
-type Tail = Pick<StreamEvents['messages'], 'messages' | 'startByte' | 'hasMore' | 'pendingQuestion' | 'meta'>;
+export type Loaded = { messages: Message[]; startByte: number | null; hasMore: boolean; question: PendingQuestion | null; meta: SlimSession | null; compacting: number | null };
+type Tail = Pick<StreamEvents['messages'], 'messages' | 'startByte' | 'hasMore' | 'pendingQuestion' | 'meta' | 'compacting'>;
 
 export function addTail(s: Loaded | undefined, t: Tail): Loaded {
-  const joined = s && t.hasMore ? mergeTail(s.messages, t.messages) : null, meta = t.meta ?? s?.meta ?? null;
+  const joined = s && t.hasMore ? mergeTail(s.messages, t.messages) : null, meta = t.meta ?? s?.meta ?? null, compacting = t.compacting ?? null;
   return s && joined && joined.length >= s.messages.length - 5
-    ? { messages: joined, startByte: s.startByte, hasMore: s.hasMore, question: t.pendingQuestion, meta }
-    : { messages: t.messages, startByte: t.startByte, hasMore: t.hasMore, question: t.pendingQuestion, meta };
+    ? { messages: joined, startByte: s.startByte, hasMore: s.hasMore, question: t.pendingQuestion, meta, compacting }
+    : { messages: t.messages, startByte: t.startByte, hasMore: t.hasMore, question: t.pendingQuestion, meta, compacting };
 }
 export function addOlder(s: Loaded, p: Pick<Transcript, 'messages' | 'startByte' | 'hasMore'>): Loaded {
   const have = new Set(s.messages.map(m => `${m.ts}|${m.role}|${m.text ?? ''}|${m.tools?.[0]?.id ?? ''}`));

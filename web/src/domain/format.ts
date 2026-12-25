@@ -6,6 +6,13 @@ export function elapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
+/** Claude Desktop's wording of a wait: 30s, then 2m 05s. */
+export function elapsedShort(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${two(s % 60)}s` : `${Math.floor(m / 60)}h ${two(m % 60)}m`;
+}
 const short = (n: number) => String(Math.round(n * 10) / 10);
 export function tokens(n: number, lang: string): string {
   if (lang === 'zh-CN') return n >= 10000 ? `${short(n / 10000)} 万` : String(n);

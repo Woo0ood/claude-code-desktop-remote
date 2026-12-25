@@ -5,12 +5,14 @@ import { useLive, useSessions } from '../../api/sessions';
 import { useTranscript } from '../../api/transcript';
 import { asking } from '../../domain/groups';
 import { pendingView } from '../../domain/pending';
+import { compactSettled } from '../../domain/compact';
 import { ownSideChatMessages } from '../../domain/side-chat';
 import { useT } from '../../i18n';
 import { keepDock } from '../../ui/dock';
 import { PageHead } from '../../ui/page';
 import { useStop } from '../controls/stop';
 import { ApprovalCard } from '../session/approval-card';
+import { CompactingLine, PendingCompactPrompt } from '../session/compacting';
 import { Composer } from '../session/composer';
 import { DialogCard } from '../session/dialog-card';
 import { Log } from '../session/log';
@@ -19,6 +21,7 @@ import { OfferCard } from '../session/offer-card';
 import { Pending } from '../session/outgoing';
 import { QuestionCard } from '../session/question-card';
 import { useQueue } from '../session/queue';
+import { refreshUsage } from '../usage/queries';
 import { sideChatQuote } from './side-chat';
 import { RenameSideChat } from './rename';
 import './side-chat-pane.css';
@@ -43,7 +46,18 @@ export function SideChatPane({ id, header = false }: { id: string; header?: bool
   }, [ownCount, session?.parent?.id, q]);
   const outgoing = useOutgoing(id), queue = useQueue(id);
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
-  const running = !!session?.running && !asking(live);
+  const settled = useMemo(() => compactSettled(own.messages), [own.messages]);
+  const compacting = settled ? null : log.data?.compacting ?? (live?.phase === 'compacting' ? live.startedAt : null) ?? null;
+  const wasCompacting = useRef(false);
+  useEffect(() => {
+    const was = wasCompacting.current;
+    wasCompacting.current = compacting != null;
+    if (!was || compacting != null) return;
+    refreshUsage(id);
+    const timers = [1500, 4000].map(ms => setTimeout(() => refreshUsage(id), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [compacting, id]);
+  const running = (!!session?.running || compacting != null) && !asking(live) && !settled;
   const stop = useStop(id);
   const state = running ? 'run' : live?.approval || live?.question || live?.dialog || live?.offer ? 'wait' : 'idle';
   const focusInput = () => setTimeout(() => input.current?.focus(), 0);
@@ -65,6 +79,8 @@ export function SideChatPane({ id, header = false }: { id: string; header?: bool
         : <Replies.Provider value={{ quote: setQuote, done: !running }}>
           <Log id={id} state={state} jump={sent} messages={own.messages} hasMore={hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} sending={pending.length > 0}>
             <Pending id={id} entries={pending} />
+            {compacting != null && <PendingCompactPrompt />}
+            {compacting != null && <CompactingLine since={compacting} />}
           </Log>
         </Replies.Provider>}
     <div className="dk" ref={dockRef}>

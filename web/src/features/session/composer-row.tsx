@@ -24,7 +24,7 @@ function closePopover(owner: string, name?: Popover['name']) {
   if (open?.owner === owner && (!name || open.name === name)) useOpenPopover.setState({ open: null });
 }
 
-export function ComposerRow({ form, id, session, attach, tools, canSend, stop, showStop }: {
+export function ComposerRow({ form, id, session, attach, tools, canSend, stop, showStop, running }: {
   form: RefObject<HTMLFormElement | null>;
   id: string;
   session: SlimSession | null;
@@ -33,12 +33,14 @@ export function ComposerRow({ form, id, session, attach, tools, canSend, stop, s
   canSend: boolean;
   stop?: ReturnType<typeof useStop>;
   showStop: boolean;
+  /** The screen's view of a running session, which also knows a /compact the session list has not flagged yet. */
+  running?: boolean;
 }) {
   const mode = usePermissionMode(id, session?.permissionMode);
   const context = useContextUsage(id, !!session);
   const settings = useSessionModel(id, session);
   const popovers = useComposerPopovers(form);
-  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop, running: !!session?.running }} />;
+  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop, running: running ?? !!session?.running }} />;
 }
 
 export function useComposerPopovers(form: RefObject<HTMLElement | null>) {

@@ -9,7 +9,7 @@ import { Switch } from '../../ui/controls';
 import { toast } from '../../ui/toast';
 import { useWide } from '../../ui/wide';
 import { useCell } from '../split/cell';
-import { useUsage } from './queries';
+import { refreshUsage, useUsage, usageRefresh } from './queries';
 import './usage.css';
 
 type Context = { used: number; limit: number; breakdown: { name: string; tokens: number }[]; autoCompact: boolean; threshold?: number };
@@ -33,7 +33,8 @@ const CATEGORY_NAMES = new Map<string, Key>([
 ]);
 
 export function useContextUsage(id: string, shown: boolean) {
-  const query = useUsage<{ context: Context | null }>(`/api/ext/usage/context?id=${encodeURIComponent(id)}`, shown);
+  const refreshAfter = usageRefresh(s => s.at[id] ?? 0);
+  const query = useUsage<{ context: Context | null }>(`/api/ext/usage/context?id=${encodeURIComponent(id)}`, shown, refreshAfter);
   const read = query.data?.context;
   const context = read && read.limit > 0 && !query.isError ? read : null;
   const ratio = context ? Math.max(0, Math.min(1, context.used / context.limit)) : 0;
@@ -41,7 +42,7 @@ export function useContextUsage(id: string, shown: boolean) {
 }
 
 function CompactRow({ id, context, ratio, running }: { id: string; context: Context; ratio: number; running: boolean }) {
-  const t = useT(), lang = language(), client = useQueryClient();
+  const t = useT(), lang = language();
   const [busy, setBusy] = useState(false);
   if (ratio < 0.5) return null;
   const threshold = context.threshold ?? 0;
@@ -51,7 +52,7 @@ function CompactRow({ id, context, ratio, running }: { id: string; context: Cont
     try {
       await call('/api/compact', { body: { id } });
       toast.show({ text: t('usage.compactStarted') });
-      void client.invalidateQueries({ queryKey: ['usage'] });
+      refreshUsage(id);
     } catch {
       toast.show({ text: t('usage.actionFailed'), tone: 'error' });
     } finally {

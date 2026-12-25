@@ -20,7 +20,10 @@ type Transcript struct {
 	HasMore   bool      `json:"hasMore"`
 	Truncated *bool     `json:"truncated,omitempty"`
 	Messages  []Message `json:"messages"`
-	Error     string    `json:"error,omitempty"`
+	// Compacting is when a manual /compact was taken, in Unix milliseconds, while Claude
+	// is still compacting: the command row and summary reach the transcript together when it ends.
+	Compacting *int64 `json:"compacting,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 type positionedMessage struct {
@@ -53,9 +56,29 @@ func (q *queuePositions) Pop() any {
 }
 
 type messageWindow struct {
-	start    int64
-	messages []positionedMessage
-	queued   []queuedMessage
+	start      int64
+	messages   []positionedMessage
+	queued     []queuedMessage
+	compacting int64
+}
+
+// trackCompacting follows a manual /compact from the transcript alone. Claude writes the
+// command's enqueue when it starts and the command row and summary together when it ends,
+// so rows arriving in between (queue operations, titles, routing) leave it in flight.
+func trackCompacting(w *messageWindow, row TranscriptRow) {
+	switch row.Type {
+	case "queue-operation":
+		if row.Operation != "enqueue" {
+			return
+		}
+		if raw, ok := rawString(row.Content); ok && strings.TrimSpace(raw) == "/compact" {
+			if at, err := time.Parse(time.RFC3339Nano, row.Timestamp); err == nil {
+				w.compacting = at.UnixMilli()
+			}
+		}
+	case "user", "assistant", "system", "attachment":
+		w.compacting = 0
+	}
 }
 
 func (s *Store) Transcript(row Session, limit int, before *int64) Transcript {
@@ -124,9 +147,13 @@ func (s *Store) TranscriptContext(ctx context.Context, row Session, limit int, b
 	resolveTools(window.messages)
 	start, messages := window.page(limit, before != nil)
 	truncated := window.start > 0
+	var compacting *int64
+	if before == nil && window.compacting != 0 {
+		compacting = &window.compacting
+	}
 	return Transcript{
 		OK: true, File: path, Size: &total, StartByte: &start, HasMore: start > 0,
-		Truncated: &truncated, Messages: messages,
+		Truncated: &truncated, Messages: messages, Compacting: compacting,
 	}
 }
 
@@ -173,6 +200,7 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 		if !ok {
 			continue
 		}
+		trackCompacting(&win, row)
 		if row.Type == "queue-operation" {
 			if raw, hasContent := rawString(row.Content); row.Operation == "enqueue" && hasContent {
 				q := queuedMessage{raw: raw, ts: nullable(row.Timestamp)}

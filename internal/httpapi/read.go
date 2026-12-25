@@ -649,6 +649,8 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		chips = a.sessions.PendingChips(row, all)
 	}
 	transcript := a.sessions.TranscriptContext(ctx, row, clampReadLimit(q.Get("limit"), 60, 200), before)
+	meta := a.sessionRow(ctx, row, a.snapshot())
+	transcript.Compacting = compactingSince(transcript.Compacting, meta.Running, time.Now())
 	type detailTranscript struct {
 		sessions.Transcript
 		PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`
@@ -659,7 +661,7 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		Meta       SlimSession               `json:"meta"`
 		Running    []sessions.BackgroundTask `json:"running"`
 		Transcript detailTranscript          `json:"transcript"`
-	}{true, a.sessionRow(ctx, row, a.snapshot()), running, detailTranscript{transcript, question, chips}})
+	}{true, meta, running, detailTranscript{transcript, question, chips}})
 }
 
 func (a *ReadAPI) turnSeen(row sessions.Session) bool {
