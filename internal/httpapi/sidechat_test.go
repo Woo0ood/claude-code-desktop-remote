@@ -77,3 +77,23 @@ func TestSideChatsOfFiltersParentSideChats(t *testing.T) {
 		t.Fatalf("side chats = %+v", got)
 	}
 }
+
+func TestDisplayTitleDropsSideChatBtwPrefix(t *testing.T) {
+	cases := []struct {
+		title string
+		side  bool
+		want  string
+	}{
+		{"btw: 当前版本号查询", true, "当前版本号查询"},
+		{"BTW: Caps", true, "Caps"},
+		{"btw:   spaced  ", true, "spaced"},
+		{"btw:", true, "btw:"},
+		{"btw: x", false, "btw: x"},
+		{"plain", true, "plain"},
+	}
+	for _, c := range cases {
+		if got := displayTitle(sessions.Session{Title: c.title, SideChat: c.side}); got != c.want {
+			t.Errorf("displayTitle(%q, side=%v) = %q, want %q", c.title, c.side, got, c.want)
+		}
+	}
+}

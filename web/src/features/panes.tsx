@@ -17,7 +17,7 @@ import { TasksPane, useTasks } from './tasks/tasks';
 import { SideLink, tabHref, useSideOpen } from './side/open';
 import { usePaneKey } from './side/pane-key';
 import { useSideChats } from './side-chat/side-chat';
-import { SideChatsPane } from './side-chat/side-chats-pane';
+import { NewSideChat, SideChatsPane } from './side-chat/side-chats-pane';
 
 /**
  * Pages about one session. The controls and the session menu use PANES to list them.
@@ -51,6 +51,10 @@ function TasksHint({ s }: { s: SlimSession }) {
   return n ? <>{t('tasks.count', { n })}</> : null;
 }
 const SideChatsAvailable = ({ s, children }: { s: SlimSession; children: ReactNode }) => (useSideChats(s.id).length > 0 ? children : null);
+/** The side chats row (when there are any) and, always, a row that starts a new one straight from the controls. */
+function SideChatRows({ s, children }: { s: SlimSession; children: ReactNode }) {
+  return <>{useSideChats(s.id).length > 0 && children}<NewSideChat s={s} /></>;
+}
 function SideChatsHint({ s }: { s: SlimSession }) {
   const n = useSideChats(s.id).length;
   return n ? <>{n}</> : null;
@@ -58,7 +62,7 @@ function SideChatsHint({ s }: { s: SlimSession }) {
 
 export const PANES: Pane[] = [
   { id: 'tasks', icon: 'jobs', title: 'tasks.title', Available: TasksAvailable, Hint: TasksHint, wide: false, Body: TasksPane },
-  { id: 'sidechats', icon: 'chat', title: 'sidechat.title', Available: SideChatsAvailable, Hint: SideChatsHint, compact: true, Body: SideChatsPane },
+  { id: 'sidechats', icon: 'chat', title: 'sidechat.title', Available: SideChatsAvailable, Hint: SideChatsHint, Rows: SideChatRows, compact: true, Body: SideChatsPane },
   { id: 'pr', icon: 'share', title: 'pr.title', Available: PrAvailable, Rows: PrRows, Body: PrPane },
   { id: 'changes', icon: 'file', title: 'chg.title', Available: ChangesAvailable, Body: ChangesPane },
   { id: 'files', icon: 'dir', title: 'files.title', wide: false, Body: Files },

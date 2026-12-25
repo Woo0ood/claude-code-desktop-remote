@@ -232,7 +232,7 @@ func (a *ReadAPI) viewAt(ctx context.Context, snap *desktop.Snapshot) ([]SlimSes
 	now := time.Now()
 	titles := make(map[string]string, len(records))
 	for _, session := range records {
-		titles[session.ID] = session.Title
+		titles[session.ID] = displayTitle(session)
 	}
 	rows := make([]SlimSession, 0, len(records))
 	for _, session := range records {
@@ -282,15 +282,32 @@ func (a *ReadAPI) sessionRow(ctx context.Context, s sessions.Session, snap *desk
 	row := a.decorateSession(s, dot, active, time.Now())
 	if row.Parent != nil {
 		if parent, found, _ := a.sessions.Get(ctx, row.Parent.ID); found {
-			row.ParentTitle = parent.Title
+			row.ParentTitle = displayTitle(parent)
 		}
 	}
 	return row
 }
 
+// displayTitle is the name a session shows. Claude records a side chat with a "btw:" prefix; lists and pages
+// show its own name alone.
+func displayTitle(s sessions.Session) string {
+	if !s.SideChat {
+		return s.Title
+	}
+	title := strings.TrimSpace(s.Title)
+	const prefix = "btw:"
+	if len(title) < len(prefix) || !strings.EqualFold(title[:len(prefix)], prefix) {
+		return s.Title
+	}
+	if name := strings.TrimSpace(title[len(prefix):]); name != "" {
+		return name
+	}
+	return s.Title
+}
+
 func (a *ReadAPI) decorateSession(s sessions.Session, dot *desktop.SnapshotRow, active string, now time.Time) SlimSession {
 	row := SlimSession{
-		ID: s.ID, Title: s.Title, CWD: optionalText(s.CWD), Model: optionalText(s.Model),
+		ID: s.ID, Title: displayTitle(s), CWD: optionalText(s.CWD), Model: optionalText(s.Model),
 		Project: optionalText(s.Project), ProjectName: optionalText(s.ProjectName), Scratch: s.Scratch,
 		Effort: optionalText(effortLabel(s.Effort)), Suggestion: optionalText(s.Suggestion),
 		Archived: s.Archived, At: s.LastActivityAt, CreatedAt: s.CreatedAt, Turns: s.Turns, Active: active == s.ID,

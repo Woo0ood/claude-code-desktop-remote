@@ -915,6 +915,8 @@
  "side.tabs": "侧栏标签页",
  "sidechat.action": "侧边对话",
  "sidechat.loadFailed": "没能加载这条侧边对话。",
+ "sidechat.new": "新建侧边对话",
+ "sidechat.starting": "正在新建…",
  "sidechat.none": "还没有侧边对话。",
  "sidechat.startFailed": "没能开始侧边对话，请重试。",
  "sidechat.title": "侧边对话",
