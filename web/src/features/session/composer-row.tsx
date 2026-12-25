@@ -24,7 +24,7 @@ function closePopover(owner: string, name?: Popover['name']) {
   if (open?.owner === owner && (!name || open.name === name)) useOpenPopover.setState({ open: null });
 }
 
-export function ComposerRow({ form, id, session, attach, tools, canSend, stop, showStop, running }: {
+export function ComposerRow({ form, id, session, attach, tools, canSend, stop, showStop, running, compacting }: {
   form: RefObject<HTMLFormElement | null>;
   id: string;
   session: SlimSession | null;
@@ -35,12 +35,14 @@ export function ComposerRow({ form, id, session, attach, tools, canSend, stop, s
   showStop: boolean;
   /** The screen's view of a running session, which also knows a /compact the session list has not flagged yet. */
   running?: boolean;
+  /** The screen has seen a /compact in flight, before the session list reports it as working. */
+  compacting?: boolean;
 }) {
   const mode = usePermissionMode(id, session?.permissionMode);
   const context = useContextUsage(id, !!session);
   const settings = useSessionModel(id, session);
   const popovers = useComposerPopovers(form);
-  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop, running: running ?? !!session?.running }} />;
+  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop, running: running ?? !!session?.running, compacting }} />;
 }
 
 export function useComposerPopovers(form: RefObject<HTMLElement | null>) {
@@ -62,7 +64,7 @@ export function useComposerPopovers(form: RefObject<HTMLElement | null>) {
 
 type Settings = Parameters<typeof SessionModelOptions>[0];
 
-export function ComposerControls({ mode, settings, context, popovers, attach, project, tools, canSend, stop, showStop, startBusy, running }: {
+export function ComposerControls({ mode, settings, context, popovers, attach, project, tools, canSend, stop, showStop, startBusy, running, compacting }: {
   mode: ReturnType<typeof usePermissionMode>;
   settings: Settings;
   context?: ReturnType<typeof useContextUsage>;
@@ -75,6 +77,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
   showStop?: boolean;
   startBusy?: boolean;
   running?: boolean;
+  compacting?: boolean;
 }) {
   const t = useT(), wide = useWide();
   const cli = useContext(CLIBackend);
@@ -111,7 +114,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
             {context.ratio > 0 && <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${context.ratio * 100} 100`} transform="rotate(-90 10 10)" />}
           </svg>
         </button>}>
-        <ContextSection {...context} running={running} />
+        <ContextSection {...context} running={running} compacting={compacting} />
         <PlanUsage summary />
       </ComposerPopover>}
       <ComposerPopover {...popover('model')} label={t('model.title')}

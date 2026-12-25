@@ -84,7 +84,7 @@ export function SideChatPane({ id, header = false }: { id: string; header?: bool
           </Log>
         </Replies.Provider>}
     <div className="dk" ref={dockRef}>
-      {card ?? <Composer id={id} session={session} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} onSent={() => setSent(n => n + 1)} inputRef={input} />}
+      {card ?? <Composer id={id} session={session} running={running} compacting={compacting != null} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} onSent={() => setSent(n => n + 1)} inputRef={input} />}
     </div>
   </>;
 }

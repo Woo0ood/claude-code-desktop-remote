@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch } from 'react-router';
 import { call } from '../../api/http';
@@ -41,16 +41,26 @@ export function useContextUsage(id: string, shown: boolean) {
   return { id, context, ratio, percentUsed: percent(ratio, language()), isError: query.isError, isPending: query.isPending };
 }
 
-function CompactRow({ id, context, ratio, running }: { id: string; context: Context; ratio: number; running: boolean }) {
+function CompactRow({ id, context, ratio, running, compacting = false }: { id: string; context: Context; ratio: number; running: boolean; compacting?: boolean }) {
   const t = useT(), lang = language();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [pending, setPending] = useState(false);
+  const working = running || compacting;
+  // A click holds the button from the request until the screen shows the compaction, which then holds it to the end;
+  // a compaction that never shows releases the button after a while instead of locking it.
+  useEffect(() => { if (pending && working) setPending(false); }, [pending, working]);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPending(false), 15000);
+    return () => clearTimeout(timer);
+  }, [pending]);
   if (ratio < 0.5) return null;
   const threshold = context.threshold ?? 0;
   const compact = async () => {
-    if (busy) return;
+    if (busy || pending || working) return;
     setBusy(true);
     try {
       await call('/api/compact', { body: { id } });
+      setPending(true);
       toast.show({ text: t('usage.compactStarted') });
       refreshUsage(id);
     } catch {
@@ -59,18 +69,19 @@ function CompactRow({ id, context, ratio, running }: { id: string; context: Cont
       setBusy(false);
     }
   };
+  const active = busy || pending || compacting;
   return <div className="usage-compact-row">
     {context.autoCompact && threshold > 0 && <span className="hint">
       {threshold > context.used ? t('usage.untilCompact', { n: tokens(threshold - context.used, lang) }) : t('usage.compact')}
     </span>}
     {/* /compact sent mid-turn is only queued for after it, so it is offered only while idle. */}
-    <button type="button" className="usage-compact" disabled={busy || running} onClick={() => void compact()}>
-      {busy ? t('usage.compacting') : t('usage.compactNow')}
+    <button type="button" className="usage-compact" disabled={active || running} onClick={() => void compact()}>
+      {active ? t('usage.compacting') : t('usage.compactNow')}
     </button>
   </div>;
 }
 
-export function ContextSection({ id, context, ratio, percentUsed: n, isError, isPending, running = false }: ReturnType<typeof useContextUsage> & { running?: boolean }) {
+export function ContextSection({ id, context, ratio, percentUsed: n, isError, isPending, running = false, compacting = false }: ReturnType<typeof useContextUsage> & { running?: boolean; compacting?: boolean }) {
   const t = useT(), lang = language(), cli = useContext(CLIBackend);
   const words = t('usage.contextPercent', { n });
   return (
@@ -94,7 +105,7 @@ export function ContextSection({ id, context, ratio, percentUsed: n, isError, is
           return <li className="ln usage-values" key={i}><span>{label ? t(label) : name}</span><span className="num">{tokens(n, lang)}</span></li>;
         })}
       </ul>}
-      {context && !cli && <CompactRow id={id} context={context} ratio={ratio} running={running} />}
+      {context && !cli && <CompactRow id={id} context={context} ratio={ratio} running={running} compacting={compacting} />}
     </section>
   );
 }

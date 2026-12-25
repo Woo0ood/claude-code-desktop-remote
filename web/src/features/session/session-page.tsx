@@ -218,7 +218,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         {card || <>
           {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
           <PlanBar plan={extras.plan} />
-          <Composer id={id} session={s} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
+          <Composer id={id} session={s} running={running} compacting={compacting != null} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
             tools={s && tools?.(s)} onSent={onSent} suggestion={wide ? next : null} onContentChange={!wide && running ? setHasComposerContent : undefined} />
         </>}
       </div>

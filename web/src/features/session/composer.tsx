@@ -34,8 +34,8 @@ export function ComposerMeasure({ measure }: { measure: RefObject<HTMLTextAreaEl
   return OWN ? null : <textarea ref={measure} className="ms" aria-hidden="true" tabIndex={-1} readOnly rows={1} />;
 }
 
-export function Composer({ id, session, running, stop, quote, onQuoteDone, onSent, tools, inputRef, suggestion, onContentChange }: {
-  id: string; session: SlimSession | null; running: boolean; stop: ReturnType<typeof useStop>; quote: string | null;
+export function Composer({ id, session, running, compacting, stop, quote, onQuoteDone, onSent, tools, inputRef, suggestion, onContentChange }: {
+  id: string; session: SlimSession | null; running: boolean; compacting?: boolean; stop: ReturnType<typeof useStop>; quote: string | null;
   onQuoteDone: () => void; onSent: () => void; tools?: ReactNode; inputRef: Ref<HTMLTextAreaElement>;
   suggestion?: string | null; onContentChange?: (hasContent: boolean) => void;
 }) {
@@ -88,7 +88,7 @@ export function Composer({ id, session, running, stop, quote, onQuoteDone, onSen
           if (images.length) { e.preventDefault(); add(images); }
         }} readOnly={attach.busy} aria-label={t('compose.label')} placeholder={running ? t('compose.running') : suggestion ? `${suggestion}  →` : t('compose.idle')} enterKeyHint={wide ? 'send' : 'enter'} />
       <ComposerMeasure measure={measure} />
-      <ComposerRow form={form} id={id} session={session} attach={attach} tools={tools} running={running}
+      <ComposerRow form={form} id={id} session={session} attach={attach} tools={tools} running={running} compacting={compacting}
         stop={running ? stop : undefined} showStop={running && !hasContent}
         canSend={!attach.busy && (attach.files.length ? attach.online : !!text.trim())} />
     </form>
