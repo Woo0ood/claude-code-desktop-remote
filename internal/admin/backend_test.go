@@ -286,9 +286,10 @@ func TestSaveCLISettings(t *testing.T) {
 func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir uses USERPROFILE on Windows.
 	for _, tc := range []struct{ dir, want string }{
-		{filepath.Join(home, "custom"), "~/custom/settings.json"},
-		{home + "-outside", home + "-outside/settings.json"},
+		{filepath.Join(home, "custom"), filepath.Join("~", "custom", "settings.json")},
+		{home + "-outside", filepath.Join(home+"-outside", "settings.json")},
 	} {
 		t.Setenv("CCDR_HOME", tc.dir)
 		cfg, err := config.Load()

@@ -45,7 +45,12 @@ func TestWindowsFileScopeAndSessionDirectories(t *testing.T) {
 }
 
 func TestWindowsReadWorktreeFile(t *testing.T) {
-	dir := t.TempDir()
+	// The checked Repository stores the canonical path returned by FilePath.
+	// Windows runners may expose TEMP using an 8.3 alias (e.g. RUNNER~1).
+	dir, err := CLIRepositoryFolder(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(dir, "src"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +79,10 @@ func TestWindowsReadWorktreeFile(t *testing.T) {
 
 // Directory junctions do not require the symbolic-link privilege.
 func TestWindowsJunction(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := CLIRepositoryFolder(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(dir, "real"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +95,9 @@ func TestWindowsJunction(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := Repository{root: dir}
+	if data, err := repo.ReadWorktreeFile("real/file", 20); err != nil || string(data) != "target" {
+		t.Fatalf("regular file control: %q, %v", data, err)
+	}
 	if _, err := repo.ReadWorktreeFile("alias/file", 20); err == nil {
 		t.Fatal("junction redirected worktree read")
 	}
