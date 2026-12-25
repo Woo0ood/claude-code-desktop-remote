@@ -241,10 +241,12 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
    docked beside it, the buttons sit at the pane's edge with ordinary room, not the pill's. */
 .d .session-layout:has(> .side-pane:not(.bye):not(.side-overlay)) > .conversation > .hd{right:16px}
 /* A side pane docked at the screen's right edge also has to keep clear of the floating status pill: its tab bar,
-   its card pages and a side chat's log all end before it, while the side chat's composer keeps its full width. */
-.d .side-pane .side-bar{padding-right:calc(14px + var(--r))}
-.d .side-pane .sc:not(.sidechat-tab){padding-right:calc(16px + var(--r))}
-.d .side-pane .sidechat-tab .log{padding-right:calc(24px + var(--r))}
+   its card pages and a side chat's log end at the safe area itself — the inset the system reports — rather than
+   an extra margin added on top of it. The side chat's composer keeps its full width. */
+.d .side-pane .side-bar{padding-right:max(14px,var(--r))}
+.d .side-pane .side-tabs>.sc:not(.sidechat-tab){padding-right:max(16px,var(--r))}
+.d .side-pane .sidechat-tab .log{padding-right:max(24px,var(--r))}
+.d .side-pane .sidechat-tab .hd{right:max(16px,var(--r))}
 .m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
 .m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
 .m.over .sc{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}
