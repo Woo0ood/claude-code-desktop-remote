@@ -73,12 +73,14 @@ type CellProps = SplitSessionProps & {
   cell: Cell;
   focused: boolean;
   showSide: boolean;
+  /** This cell's column sits at the screen's right edge, where the wide-layout safe-area inset applies. */
+  screenRight: boolean;
   column: number;
   top: number;
   height: number;
 };
 
-const SplitCell = memo(function SplitCell({ cell, focused, showSide, column, top, height, deck, head, tools }: CellProps) {
+const SplitCell = memo(function SplitCell({ cell, focused, showSide, screenRight, column, top, height, deck, head, tools }: CellProps) {
   const t = useT(), titleId = useId();
   const section = useRef<HTMLElement>(null), pressed = useRef(false);
   const sessionId = cell.kind === 'session' ? cell.id : null;
@@ -107,8 +109,8 @@ const SplitCell = memo(function SplitCell({ cell, focused, showSide, column, top
     onClick={() => closeCell(cell.key)} />;
   return (
     <CellContext.Provider value={{ key: cell.key, focused }}>
-      <section ref={section} className="cell" id={cellId(cell.key)} data-cell={cell.key} aria-current={focused || undefined}
-        aria-labelledby={titleId} tabIndex={-1} style={{ gridColumn: column, marginTop: top, height }}
+      <section ref={section} className="cell" id={cellId(cell.key)} data-cell={cell.key} data-screen-right={screenRight ? '' : undefined}
+        aria-current={focused || undefined} aria-labelledby={titleId} tabIndex={-1} style={{ gridColumn: column, marginTop: top, height }}
         onPointerDownCapture={focus} onFocusCapture={focus}>
         {cell.kind === 'session'
           ? <SessionView id={cell.id} deck={deck} head={head} tools={tools} headStart={grip} headEnd={dismiss} titleId={titleId} showSide={showSide} />
@@ -188,7 +190,7 @@ export function SplitView({ layout, size, mainRef, ...props }: SplitSessionProps
         const top = stacked ? Math.max(MIN_H, Math.min(rowsHeight - MIN_H, col.split * rowsHeight)) : height;
         const cellWidth = widths[i]!, nextWidth = widths[i + 1];
         const content = col.cells.map((cell, row) =>
-          <SplitCell key={cell.key} cell={cell} focused={cell.key === layout.focus} showSide={i === 0 && row === 0}
+          <SplitCell key={cell.key} cell={cell} focused={cell.key === layout.focus} showSide={i === 0 && row === 0} screenRight={i === visible.length - 1}
             column={column} top={row === 0 ? 0 : top + SPLIT_GAP} height={row === 0 ? top : rowsHeight - top} {...props} />);
         const vertical = nextWidth !== undefined && (
           <Divider key={`columns:${at}`} vertical column={column + 1} label={t('split.resizeColumns', { column })}

@@ -292,3 +292,12 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
   :root{--r:max(env(safe-area-inset-right,0px),84px)}
   .d .session-layout:not(:has(> .side-pane:not(.bye))) > .conversation .log{padding-right:calc(24px + var(--r))}
 }
+/* Only the column at the screen's right edge meets the floating status pill; a split column that ends at a
+   divider keeps its ordinary margins instead of the right safe-area inset (header, log, and any side pane it
+   holds). SplitCell marks the rightmost visible column with data-screen-right. */
+.d .split .cell:not([data-screen-right]) .hd{right:16px}
+.d .split .cell:not([data-screen-right]) .session-layout:not(:has(> .side-pane:not(.bye))) > .conversation .log{padding-right:24px}
+.d .split .cell:not([data-screen-right]) .side-pane .side-bar{padding-right:14px}
+.d .split .cell:not([data-screen-right]) .side-pane .side-tabs>.sc:not(.sidechat-tab){padding-right:16px}
+.d .split .cell:not([data-screen-right]) .side-pane .sidechat-tab .log{padding-right:24px}
+.d .split .cell:not([data-screen-right]) .side-pane .sidechat-tab .hd{right:16px}
