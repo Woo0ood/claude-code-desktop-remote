@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>纯粹的 Claude Code，随时随地。</b><br>
-  让 Claude Code 在你信任的 Mac 或 Linux 机器和网络里干活，你在手机或任何一台电脑的浏览器里，<br>
+  让 Claude Code 在你信任的 Mac、Windows 或 Linux 机器和网络里干活，你在手机或任何一台电脑的浏览器里，<br>
   用接近 Claude Desktop 的界面审批、回答、发消息。不管用的是订阅、API Key、中转站还是自部署模型。
 </p>
 
@@ -52,7 +52,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 ## 工作原理
 
 ```
-  phone / laptop                    your Mac or Linux machine
+  phone / laptop                    your Mac / Windows / Linux machine
  ┌──────────────┐  HTTPS / LAN   ┌──────────────────────────────┐
  │   client     │ ─────────────▶ │  ccdr  :8790  client         │──▶ Desktop: Claude desktop app
  │  (browser)   │                │        :8791  control page   │      (debugger :6665)
@@ -90,7 +90,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 | 定时任务、建议的任务、Ultracode | ✓ | 暂不支持 |
 | 立即发送排队的消息 | 插进正在进行的这一轮 | 等这一轮结束后马上发出 |
 
-在 Mac 上可以在控制页的 **设置 → 连接方式** 里选择，切换会重启 `ccdr`。Linux 上只有 CLI 模式。
+在 Mac 上可以在控制页的 **设置 → 连接方式** 里选择，切换会重启 `ccdr`。Linux 上只有 CLI 模式，Windows 上只有 Desktop 模式。
 
 ## 功能
 
@@ -140,7 +140,7 @@ https://github.com/user-attachments/assets/9ac77140-02e1-48b0-8652-ffd21d167a8a
 - **CLI 模式：** Linux 或 macOS，装好并登录了 [Claude Code](https://code.claude.com/docs/en/setup)。Claude Code 用什么方式连模型都可以，只要在终端里 `claude` 能正常用
 - 只有从源码编译时才需要 Go 1.26.3 或更高版本，以及 Node.js 22
 
-发布的安装包有 macOS（Apple 芯片和 Intel 通用）和 Linux（x86-64 和 arm64）版本，Homebrew 只支持 macOS。官方发布包不含 Windows；本分支已适配 Windows：从源码编译出 `bin/ccdr.exe` 即可运行 Desktop 模式，接管 Windows 版 Claude 桌面应用（含聊天窗口使用 `app://localhost/` 地址的新版桌面端，例如 19.56994.1）。CLI 模式仍只在 Linux 和 macOS 上受支持。
+发布的安装包有 macOS（Apple 芯片和 Intel 通用）、Linux（x86-64 和 arm64）以及 Windows（x86-64 和 arm64）版本。Homebrew 只支持 macOS。Windows 只支持 Desktop 模式，CLI 模式仍只在 Linux 和 macOS 上受支持。
 
 ## 快速开始
 
@@ -168,17 +168,26 @@ Linux 版是静态链接的单个程序，glibc 和 musl（比如 Alpine）的�
 
 程序会放在 `ccdr/ccdr`。macOS 的发布版本没有经过 Apple 公证：用 Homebrew 或 `curl` 安装不会有任何提示；如果是在浏览器里下载的压缩包，macOS 会拦住它，需要对解压出来的目录运行 `xattr -dr com.apple.quarantine ccdr` 后才能打开。
 
-或者在 macOS、Linux 或 Windows 上从源码编译（Windows 需在 PowerShell 中执行 `cd web; npm ci; cd ..; npm run build; go build -o bin/ccdr.exe ./cmd/ccdr`，需要 Go 1.26.3+ 与 Node.js 22）：
+在 Windows 上，从 [Releases](https://github.com/Woo0ood/claude-code-desktop-remote/releases/latest) 下载 `ccdr-windows-amd64.zip`（Intel/AMD 处理器）或 `ccdr-windows-arm64.zip`（ARM 处理器），解压后在 PowerShell 中进入解压目录，准备好 Claude 调试器（见第 2 步），执行 `.\ccdr\ccdr.exe`。Windows 可执行文件是免安装版，未进行 Authenticode 签名；可用 `checksums.txt` 校验压缩包。
+
+或者从源码编译（需要 Go 1.26.3+ 和 Node.js 22）：
 
 ```bash
 cd web && npm ci && cd ..
-```
-
-```bash
 make build
 ```
 
-这一步会先构建网页，再把它们打包进同一个可执行文件 `bin/ccdr`。
+Windows 上请在 PowerShell 中执行：
+
+```powershell
+cd web
+npm ci
+npm run build
+cd ..
+go build -o bin/ccdr.exe ./cmd/ccdr
+```
+
+这一步会先构建网页，再把它们打包进同一个可执行文件 `bin/ccdr`（Windows 为 `bin/ccdr.exe`）。
 
 **2. 准备好 Claude**
 
@@ -192,7 +201,7 @@ make build
 ccdr
 ```
 
-下载安装的用 `./ccdr/ccdr`，从源码编译的用 `./bin/ccdr`。可以用 `ccdr --probe` 检查连接：Desktop 模式下它会打印找到的 Claude 窗口 ID，CLI 模式下打印 Claude Code 的版本号。用 Homebrew 安装的话，`brew services start ccdr` 可以让它在后台一直运行，登录后自动启动。
+下载安装的用 `./ccdr/ccdr`，从源码编译的用 `./bin/ccdr`（Windows 分别为 `.\ccdr\ccdr.exe` 和 `.\bin\ccdr.exe`）。可以用 `ccdr --probe` 检查连接：Desktop 模式下它会打印找到的 Claude 窗口 ID，CLI 模式下打印 Claude Code 的版本号。用 Homebrew 安装的话，`brew services start ccdr` 可以让它在后台一直运行，登录后自动启动。
 
 **4. 配对设备**
 

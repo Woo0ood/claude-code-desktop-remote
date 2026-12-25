@@ -11,13 +11,13 @@ import (
 func TestServeOverPipes(t *testing.T) {
 	input, clientWrite := testPipe(t)
 	clientRead, output := testPipe(t)
-	deadline := time.Now().Add(5 * time.Second)
-	if err := clientWrite.SetWriteDeadline(deadline); err != nil {
-		t.Fatal(err)
-	}
-	if err := clientRead.SetReadDeadline(deadline); err != nil {
-		t.Fatal(err)
-	}
+	// Anonymous Windows pipes do not support os.File deadlines. Closing
+	// both client ends on timeout bounds this test on every platform.
+	timer := time.AfterFunc(5*time.Second, func() {
+		clientWrite.Close()
+		clientRead.Close()
+	})
+	defer timer.Stop()
 	done := make(chan error, 1)
 	go func() {
 		defer output.Close()

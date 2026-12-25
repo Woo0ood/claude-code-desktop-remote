@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the release archives, each a ccdr/ folder with the program, the licenses and the READMEs:
-# macOS, one universal binary (Apple silicon and Intel); Linux, one static binary each for x86-64 and arm64.
+# macOS, one universal binary (Apple silicon and Intel); Linux and Windows, x86-64 and arm64.
 # Usage: scripts/package-release.sh <version, e.g. v0.1.0>. Run from the repository root on macOS, after `make web`.
-# Writes release/ccdr-macos.tar.gz, release/ccdr-linux-amd64.tar.gz, release/ccdr-linux-arm64.tar.gz and
-# release/checksums.txt.
+# Writes release/ccdr-macos.tar.gz, release/ccdr-linux-amd64.tar.gz, release/ccdr-linux-arm64.tar.gz,
+# release/ccdr-windows-amd64.zip, release/ccdr-windows-arm64.zip and release/checksums.txt.
 set -eu
 
 version=${1:?usage: scripts/package-release.sh <version>}
@@ -41,5 +41,9 @@ for arch in amd64 arm64; do
   echo "$out/ccdr-linux-$arch.tar.gz"
 done
 
-(cd "$out" && shasum -a 256 ccdr-macos.tar.gz ccdr-linux-amd64.tar.gz ccdr-linux-arm64.tar.gz > checksums.txt)
+# The Windows packaging step is portable and can also be exercised on Linux.
+sh scripts/package-windows.sh "$version"
+
+(cd "$out" && shasum -a 256 ccdr-macos.tar.gz ccdr-linux-amd64.tar.gz ccdr-linux-arm64.tar.gz \
+  ccdr-windows-amd64.zip ccdr-windows-arm64.zip > checksums.txt)
 rm -rf "$out/build"

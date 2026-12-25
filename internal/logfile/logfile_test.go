@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -41,8 +42,12 @@ func TestOnAppendsAcrossOpenings(t *testing.T) {
 	if got := read(t, w.Path()); got != "first\nsecond\n" {
 		t.Fatalf("file = %q", got)
 	}
-	info, _ := os.Stat(w.Path())
-	if info.Mode().Perm() != 0o600 {
+	info, err := os.Stat(w.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows uses ACLs, not POSIX owner/group/other permission bits.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %v", info.Mode().Perm())
 	}
 }
