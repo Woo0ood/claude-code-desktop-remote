@@ -22,11 +22,12 @@ export function Sheet({ open, onClose, onBack, title, full, wide, page, children
     const el = content.current, cs = getComputedStyle(el);
     look.current = { h: el.offsetHeight, left: cs.left, right: cs.right, bottom: cs.bottom, radius: cs.borderRadius, bg: cs.backgroundColor };
   }
+  const fullNow = useRef(!!full); fullNow.current = !!full;
   const box = useCallback((el: HTMLDivElement | null) => {
     content.current = el; if (!el) return;
-    const off = dragSheet(el, { close: () => close.current(), grows: !full });
+    const off = dragSheet(el, { close: () => close.current(), grows: () => !fullNow.current });
     return () => { off(); if (content.current === el) content.current = null; };
-  }, [full]);
+  }, []);
   useLayoutEffect(() => {
     const from = look.current; look.current = null;
     if (!open) { seen.current = undefined; return; }
@@ -36,7 +37,6 @@ export function Sheet({ open, onClose, onBack, title, full, wide, page, children
     // Hold the old card for one frame (transitions off), read where the stylesheet puts the new page, then release
     // the old values through the moves above; the height is given in pixels so it can slide.
     el.style.transition = 'none';
-    delete el.dataset.tall;
     el.style.height = ''; el.style.maxHeight = ''; el.style.left = ''; el.style.right = ''; el.style.bottom = ''; el.style.borderRadius = ''; el.style.backgroundColor = '';
     const to = el.offsetHeight;
     el.style.height = `${from.h}px`; el.style.maxHeight = `${Math.max(from.h, to)}px`;
@@ -48,7 +48,7 @@ export function Sheet({ open, onClose, onBack, title, full, wide, page, children
     clearTimeout(move.current);
     const done = `${to}px`;
     move.current = setTimeout(() => {
-      if (el.style.height !== done) return;
+      if (el.style.height !== done || el.style.transition !== MOVE) return;
       // Hand the height back to the stylesheet without a transition: the small sheet's cap differs from the
       // pinned max-height, and letting it transition would start a second, unasked-for slide.
       el.style.transition = 'none';
