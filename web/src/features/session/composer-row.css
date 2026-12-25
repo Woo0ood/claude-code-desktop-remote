@@ -25,7 +25,10 @@
 .composer-chip .i { width: 16px; height: 16px; flex: none; }
 .composer-chip .i.s { width: 12px; height: 12px; }
 .composer-chip[data-warning], .composer-model .i { color: var(--wait); }
-.composer-model { flex-shrink: 0; max-width: 48%; }
+/* The permission chip never truncates its name: it shows all of it or only the shield icon (see below). The
+   model chip takes the squeeze instead and ellipsizes its name. */
+.composer-mode { flex-shrink: 0; }
+.composer-model { max-width: 48%; }
 .composer-effort-label { flex: none; }
 .composer-effort-short { display: none; }
 /* A narrow composer row: the permission mode keeps only its shield icon (the picker has the words), the model
@@ -37,6 +40,19 @@
   .composer-effort-short { display: inline; }
   .composer-model { max-width: calc(100cqi - 146px); }
   .m .composer-model { max-width: calc(100cqi - 168px); }
+}
+/* The full mode name needs its measured width (widest strings: zh “只做计划，不做改动” 117px, en “Accept edits
+   without asking” 167px in the wide layout; en phone “Accept edits” 76px) plus the chip's own 48px (32px on a
+   phone, no chevron), ~110px for the model chip and the row's other buttons and gaps. Below that the mode shows
+   only the shield: a truncated mode name is worse than an icon whose picker carries the words. */
+@container composer (max-width: 392px) {
+  :root:lang(zh).d .composer-mode .composer-mode-label, :root:lang(zh).d .composer-mode .i.s { display: none; }
+}
+@container composer (max-width: 444px) {
+  :root:lang(en).d .composer-mode .composer-mode-label, :root:lang(en).d .composer-mode .i.s { display: none; }
+}
+@container composer (max-width: 354px) {
+  :root:lang(en).m .composer-mode .composer-mode-label { display: none; }
 }
 @container composer (max-width: 248px) {
   .composer-effort-label { display: none; }
