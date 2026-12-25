@@ -31,3 +31,28 @@ func TestPhoneHostGuardFollowsPublicURL(t *testing.T) {
 		t.Fatal("cleared public host still allowed")
 	}
 }
+
+func TestPhoneHostGuardAllowsLocalInterfaceAddresses(t *testing.T) {
+	hosts := localInterfaceHosts("8790")
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+	h := phoneHostGuard(&config.Config{AppAddr: "0.0.0.0:8790"}, "[::]:8790",
+		func() string { return "https://ccdr.example.ts.net:8443" }, ok)
+	status := func(host string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, host := range hosts {
+		if status(host) != 200 {
+			t.Errorf("local address %q refused", host)
+		}
+	}
+	if status("ccdr.example.ts.net:8443") != 200 {
+		t.Error("public host refused")
+	}
+	if status("203.0.113.5:8790") != 403 {
+		t.Error("unrelated host allowed")
+	}
+}

@@ -188,9 +188,13 @@ func pairingSameOrigin(r *http.Request, secure bool) bool {
 	if len(origin) != 1 {
 		return false
 	}
-	// A form served with Referrer-Policy: no-referrer can send an opaque Origin.
+	// A form served with Referrer-Policy: no-referrer sends an opaque Origin.
+	// Browsers omit Sec-Fetch-Site on plain-HTTP LAN origins (not potentially
+	// trustworthy), so a null Origin there arrives without any fetch metadata.
+	// Treat it like an absent Origin; a real cross-site request still carries a
+	// site Origin or Sec-Fetch-Site and was rejected above.
 	if origin[0] == "null" {
-		return sameOrigin
+		return sameOrigin || len(site) == 0
 	}
 	scheme, defaultPort := "http", ":80"
 	if secure {

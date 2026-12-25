@@ -93,3 +93,34 @@ func TestUnknownCodeShowsErrorOnForm(t *testing.T) {
 		}
 	}
 }
+
+func TestPairingSameOriginWithOpaqueOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		origin []string
+		site   []string
+		host   string
+		want   bool
+	}{
+		{"browser on plain HTTP LAN omits fetch metadata", []string{"null"}, nil, "192.168.1.40:8790", true},
+		{"opaque origin with same-origin metadata", []string{"null"}, []string{"same-origin"}, "192.168.1.40:8790", true},
+		{"opaque origin from cross-site page", []string{"null"}, []string{"cross-site"}, "192.168.1.40:8790", false},
+		{"no origin and no metadata", nil, nil, "192.168.1.40:8790", true},
+		{"same-origin page", []string{"http://192.168.1.40:8790"}, []string{"same-origin"}, "192.168.1.40:8790", true},
+		{"cross-site page", []string{"https://evil.example"}, []string{"cross-site"}, "192.168.1.40:8790", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "http://"+tc.host+"/p/ABCD2345", nil)
+			r.Host = tc.host
+			for _, o := range tc.origin {
+				r.Header.Add("Origin", o)
+			}
+			for _, site := range tc.site {
+				r.Header.Add("Sec-Fetch-Site", site)
+			}
+			if got := pairingSameOrigin(r, false); got != tc.want {
+				t.Errorf("pairingSameOrigin = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

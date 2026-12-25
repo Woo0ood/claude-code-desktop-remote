@@ -373,6 +373,11 @@ func phoneHostGuard(cfg *config.Config, boundAddr string, publicURL func() strin
 		net.JoinHostPort("127.0.0.1", port): true,
 		net.JoinHostPort("localhost", port): true,
 	}
+	// Keep LAN and Tailscale IP addresses usable when the public URL points at
+	// a proxied hostname such as a Tailscale Serve HTTPS name.
+	for _, host := range localInterfaceHosts(port) {
+		allowed[host] = true
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.ToLower(r.Host)
 		if host == "" || !allowed[host] && !publicHost(publicURL(), host) {
@@ -381,6 +386,28 @@ func phoneHostGuard(cfg *config.Config, boundAddr string, publicURL func() strin
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// localInterfaceHosts returns host:port forms of this machine's non-loopback,
+// non-link-local interface addresses.
+func localInterfaceHosts(port string) []string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	hosts := make([]string, 0, len(addrs))
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.IsLinkLocalUnicast() || ipNet.IP.IsUnspecified() {
+			continue
+		}
+		ip := ipNet.IP
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+		}
+		hosts = append(hosts, strings.ToLower(net.JoinHostPort(ip.String(), port)))
+	}
+	return hosts
 }
 
 // publicHost reports whether host is the public URL's host, with or without its default port.
