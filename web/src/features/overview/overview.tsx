@@ -8,7 +8,7 @@ import { cellKey, cells } from '../../domain/split';
 import { isSplit, split } from '../../domain/split-store';
 import { ignored } from '../../domain/ignored';
 import { stars } from '../../domain/stars';
-import { useT } from '../../i18n';
+import { useT, type Key } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
 import { forward, rise } from '../../ui/go';
 import { Icon } from '../../ui/icon';
@@ -28,6 +28,7 @@ const plain = { folder: '', starred: false, archived: false };
 type Order = 'state' | 'recent' | 'project';
 const COLLAPSED = 'ccdr.projects.collapsed';
 const FOLDED_FORKS = 'ccdr.forks.collapsed';
+const EXPANDED_SIDE = 'ccdr.sidechats.expanded';
 const storedIds = (key: string): ReadonlySet<string> => {
   const value = local.get<unknown>(key, []);
   return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
@@ -71,12 +72,19 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
   const [shown, setShown] = useState(START), [more, setMore] = useState(false);
   const [collapsed, setCollapsed] = useState(() => storedIds(COLLAPSED));
   const [foldedForks, setFoldedForks] = useState(() => storedIds(FOLDED_FORKS));
-  const showSideChats = false;
+  const [openSide, setOpenSide] = useState(() => storedIds(EXPANDED_SIDE));
+  const showSideChats = true;
   const toggleForks = (id: string) => {
     const next = new Set(foldedForks);
     if (!next.delete(id)) next.add(id);
     local.set(FOLDED_FORKS, [...next]);
     setFoldedForks(next);
+  };
+  const toggleSide = (id: string) => {
+    const next = new Set(openSide);
+    if (!next.delete(id)) next.add(id);
+    local.set(EXPANDED_SIDE, [...next]);
+    setOpenSide(next);
   };
   const toggleGroup = (key: string) => {
     const next = new Set(collapsed);
@@ -165,12 +173,13 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
       {quick?.(s)}
     </SessionRow>
   );
-  const renderBranch = ({ row, children, forks, forkAttention }: SessionBranch, inProject: boolean, depth: number): ReactNode => {
-    const expanded = !foldedForks.has(row.id) || !!q.trim();
-    const collapseLabel = forks === 1 ? 'lineage.collapseOne' : 'lineage.collapseMany';
-    const expandLabel = forks === 1 ? 'lineage.expandOne' : 'lineage.expandMany';
-    const label = t(expanded ? collapseLabel : expandLabel, { n: forks });
-    const fold: ForkFold | false = forks > 0 && { expanded, label, attention: !expanded && forkAttention, disabled: !!q.trim(), toggle: () => toggleForks(row.id) };
+  const renderBranch = ({ row, children, forks, sideChats, forkAttention }: SessionBranch, inProject: boolean, depth: number): ReactNode => {
+    const onlySide = sideChats > 0 && forks === 0;
+    const expanded = !!q.trim() || (onlySide ? openSide.has(row.id) : !foldedForks.has(row.id));
+    const total = forks + sideChats;
+    const verb = expanded ? 'collapse' : 'expand', one = total === 1 ? 'One' : 'Many';
+    const label = t((onlySide ? `lineage.${verb}SideChats${one}` : `lineage.${verb}${one}`) as Key, { n: total });
+    const fold: ForkFold | false = total > 0 && { expanded, label, attention: !expanded && forkAttention, disabled: !!q.trim(), toggle: () => (onlySide ? toggleSide(row.id) : toggleForks(row.id)) };
     const foot = fold && (
       <button type="button" className="fork-toggle" aria-expanded={expanded} aria-label={label} title={label}
         disabled={fold.disabled} onClick={fold.toggle}>

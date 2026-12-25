@@ -174,15 +174,16 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 
 func (a *ReadAPI) readRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET /api/bootstrap":    a.bootstrap,
-		"GET /api/about":        a.about,
-		"GET /api/ext/sessions": a.sessionPage,
-		"GET /api/session/{id}": a.sessionDetail,
-		"GET /api/ext/live":     a.live,
-		"GET /api/ext/extras":   a.extras,
-		"GET /api/seen":         a.seen,
-		"POST /api/clientlog":   a.clientLog,
-		"GET /api/stream":       a.stream,
+		"GET /api/bootstrap":     a.bootstrap,
+		"GET /api/about":         a.about,
+		"GET /api/ext/sessions":  a.sessionPage,
+		"GET /api/session/{id}":  a.sessionDetail,
+		"GET /api/ext/live":      a.live,
+		"GET /api/ext/extras":    a.extras,
+		"GET /api/ext/sidechats": a.sideChats,
+		"GET /api/seen":          a.seen,
+		"POST /api/clientlog":    a.clientLog,
+		"GET /api/stream":        a.stream,
 	}
 }
 

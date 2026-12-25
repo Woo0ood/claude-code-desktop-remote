@@ -42,6 +42,8 @@ import { DropOverlay } from '../split/drop-overlay';
 import { Composer } from './composer';
 import { FileSheet } from './file-sheet';
 import { Log } from './log';
+import { SelectionActions } from './selection-actions';
+import { sideChatQuote, useStartSideChat } from '../side-chat/side-chat';
 import { FileLinkSessionContext } from './markdown';
 import { NextBox } from './next-box';
 import { toolName } from './log-blocks';
@@ -98,7 +100,8 @@ function permission(meta: SlimSession | null, mode: SlimSession['permissionMode'
 function Session({ id, deck, head, tools, aside, single, mainRef, headStart, headEnd, titleId, showSide }: SessionProps & HeaderSlots & { single?: boolean; mainRef?: Ref<HTMLElement> }) {
   const cli = useContext(CLIBackend), cell = useCell(), focused = cell?.focused ?? true;
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
-  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
+  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(() => sideChatQuote.peek(id)), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
+  useEffect(() => { sideChatQuote.clear(id); }, [id]);
   const messages = log.data?.messages ?? NONE, outgoing = useOutgoing(id), going = outgoing.length, [answered, setAnswered] = useState('');
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const lastUserAt = useMemo(() => messages.reduce((at, message) => {
@@ -112,6 +115,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const suggestion = useSuggestion(s ?? null), [spent, setSpent] = useState<string | null>(null), wide = useWide();
   const paneKey = usePaneKey(id), { width, measure } = useCellWidth();
   const stop = useStop(id), [hasComposerContent, setHasComposerContent] = useState(false);
+  const startSideChat = useStartSideChat(id);
   const onSent = () => { setSent(n => n + 1); if (asked) setAnswered(asked.id); setSpent(suggestion); };
   const onWidgetPrompt = useCallback((text: string) => {
     const current = drafts.get(id);
@@ -160,7 +164,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const sub = [s?.folder, live?.ctxTokens ? t('live.context', { n: tokens(live.ctxTokens, language()) }) : null, modeSubtitle(s?.permissionMode, t)].filter(Boolean).join(' · ');
   const parentTitle = s?.parentTitle === '(untitled)' ? t('new.title') : s?.parentTitle;
   const parentLink = s?.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
-    {t('lineage.from', { title: parentTitle ?? t('lineage.unknownParent') })}
+    {t(s.sideChat ? 'lineage.sideChatOf' : 'lineage.from', { title: parentTitle ?? t('lineage.unknownParent') })}
   </Link>;
   return (
     <PromptHistory id={id} running={!!s?.running || !!going || (live != null && live.phase !== 'waiting')} onRewind={() => { setQuote(null); setSent(n => n + 1); }}>
@@ -188,6 +192,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         </>}
       </div>
       {!wide && next && <SuggestionChip id={id} text={next} onPick={v => { drafts.set(id, v); input.current?.focus(); }} />}
+      <SelectionActions session={id} onQuote={setQuote} onSideChat={startSideChat} />
     </>, paneKey !== null && s && <SidePane s={s} paneKey={paneKey} />)}
     {!wide && focused && s && aside?.(s)}
     {!wide && focused && <FileSheet id={id} />}

@@ -16,6 +16,8 @@ import { PrPane } from './pr/pr-pane';
 import { TasksPane, useTasks } from './tasks/tasks';
 import { SideLink, tabHref, useSideOpen } from './side/open';
 import { usePaneKey } from './side/pane-key';
+import { useSideChats } from './side-chat/side-chat';
+import { SideChatsPane } from './side-chat/side-chats-pane';
 
 /**
  * Pages about one session. The controls and the session menu use PANES to list them.
@@ -47,9 +49,15 @@ function TasksHint({ s }: { s: SlimSession }) {
   const t = useT(), n = useTasks(s.id, true).data?.tasks?.length ?? 0;
   return n ? <>{t('tasks.count', { n })}</> : null;
 }
+const SideChatsAvailable = ({ s, children }: { s: SlimSession; children: ReactNode }) => (useSideChats(s.id).length > 0 ? children : null);
+function SideChatsHint({ s }: { s: SlimSession }) {
+  const n = useSideChats(s.id).length;
+  return n ? <>{n}</> : null;
+}
 
 export const PANES: Pane[] = [
   { id: 'tasks', icon: 'jobs', title: 'tasks.title', Available: TasksAvailable, Hint: TasksHint, wide: false, Body: TasksPane },
+  { id: 'sidechats', icon: 'chat', title: 'sidechat.title', Available: SideChatsAvailable, Hint: SideChatsHint, Body: SideChatsPane },
   { id: 'pr', icon: 'share', title: 'pr.title', Available: PrAvailable, Rows: PrRows, Body: PrPane },
   { id: 'changes', icon: 'file', title: 'chg.title', Available: ChangesAvailable, Body: ChangesPane },
   { id: 'files', icon: 'dir', title: 'files.title', wide: false, Body: Files },

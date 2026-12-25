@@ -56,6 +56,7 @@ var writeScripts = map[string]writeScript{
 	"pop_started_chip":       {capability: "popBackgroundTaskSuggestionById"},
 	"notify_started_chip":    {capability: "notifySpawnedTaskStarted"},
 	"fork_session":           {capability: "forkSession"},
+	"start_btw_child":        {capability: "startBtwChild", timeout: 30 * time.Second},
 	"choose_archive":         {window: true, timeout: actionReplyTimeout},
 	"confirm_archive":        {window: true, timeout: actionReplyTimeout},
 	"choose_rename":          {window: true, timeout: actionReplyTimeout},
