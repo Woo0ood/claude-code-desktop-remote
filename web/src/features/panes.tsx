@@ -1,14 +1,13 @@
 import type { ComponentType, ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { extrasQuery } from '../api/extras';
-import { useMatch, useNavigate, useSearchParams } from 'react-router';
+import { useMatch } from 'react-router';
 import type { SlimSession } from '../api/types';
 import { useSide } from '../domain/side-store';
 import { useT, type Key } from '../i18n';
 import { useGo } from '../ui/go';
 import { Icon, type IconName } from '../ui/icon';
 import { MenuItem, MenuLine } from '../ui/menu';
-import { Sheet } from '../ui/sheet';
 import { ChangesAvailable, ChangesPane } from './changes/changes';
 import { Files } from './files/files';
 import { useHasPr } from './pr/api';
@@ -93,12 +92,4 @@ export function PaneItems({ s }: { s: SlimSession }) {
     return <Entry key={p.id} p={p} s={s}><MenuItem icon={p.icon} current={!!open && active === 'pane:' + p.id}
       onPick={() => open ? open(s.id, tab) : go.to(tabHref(s.id, tab))}>{t(p.title)}{p.Hint && <span className="dim"><p.Hint s={s} /></span>}</MenuItem></Entry>;
   })}{list.length > 0 && <MenuLine />}</>;
-}
-/** The pane that the address asks for, over the session. */
-export function PaneSheet({ s }: { s: SlimSession }) {
-  const t = useT(), go = useGo(), nav = useNavigate(), m = useMatch('/s/:id/:pane'), [params] = useSearchParams();
-  const p = PANES.find(x => x.id === m?.params.pane);
-  const arg = p?.id === 'pr' ? params.get('pr') || undefined : undefined;
-  const back = `/s/${encodeURIComponent(s.id)}/controls`;
-  return <Sheet open={!!p} full={!p?.compact} wide={p?.wide ?? true} title={p ? t(p.title) : ''} onClose={() => go.back(`/s/${encodeURIComponent(s.id)}`)} onBack={p ? () => nav(back, { replace: true }) : undefined}>{p && <p.Body s={s} arg={arg} />}</Sheet>;
 }

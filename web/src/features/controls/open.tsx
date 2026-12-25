@@ -1,5 +1,4 @@
-import { type ReactNode } from 'react';
-import { Link, useMatch } from 'react-router';
+import { Link, useMatch, useNavigate, useSearchParams } from 'react-router';
 import type { SlimSession } from '../../api/types';
 import { local } from '../../domain/local';
 import { setOpen } from '../../domain/side';
@@ -13,12 +12,13 @@ import { Icon } from '../../ui/icon';
 import { Tip } from '../../ui/tip';
 import { MenuItem, MenuLine, MenuSub } from '../../ui/menu';
 import { Sheet } from '../../ui/sheet';
-import { useWide } from '../../ui/wide';
+import { PANES } from '../panes';
 import { usePaneDocked } from '../side/cell-width';
 import { usePaneKey } from '../side/pane-key';
 import { actOnSplit, OpenSplitItems } from '../split/actions';
 import { useCell } from '../split/cell';
 import { closeCell, openNew } from '../split/commands';
+import { Controls } from './controls';
 import { MoreButton } from './session-menu';
 
 /** The buttons of an open session. */
@@ -61,9 +61,16 @@ function SplitItems({ id }: { id: string }) {
     </> : <OpenSplitItems onOpen={where => openNew(id, where)} />}
   </>;
 }
-/** On a phone, controls have an address so Back closes the sheet. */
-export function ControlsSheet({ children }: { children: ReactNode }) {
-  const t = useT(), wide = useWide(), go = useGo(), m = useMatch('/s/:id/controls');
-  if (wide) return null;
-  return <Sheet open={!!m} title={t('controls.title')} onClose={() => go.back(`/s/${encodeURIComponent(m?.params.id ?? '')}`)}>{children}</Sheet>;
+/** On a phone the session's controls and the pages opened from them are one sheet: a page swaps inside it, the way
+ *  the settings pages do — the same card slides over — and Back returns to the controls. */
+export function SessionSheet({ s }: { s: SlimSession }) {
+  const t = useT(), go = useGo(), nav = useNavigate(), m = useMatch('/s/:id/:pane'), [params] = useSearchParams();
+  const pane = m?.params.pane ?? null, controls = pane === 'controls';
+  const p = controls ? undefined : PANES.find(x => x.id === pane);
+  const arg = p?.id === 'pr' ? params.get('pr') || undefined : undefined;
+  const id = encodeURIComponent(s.id), back = `/s/${id}/controls`;
+  return <Sheet open={controls || !!p} full={!!p && !p.compact} wide={!!p && (p.wide ?? true)} page={controls ? 'controls' : p?.id}
+    title={controls ? t('controls.title') : p ? t(p.title) : ''} onClose={() => go.back(`/s/${id}`)} onBack={p ? () => nav(back, { replace: true }) : undefined}>
+    {controls ? <Controls s={s} /> : p ? <div key={p.id} className="sub"><p.Body s={s} arg={arg} /></div> : null}
+  </Sheet>;
 }
