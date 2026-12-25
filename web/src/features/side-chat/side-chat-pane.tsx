@@ -20,6 +20,7 @@ import { Pending } from '../session/outgoing';
 import { QuestionCard } from '../session/question-card';
 import { useQueue } from '../session/queue';
 import { sideChatQuote } from './side-chat';
+import { RenameSideChat } from './rename';
 import './side-chat-pane.css';
 
 /** A side chat's own conversation, built like the session's conversation (header, log, glass composer dock)
@@ -54,11 +55,11 @@ export function SideChatPane({ id, header = false }: { id: string; header?: bool
     : null;
   // Older pages are still main chat rows until the fork boundary shows up in one of them.
   const hasMore = !!log.data?.hasMore && !own.cut;
-  const title = session?.title && session.title !== t('new.title') ? session.title : t('sidechat.action');
+  const title = session?.title && session.title !== t('new.title') && session.title !== '(untitled)' ? session.title : t('sidechat.action');
   const parent = session?.parentTitle === '(untitled)' ? t('new.title') : session?.parentTitle;
   const sub = session?.parent ? t('lineage.sideChatOf', { title: parent ?? t('lineage.unknownParent') }) : undefined;
   return <>
-    {header && <PageHead title={title} sub={sub} showSide={false} />}
+    {header && <PageHead title={title} sub={sub} showSide={false}>{session && <RenameSideChat s={session} />}</PageHead>}
     {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div>
       : log.isError && !log.data ? <div className="empty" role="alert">{t('sidechat.loadFailed')}</div>
         : <Replies.Provider value={{ quote: setQuote, done: !running }}>

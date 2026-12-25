@@ -232,7 +232,7 @@ func (a *ReadAPI) viewAt(ctx context.Context, snap *desktop.Snapshot) ([]SlimSes
 	now := time.Now()
 	titles := make(map[string]string, len(records))
 	for _, session := range records {
-		titles[session.ID] = displayTitle(session)
+		titles[session.ID] = a.sessionTitle(session)
 	}
 	rows := make([]SlimSession, 0, len(records))
 	for _, session := range records {
@@ -282,7 +282,7 @@ func (a *ReadAPI) sessionRow(ctx context.Context, s sessions.Session, snap *desk
 	row := a.decorateSession(s, dot, active, time.Now())
 	if row.Parent != nil {
 		if parent, found, _ := a.sessions.Get(ctx, row.Parent.ID); found {
-			row.ParentTitle = displayTitle(parent)
+			row.ParentTitle = a.sessionTitle(parent)
 		}
 	}
 	return row
@@ -305,9 +305,57 @@ func displayTitle(s sessions.Session) string {
 	return s.Title
 }
 
+const (
+	untitledTitle      = "(untitled)"
+	sideChatTitleLimit = 30
+)
+
+// sessionTitle is the name a session shows in lists and pages. Claude names a side chat only sometimes, so one
+// still without a name takes the person's first prompt instead of a placeholder.
+func (a *ReadAPI) sessionTitle(s sessions.Session) string {
+	title := displayTitle(s)
+	if !s.SideChat || title != "" && title != untitledTitle || a.sessions == nil {
+		return title
+	}
+	if prompt := a.sessions.FirstPrompt(s); prompt != "" {
+		return sideChatTitle(prompt)
+	}
+	return title
+}
+
+// sideChatTitle makes a one-line title of a side chat's first prompt, dropping the quoted lines a side chat
+// opened from a selection starts with.
+func sideChatTitle(prompt string) string {
+	text := promptTitleText(prompt)
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) > sideChatTitleLimit {
+		return strings.TrimSpace(string(runes[:sideChatTitleLimit])) + "…"
+	}
+	return string(runes)
+}
+
+func promptTitleText(prompt string) string {
+	lines := strings.Split(strings.TrimSpace(prompt), "\n")
+	quoted := 0
+	for quoted < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[quoted]), ">") {
+		quoted++
+	}
+	if rest := strings.TrimSpace(strings.Join(lines[quoted:], "\n")); rest != "" {
+		return rest
+	}
+	if quoted > 0 {
+		words := make([]string, quoted)
+		for i, line := range lines[:quoted] {
+			words[i] = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ">"))
+		}
+		return strings.Join(words, " ")
+	}
+	return strings.TrimSpace(prompt)
+}
+
 func (a *ReadAPI) decorateSession(s sessions.Session, dot *desktop.SnapshotRow, active string, now time.Time) SlimSession {
 	row := SlimSession{
-		ID: s.ID, Title: displayTitle(s), CWD: optionalText(s.CWD), Model: optionalText(s.Model),
+		ID: s.ID, Title: a.sessionTitle(s), CWD: optionalText(s.CWD), Model: optionalText(s.Model),
 		Project: optionalText(s.Project), ProjectName: optionalText(s.ProjectName), Scratch: s.Scratch,
 		Effort: optionalText(effortLabel(s.Effort)), Suggestion: optionalText(s.Suggestion),
 		Archived: s.Archived, At: s.LastActivityAt, CreatedAt: s.CreatedAt, Turns: s.Turns, Active: active == s.ID,

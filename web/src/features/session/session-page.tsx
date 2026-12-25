@@ -45,6 +45,7 @@ import { Log } from './log';
 import { SelectionActions } from './selection-actions';
 import { sideChatQuote } from '../side-chat/side-chat';
 import { SideChatPane } from '../side-chat/side-chat-pane';
+import { RenameSideChat } from '../side-chat/rename';
 import { FileLinkSessionContext } from './markdown';
 import { NextBox } from './next-box';
 import { toolName } from './log-blocks';
@@ -150,12 +151,12 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
   // A side chat is its own light conversation: its turns and a composer, without the session page around it.
   if (s?.sideChat) {
-    const title = s.title && s.title !== t('new.title') ? s.title : t('sidechat.action');
+    const title = s.title && s.title !== t('new.title') && s.title !== '(untitled)' ? s.title : t('sidechat.action');
     const from = s.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
       {t('lineage.sideChatOf', { title: s.parentTitle === '(untitled)' ? t('new.title') : s.parentTitle ?? t('lineage.unknownParent') })}
     </Link>;
     return wrap(<>
-      {header(title, undefined, undefined, from)}
+      {header(title, undefined, <RenameSideChat s={s} />, from)}
       <SideChatPane id={id} />
     </>);
   }

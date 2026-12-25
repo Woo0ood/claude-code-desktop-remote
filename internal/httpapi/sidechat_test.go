@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"ccdr/internal/sessions"
@@ -75,6 +76,21 @@ func TestSideChatsOfFiltersParentSideChats(t *testing.T) {
 	got := sideChatsOf(rows, "p")
 	if len(got) != 2 || got[0].ID != "e" || got[1].ID != "a" {
 		t.Fatalf("side chats = %+v", got)
+	}
+}
+
+func TestSideChatTitleReadsTheFirstPrompt(t *testing.T) {
+	cases := []struct{ prompt, want string }{
+		{"现在是什么版本？", "现在是什么版本？"},
+		{"> quoted line\n> second line\n\nwhat changed?", "what changed?"},
+		{"> only a quote\n> on two lines", "only a quote on two lines"},
+		{"first line\nsecond line", "first line second line"},
+		{strings.Repeat("长", 31), strings.Repeat("长", 30) + "…"},
+	}
+	for _, c := range cases {
+		if got := sideChatTitle(c.prompt); got != c.want {
+			t.Errorf("sideChatTitle(%q) = %q, want %q", c.prompt, got, c.want)
+		}
 	}
 }
 

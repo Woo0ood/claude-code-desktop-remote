@@ -53,6 +53,7 @@ var writeScripts = map[string]writeScript{
 	"create_scratch":         {},
 	"start_session":          {capability: "start", timeout: 30 * time.Second},
 	"title_started_chip":     {capability: "updateSession"},
+	"set_session_title":      {capability: "updateSession"},
 	"pop_started_chip":       {capability: "popBackgroundTaskSuggestionById"},
 	"notify_started_chip":    {capability: "notifySpawnedTaskStarted"},
 	"fork_session":           {capability: "forkSession"},
