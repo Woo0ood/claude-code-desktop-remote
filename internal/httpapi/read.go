@@ -236,6 +236,10 @@ func (a *ReadAPI) viewAt(ctx context.Context, snap *desktop.Snapshot) ([]SlimSes
 	}
 	rows := make([]SlimSession, 0, len(records))
 	for _, session := range records {
+		// A side chat nobody has written in yet is not listed.
+		if session.SideChat && !a.sessions.SideChatHasMessages(session) {
+			continue
+		}
 		row := a.decorateSession(session, dots[session.ID], active, now)
 		row.ParentTitle = titles[session.Parent.ID]
 		rows = append(rows, row)

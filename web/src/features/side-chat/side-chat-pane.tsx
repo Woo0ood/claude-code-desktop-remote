@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useOutgoing } from '../../api/outgoing';
 import { useLive, useSessions } from '../../api/sessions';
 import { useTranscript } from '../../api/transcript';
@@ -24,7 +25,7 @@ import './side-chat-pane.css';
 /** A side chat's own conversation, built like the session's conversation (header, log, glass composer dock)
  * but showing only the side chat's turns since it was forked off the main chat. */
 export function SideChatPane({ id, header = false }: { id: string; header?: boolean }) {
-  const t = useT(), log = useTranscript(id), lives = useLive();
+  const t = useT(), log = useTranscript(id), lives = useLive(), q = useQueryClient();
   const listed = useSessions().data?.sessions.find(s => s.id === id);
   const session = listed ?? log.data?.meta ?? null;
   const live = lives.rows[id] ?? null;
@@ -33,6 +34,12 @@ export function SideChatPane({ id, header = false }: { id: string; header?: bool
   const dockRef = useCallback((el: HTMLDivElement | null) => keepDock(el), []);
   useEffect(() => { sideChatQuote.clear(id); }, [id]);
   const messages = log.data?.messages ?? [], own = ownSideChatMessages(messages, session?.createdAt);
+  // An empty side chat is not listed; its first own turn makes it appear in the parent's list.
+  const hadOwn = useRef(false), ownCount = own.messages.length;
+  useEffect(() => {
+    if (ownCount > 0 && !hadOwn.current && session?.parent?.id) void q.invalidateQueries({ queryKey: ['sidechats', session.parent.id] });
+    hadOwn.current = ownCount > 0;
+  }, [ownCount, session?.parent?.id, q]);
   const outgoing = useOutgoing(id), queue = useQueue(id);
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const running = !!session?.running && !asking(live);
