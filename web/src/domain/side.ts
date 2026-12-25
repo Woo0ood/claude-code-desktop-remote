@@ -1,5 +1,3 @@
-import { MIN_W } from './split';
-
 export type Tab =
   | { kind: 'controls' }
   | { kind: 'pane'; id: string; arg?: string; prTitle?: string }
@@ -17,7 +15,9 @@ export type Side = {
   used: Record<string, number>;
 };
 
-export const MAX_TABS = 8, SIDE_MIN = 300, SIDE_START = 380, TALK_MIN = MIN_W, OVERLAY_GAP = 48;
+// TALK_MIN is the conversation width a docked side pane leaves behind. Kept at 360 independently of the split
+// columns' MIN_W so lowering the split column minimum does not let the side pane dock into tighter cells.
+export const MAX_TABS = 8, SIDE_MIN = 300, SIDE_START = 380, TALK_MIN = 360, OVERLAY_GAP = 48;
 
 export function tabKey(t: Tab): string {
   switch (t.kind) {

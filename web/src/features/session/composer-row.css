@@ -4,6 +4,7 @@
   gap: 4px;
   flex: 0 0 100%;
   min-width: 0;
+  container: composer / inline-size;
 }
 .composer-space { flex: 1 1 0; }
 .composer-chip, .composer-ring {
@@ -26,6 +27,20 @@
 .composer-chip[data-warning], .composer-model .i { color: var(--wait); }
 .composer-model { flex-shrink: 0; max-width: 48%; }
 .composer-effort-label { flex: none; }
+.composer-effort-short { display: none; }
+/* A narrow composer row: the permission mode keeps only its shield icon (the picker has the words), the model
+   name ellipsizes within what is left, and the effort shrinks to one character (最 / 很 / 高 / 中 / 低 or
+   L / M / H / V / X); below 248px the effort goes away too. The pickers still show the full names. */
+@container composer (max-width: 336px) {
+  .composer-mode .composer-mode-label, .composer-mode .i.s { display: none; }
+  .composer-effort-full { display: none; }
+  .composer-effort-short { display: inline; }
+  .composer-model { max-width: calc(100cqi - 146px); }
+  .m .composer-model { max-width: calc(100cqi - 168px); }
+}
+@container composer (max-width: 248px) {
+  .composer-effort-label { display: none; }
+}
 .composer-ring { flex: 0 0 36px; }
 .composer-ring svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .composer-ring-track { opacity: .35; }
