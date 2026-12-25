@@ -113,7 +113,7 @@
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--hair);
-  padding: 8px 14px;
+  padding: 8px 14px 4px;
 }
 .side-overlay .side-bar { padding-inline: 12px; }
 .side-tab-scroll {
@@ -121,7 +121,9 @@
   flex: 1;
   column-gap: 4px;
   min-width: 0;
-  padding: 2px;
+  /* The strip's own horizontal scrollbar is drawn over the last few pixels of the scroller: keep the tabs above it
+     so the thumb never covers a tab or takes a tap meant for one. */
+  padding: 2px 2px 10px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
