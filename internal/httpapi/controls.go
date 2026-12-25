@@ -50,13 +50,15 @@ func NewControlsAPI(view *ReadAPI, jobs *Jobs, catalog modelIDReader, reader Des
 // Routes returns the model catalog and session control handlers.
 func (a *ControlsAPI) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET /api/models":       a.models,
-		"POST /api/model":       a.model,
-		"POST /api/effort":      a.effort,
-		"GET /api/fast":         a.fastStatus,
-		"POST /api/fast":        a.setFast,
-		"GET /api/ext/commands": a.commands,
-		"POST /api/ext/mode":    a.mode,
+		"GET /api/models":        a.models,
+		"POST /api/model":        a.model,
+		"POST /api/effort":       a.effort,
+		"GET /api/fast":          a.fastStatus,
+		"POST /api/fast":         a.setFast,
+		"GET /api/ext/commands":  a.commands,
+		"POST /api/ext/mode":     a.mode,
+		"POST /api/compact":      a.compact,
+		"POST /api/ext/sidechat": a.startSideChat,
 	}
 }
 
@@ -123,7 +125,7 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 			if err := a.view.ModelsCache().Save(models); err != nil {
 				a.view.logger.Printf("save models cache: %v", err)
 			}
-			flight.models = models
+			flight.models = a.view.ModelsCache().Read()
 		}
 	}
 
@@ -136,16 +138,17 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 
 func (a *ControlsAPI) models(w http.ResponseWriter, r *http.Request) {
 	models, unavailable := a.loadModels(r.Context(), r.URL.Query().Get("refresh") == "1")
-	writeModels(w, models, unavailable)
+	writeModels(w, models, unavailable, a.view.modelLabels())
 }
 
 type controlRequestBody struct {
-	ID      string `json:"id"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-	Fast    *bool  `json:"fast"`
-	Mode    string `json:"mode"`
-	Confirm string `json:"confirm"`
+	ID       string `json:"id"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Fast     *bool  `json:"fast"`
+	Mode     string `json:"mode"`
+	Confirm  string `json:"confirm"`
+	OpenedBy string `json:"openedBy"`
 }
 
 func validControlID(id string) bool {
@@ -776,4 +779,44 @@ func fastStateChanged(a, b fastSession) bool {
 func (a *ControlsAPI) ModelNames(ctx context.Context) []string {
 	models, _ := a.loadModels(ctx, false)
 	return append(append([]string{}, models.Models...), models.More...)
+}
+
+// compact sends the composer's built-in /compact command, as the desktop's
+// "Compact session" does.
+func (a *ControlsAPI) compact(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeControlBody(w, r)
+	if !ok {
+		return
+	}
+	if !validControlID(body.ID) {
+		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), desktopReadBudget)
+	defer cancel()
+	var reply struct {
+		OK       bool
+		Rejected bool
+		Threw    bool
+		Trust    bool
+		Missing  string
+	}
+	err := a.writer.Write(ctx, "send_background", &reply, body.ID, "/compact")
+	if err == nil && !reply.OK {
+		switch {
+		case reply.Missing != "":
+			err = &desktop.InterfaceUnavailable{Name: reply.Missing}
+		case reply.Trust:
+			err = desktop.ErrWorkspaceTrust
+		case reply.Rejected:
+			err = desktop.ErrSendRejected
+		default:
+			err = errors.New("BRIDGE_ERROR")
+		}
+	}
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	writeDiscoveryJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

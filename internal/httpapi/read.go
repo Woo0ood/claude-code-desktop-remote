@@ -108,6 +108,7 @@ type SlimSession struct {
 	Live           bool                    `json:"live"`
 	Archived       bool                    `json:"archived"`
 	At             int64                   `json:"at"`
+	CreatedAt      int64                   `json:"createdAt,omitempty"`
 	Turns          int                     `json:"turns"`
 	Stalled        bool                    `json:"stalled"`
 	QuietFor       int64                   `json:"quietFor"`
@@ -165,6 +166,9 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 		build: build, logger: logger, modelCache: newModelsCache(cfg.Home, modelFile), host: platform.Hostname(),
 		seenPath: filepath.Join(cfg.Home, "state", "dot-seen.json"), jobs: make(map[string]cachedJobs),
 	}
+	if cfg.Backend != config.BackendCLI {
+		api.modelCache.labels = api.modelLabels
+	}
 	if err := store.ReadJSON(api.seenPath, &api.seenTurns); err != nil && !errors.Is(err, os.ErrNotExist) {
 		api.logger.Printf("read seen turns: %v", err)
 		api.seenTurns = nil
@@ -174,15 +178,16 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 
 func (a *ReadAPI) readRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET /api/bootstrap":    a.bootstrap,
-		"GET /api/about":        a.about,
-		"GET /api/ext/sessions": a.sessionPage,
-		"GET /api/session/{id}": a.sessionDetail,
-		"GET /api/ext/live":     a.live,
-		"GET /api/ext/extras":   a.extras,
-		"GET /api/seen":         a.seen,
-		"POST /api/clientlog":   a.clientLog,
-		"GET /api/stream":       a.stream,
+		"GET /api/bootstrap":     a.bootstrap,
+		"GET /api/about":         a.about,
+		"GET /api/ext/sessions":  a.sessionPage,
+		"GET /api/session/{id}":  a.sessionDetail,
+		"GET /api/ext/live":      a.live,
+		"GET /api/ext/extras":    a.extras,
+		"GET /api/ext/sidechats": a.sideChats,
+		"GET /api/seen":          a.seen,
+		"POST /api/clientlog":    a.clientLog,
+		"GET /api/stream":        a.stream,
 	}
 }
 
@@ -230,10 +235,14 @@ func (a *ReadAPI) viewAt(ctx context.Context, snap *desktop.Snapshot) ([]SlimSes
 	now := time.Now()
 	titles := make(map[string]string, len(records))
 	for _, session := range records {
-		titles[session.ID] = session.Title
+		titles[session.ID] = a.sessionTitle(session)
 	}
 	rows := make([]SlimSession, 0, len(records))
 	for _, session := range records {
+		// A side chat nobody has written in yet is not listed.
+		if session.SideChat && !a.sessions.SideChatHasMessages(session) {
+			continue
+		}
 		row := a.decorateSession(session, dots[session.ID], active, now)
 		row.ParentTitle = titles[session.Parent.ID]
 		rows = append(rows, row)
@@ -276,18 +285,83 @@ func (a *ReadAPI) sessionRow(ctx context.Context, s sessions.Session, snap *desk
 	row := a.decorateSession(s, dot, active, time.Now())
 	if row.Parent != nil {
 		if parent, found, _ := a.sessions.Get(ctx, row.Parent.ID); found {
-			row.ParentTitle = parent.Title
+			row.ParentTitle = a.sessionTitle(parent)
 		}
 	}
 	return row
 }
 
+// displayTitle is the name a session shows. Claude records a side chat with a "btw:" prefix; lists and pages
+// show its own name alone.
+func displayTitle(s sessions.Session) string {
+	if !s.SideChat {
+		return s.Title
+	}
+	title := strings.TrimSpace(s.Title)
+	const prefix = "btw:"
+	if len(title) < len(prefix) || !strings.EqualFold(title[:len(prefix)], prefix) {
+		return s.Title
+	}
+	if name := strings.TrimSpace(title[len(prefix):]); name != "" {
+		return name
+	}
+	return s.Title
+}
+
+const (
+	untitledTitle      = "(untitled)"
+	sideChatTitleLimit = 30
+)
+
+// sessionTitle is the name a session shows in lists and pages. Claude names a side chat only sometimes, so one
+// still without a name takes the person's first prompt instead of a placeholder.
+func (a *ReadAPI) sessionTitle(s sessions.Session) string {
+	title := displayTitle(s)
+	if !s.SideChat || title != "" && title != untitledTitle || a.sessions == nil {
+		return title
+	}
+	if prompt := a.sessions.FirstPrompt(s); prompt != "" {
+		return sideChatTitle(prompt)
+	}
+	return title
+}
+
+// sideChatTitle makes a one-line title of a side chat's first prompt, dropping the quoted lines a side chat
+// opened from a selection starts with.
+func sideChatTitle(prompt string) string {
+	text := promptTitleText(prompt)
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) > sideChatTitleLimit {
+		return strings.TrimSpace(string(runes[:sideChatTitleLimit])) + "…"
+	}
+	return string(runes)
+}
+
+func promptTitleText(prompt string) string {
+	lines := strings.Split(strings.TrimSpace(prompt), "\n")
+	quoted := 0
+	for quoted < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[quoted]), ">") {
+		quoted++
+	}
+	if rest := strings.TrimSpace(strings.Join(lines[quoted:], "\n")); rest != "" {
+		return rest
+	}
+	if quoted > 0 {
+		words := make([]string, quoted)
+		for i, line := range lines[:quoted] {
+			words[i] = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ">"))
+		}
+		return strings.Join(words, " ")
+	}
+	return strings.TrimSpace(prompt)
+}
+
 func (a *ReadAPI) decorateSession(s sessions.Session, dot *desktop.SnapshotRow, active string, now time.Time) SlimSession {
 	row := SlimSession{
-		ID: s.ID, Title: s.Title, CWD: optionalText(s.CWD), Model: optionalText(s.Model),
+		ID: s.ID, Title: a.sessionTitle(s), CWD: optionalText(s.CWD), Model: optionalText(s.Model),
 		Project: optionalText(s.Project), ProjectName: optionalText(s.ProjectName), Scratch: s.Scratch,
 		Effort: optionalText(effortLabel(s.Effort)), Suggestion: optionalText(s.Suggestion),
-		Archived: s.Archived, At: s.LastActivityAt, Turns: s.Turns, Active: active == s.ID,
+		Archived: s.Archived, At: s.LastActivityAt, CreatedAt: s.CreatedAt, Turns: s.Turns, Active: active == s.ID,
 		PermissionMode: optionalText(s.PermissionMode), SideChat: s.SideChat,
 	}
 	if s.Parent.ID != "" {
@@ -575,6 +649,8 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		chips = a.sessions.PendingChips(row, all)
 	}
 	transcript := a.sessions.TranscriptContext(ctx, row, clampReadLimit(q.Get("limit"), 60, 200), before)
+	meta := a.sessionRow(ctx, row, a.snapshot())
+	transcript.Compacting = compactingSince(transcript.Compacting, meta.Running, time.Now())
 	type detailTranscript struct {
 		sessions.Transcript
 		PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`
@@ -585,7 +661,7 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		Meta       SlimSession               `json:"meta"`
 		Running    []sessions.BackgroundTask `json:"running"`
 		Transcript detailTranscript          `json:"transcript"`
-	}{true, a.sessionRow(ctx, row, a.snapshot()), running, detailTranscript{transcript, question, chips}})
+	}{true, meta, running, detailTranscript{transcript, question, chips}})
 }
 
 func (a *ReadAPI) turnSeen(row sessions.Session) bool {

@@ -12,6 +12,7 @@ import { asking } from '../../domain/groups';
 import { needle } from '../../domain/outbox';
 import { nextBox } from '../../domain/next-box';
 import { drafts } from '../../domain/drafts';
+import { compactSettled } from '../../domain/compact';
 import { tokens } from '../../domain/format';
 import { language } from '../../domain/prefs';
 import { CLIBackend, useT } from '../../i18n';
@@ -32,6 +33,7 @@ import { useExtras } from '../../api/extras';
 import { Chips } from './chips';
 import { Banner } from '../connection/banner';
 import { LimitResume } from '../usage/usage';
+import { refreshUsage } from '../usage/queries';
 import { PromptHistory } from '../rewind/rewind';
 import { Replies } from './message-actions';
 import { usePaneKey } from '../side/pane-key';
@@ -40,8 +42,13 @@ import { SidePane } from '../side/side-pane';
 import { useCell } from '../split/cell';
 import { DropOverlay } from '../split/drop-overlay';
 import { Composer } from './composer';
+import { CompactingLine, PendingCompactPrompt } from './compacting';
 import { FileSheet } from './file-sheet';
 import { Log } from './log';
+import { SelectionActions } from './selection-actions';
+import { sideChatQuote } from '../side-chat/side-chat';
+import { SideChatPane } from '../side-chat/side-chat-pane';
+import { RenameSideChat } from '../side-chat/rename';
 import { FileLinkSessionContext } from './markdown';
 import { NextBox } from './next-box';
 import { toolName } from './log-blocks';
@@ -50,8 +57,9 @@ import { pendingTexts, pendingView } from '../../domain/pending';
 import { PlanBar } from './plan-bar';
 import { useQueue } from './queue';
 
-function RunningLine({ live, action }: { live: LiveRow | null; action?: ReturnType<typeof useStop> }) {
+function RunningLine({ live, action, compacting }: { live: LiveRow | null; action?: ReturnType<typeof useStop>; compacting?: number | null }) {
   const t = useT(), since = live?.startedAt, count = live?.outTokens;
+  if (compacting != null) return <CompactingLine since={compacting} action={action} />;
   return (
     <div className="running-line">
       <Spark />
@@ -98,8 +106,23 @@ function permission(meta: SlimSession | null, mode: SlimSession['permissionMode'
 function Session({ id, deck, head, tools, aside, single, mainRef, headStart, headEnd, titleId, showSide }: SessionProps & HeaderSlots & { single?: boolean; mainRef?: Ref<HTMLElement> }) {
   const cli = useContext(CLIBackend), cell = useCell(), focused = cell?.focused ?? true;
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
-  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
+  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(() => sideChatQuote.peek(id)), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
+  useEffect(() => { sideChatQuote.clear(id); }, [id]);
   const messages = log.data?.messages ?? NONE, outgoing = useOutgoing(id), going = outgoing.length, [answered, setAnswered] = useState('');
+  const settled = useMemo(() => compactSettled(messages), [messages]);
+  // While Claude compacts, /compact is only a queued command in the transcript; the command row and
+  // summary arrive together when it ends.
+  const compacting = settled ? null : log.data?.compacting ?? (live?.phase === 'compacting' ? live.startedAt : null) ?? null;
+  const wasCompacting = useRef(false);
+  useEffect(() => {
+    const was = wasCompacting.current;
+    wasCompacting.current = compacting != null;
+    if (!was || compacting != null) return;
+    refreshUsage(id);
+    // The CLI can report the new total a moment after it writes the boundary.
+    const timers = [1500, 4000].map(ms => setTimeout(() => refreshUsage(id), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [compacting, id]);
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const lastUserAt = useMemo(() => messages.reduce((at, message) => {
     if (message.role !== 'user' || message.queued || !message.ts) return at;
@@ -144,7 +167,18 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
     ? <>{header(t('new.title'))}<Log id={id} state="run" messages={NONE} hasMore={false} loadingOlder={false} onOlder={() => {}} sending><Pending id={id} entries={pending} /></Log></>
     : <>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
   if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
-  const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = !!s?.running && !asking(live);
+  // A side chat is its own light conversation: its turns and a composer, without the session page around it.
+  if (s?.sideChat) {
+    const title = s.title && s.title !== t('new.title') && s.title !== '(untitled)' ? s.title : t('sidechat.action');
+    const from = s.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
+      {t('lineage.sideChatOf', { title: s.parentTitle === '(untitled)' ? t('new.title') : s.parentTitle ?? t('lineage.unknownParent') })}
+    </Link>;
+    return wrap(<>
+      {header(title, undefined, <RenameSideChat s={s} />, from)}
+      <SideChatPane id={id} />
+    </>);
+  }
+  const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = (!!s?.running || compacting != null) && !asking(live) && !settled;
   // The reply's actions belong under the reply: not under a message sent since, before the session shows it running.
   const replyEnds = !!last && !pending.length && !messages.slice(lastAt + 1).some(m => m.role === 'user' && !m.queued && !!m.text?.trim());
   const logState = running ? 'run' : live?.approval || (cli && (s?.awaiting || s?.running || live?.question)) ? 'wait' : 'idle';
@@ -160,7 +194,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const sub = [s?.folder, live?.ctxTokens ? t('live.context', { n: tokens(live.ctxTokens, language()) }) : null, modeSubtitle(s?.permissionMode, t)].filter(Boolean).join(' · ');
   const parentTitle = s?.parentTitle === '(untitled)' ? t('new.title') : s?.parentTitle;
   const parentLink = s?.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
-    {t('lineage.from', { title: parentTitle ?? t('lineage.unknownParent') })}
+    {t(s.sideChat ? 'lineage.sideChatOf' : 'lineage.from', { title: parentTitle ?? t('lineage.unknownParent') })}
   </Link>;
   return (
     <PromptHistory id={id} running={!!s?.running || !!going || (live != null && live.phase !== 'waiting')} onRewind={() => { setQuote(null); setSent(n => n + 1); }}>
@@ -174,7 +208,8 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
           {!running && (replyEnds || !last) && <Chips id={id} chips={extras.chips} />}
           <Pending id={id} entries={pending} />
           {processCrashed && <div className="nt" role="status">{t('log.processCrashed')}</div>}
-          {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
+          {compacting != null && <PendingCompactPrompt />}
+          {running && !live?.onComputer && <RunningLine live={live} compacting={compacting} action={!wide && hasComposerContent ? stop : undefined} />}
         </Log>
         </Replies.Provider>
       )}
@@ -183,11 +218,12 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         {card || <>
           {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
           <PlanBar plan={extras.plan} />
-          <Composer id={id} session={s} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
+          <Composer id={id} session={s} running={running} compacting={compacting != null} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
             tools={s && tools?.(s)} onSent={onSent} suggestion={wide ? next : null} onContentChange={!wide && running ? setHasComposerContent : undefined} />
         </>}
       </div>
       {!wide && next && <SuggestionChip id={id} text={next} onPick={v => { drafts.set(id, v); input.current?.focus(); }} />}
+      <SelectionActions session={id} onQuote={setQuote} />
     </>, paneKey !== null && s && <SidePane s={s} paneKey={paneKey} />)}
     {!wide && focused && s && aside?.(s)}
     {!wide && focused && <FileSheet id={id} />}

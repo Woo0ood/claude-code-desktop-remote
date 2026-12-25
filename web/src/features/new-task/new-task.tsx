@@ -3,10 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { useSearchParams } from 'react-router';
 import { call } from '../../api/http';
+import { useModels } from '../../api/models';
 import { useFolders } from '../../api/sessions';
 import { drafts } from '../../domain/drafts';
 import { EFFORTS, forClaude, fromClaude, type Effort } from '../../domain/effort';
-import { modelName } from '../../domain/format';
+import { modelLabel } from '../../domain/format';
 import { local } from '../../domain/local';
 import { starting } from '../../domain/panel';
 import { outbox } from '../../api/outgoing';
@@ -84,7 +85,7 @@ export function NewTask() {
 
 /** `project`: the folder to start in (from a project's + in the list); without it, scratch. */
 export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string; onStarted: (id: string) => void; project?: string }) {
-  const t = useT(), wide = useWide(), q = useQueryClient(), boot = useBoot().data;
+  const t = useT(), wide = useWide(), q = useQueryClient(), boot = useBoot().data, { labels } = useModels();
   const cell = useCell(), focused = cell?.focused ?? true;
   const [compactCell, setCompactCell] = useState(true);
   const measureLayout = useCallback((element: HTMLDivElement | null) => {
@@ -122,7 +123,7 @@ export function NewTaskForm({ draftKey, onStarted, project }: { draftKey: string
   const saved = cwd ? last.folders?.[cwd] ?? (last.cwd === cwd ? last : {}) : last.scratch;
   const pick = { ...saved, ...overrides };
   const change = (choice: Choices) => setOverrides(previous => ({ ...previous, ...choice }));
-  const model = pick.model ?? modelName(boot?.startDefaults?.model ?? null);
+  const model = pick.model ?? modelLabel(boot?.startDefaults?.model ?? null, labels);
   const wanted = pick.effort ?? fromClaude(boot?.startDefaults?.effort);
   const effort = wanted === 'ultracode' ? 'medium' : wanted;
   const mode = describePermissionMode(pick.mode, t).selected ?? 'bypassPermissions';

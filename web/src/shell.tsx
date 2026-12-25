@@ -9,6 +9,8 @@ import type { DesktopState } from './api/types';
 import { needsYou } from './domain/groups';
 import { drafts } from './domain/drafts';
 import { panel } from './domain/panel';
+import { tabKey } from './domain/side';
+import { side as sidePanes } from './domain/side-store';
 import { cells, shown } from './domain/split';
 import { isSplit, split } from './domain/split-store';
 import { hasAttachmentDrafts } from './features/attach/use-attachments';
@@ -236,12 +238,21 @@ export function Shell({ quick, notices }: { quick?: React.ComponentProps<typeof 
   const current = grid ? focused?.kind === 'session' ? focused.id : null : plainCurrent;
   const old = params.get('s');
   useEffect(() => { if (old) void nav(`/s/${encodeURIComponent(old)}`, { replace: true }); }, [old, nav]);
+  const panes = sidePanes(s => s.cells), overlays = sidePanes(s => s.overlay);
   const watched = useMemo(() => {
-    if (!grid) return current ? [current] : [];
-    const ids = shown(grid, cols).flatMap(i => grid.cols[i]!.cells.flatMap(cell =>
-      cell.kind === 'session' && cell.key !== grid.focus ? [cell.id] : []));
-    return current ? [current, ...ids] : ids;
-  }, [cols, current, grid]);
+    const base = !grid ? (current ? [current] : []) : (() => {
+      const ids = shown(grid, cols).flatMap(i => grid.cols[i]!.cells.flatMap(cell =>
+        cell.kind === 'session' && cell.key !== grid.focus ? [cell.id] : []));
+      return current ? [current, ...ids] : ids;
+    })();
+    // A side chat open in a side pane tab is watched too, so its turns arrive as they happen.
+    const chats = Object.entries(panes).flatMap(([key, pane]) => {
+      if (!base.includes(pane.session) || !(pane.open || overlays[key] === true)) return [];
+      const tab = pane.tabs.find(item => tabKey(item) === pane.active);
+      return tab?.kind === 'sidechat' ? [tab.id] : [];
+    });
+    return [...new Set([...base.slice(0, 1), ...chats, ...base.slice(1)].filter(Boolean))];
+  }, [cols, current, grid, panes, overlays]);
   useWiring(watched); useShortcuts(wide, splitEnabled, current); useVisibleHeight(); useOutside();
   useLayoutEffect(() => { const c = document.documentElement.classList; c.toggle('d', wide); c.toggle('m', !wide); c.toggle('home', home); c.toggle('over', over); c.toggle('noside', wide && !side); }, [wide, home, over, side]);
   return (

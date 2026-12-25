@@ -64,11 +64,11 @@ export function projectPreview(rows: Row[], collapsed: boolean, expanded: boolea
   };
 }
 
-export type SessionBranch = { row: Row; children: SessionBranch[]; forks: number; forkAttention: boolean };
+export type SessionBranch = { row: Row; children: SessionBranch[]; forks: number; sideChats: number; forkAttention: boolean };
 
 /** Build the tree from visible candidates. The root determines the section and sort order. */
 export function sessionBranches(rows: Row[]): Map<string, SessionBranch> {
-  const nodes = new Map<string, SessionBranch>(rows.map(row => [row.id, { row, children: [], forks: 0, forkAttention: false }]));
+  const nodes = new Map<string, SessionBranch>(rows.map(row => [row.id, { row, children: [], forks: 0, sideChats: 0, forkAttention: false }]));
   const parents = new Map<string, string>();
   for (const { row } of nodes.values()) {
     if (row.parent && nodes.has(row.parent.id)) parents.set(row.id, row.parent.id);
@@ -100,7 +100,9 @@ export function sessionBranches(rows: Row[]): Map<string, SessionBranch> {
     node.children.sort((a, b) => byActivity(a.row, b.row));
     for (const child of node.children) {
       summarize(child);
-      node.forks += 1 + child.forks;
+      const side = child.row.sideChat === true;
+      node.forks += (side ? 0 : 1) + child.forks;
+      node.sideChats += (side ? 1 : 0) + child.sideChats;
       node.forkAttention ||= child.forkAttention || (!child.row.ignored && (child.row.running || needsYou(child.row, child.row.live)));
     }
   };

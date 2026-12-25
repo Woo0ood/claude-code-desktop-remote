@@ -1,8 +1,13 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { create } from 'zustand';
 import { call } from '../../api/http';
 
 const EVERY = 30_000;
+
+/** A screen that knows the context changed (a compaction ended) makes the usage read due now. */
+export const usageRefresh = create<{ at: Record<string, number> }>(() => ({ at: {} }));
+export const refreshUsage = (id: string): void => { usageRefresh.setState(s => ({ at: { ...s.at, [id]: Date.now() } })); };
 
 // Schedule reads only on a shown screen. The interval starts at the last settled read, even
 // after a failure. A refresh cutoff makes the read due as soon as the screen is visible.

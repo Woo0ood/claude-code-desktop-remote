@@ -174,14 +174,15 @@ func (a *ReadAPI) live(w http.ResponseWriter, r *http.Request) {
 		if err != nil || !found {
 			continue
 		}
-		messages := a.sessions.Transcript(session, 60, nil).Messages
+		messages := a.sessions.Transcript(session, 60, nil)
 		calls := a.openCalls(ctx, session)
 		asks := pending[row.ID]
 		var question *sessions.PendingQuestion
 		if asks == nil {
 			question = a.sessions.PendingQuestion(session)
 		}
-		rows[row.ID] = makeLiveRow(row, messages, calls, question, asks)
+		compacting := compactingSince(messages.Compacting, row.Running, time.Now())
+		rows[row.ID] = makeLiveRow(row, messages.Messages, calls, question, asks, compacting)
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK     bool               `json:"ok"`
@@ -205,7 +206,7 @@ func (a *ReadAPI) pcIdle() bool {
 	return a.idle
 }
 
-func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.ContentBlock, fallback *sessions.PendingQuestion, asks []pendingTool) LiveRow {
+func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.ContentBlock, fallback *sessions.PendingQuestion, asks []pendingTool, compacting *int64) LiveRow {
 	row := LiveRow{Phase: "run"}
 	start := -1
 	for i := len(messages) - 1; i >= 0; i-- {
@@ -261,6 +262,9 @@ func makeLiveRow(s SlimSession, messages []sessions.Message, calls []sessions.Co
 		}
 	case fallback != nil:
 		row.Phase, row.Question = "question", fallback
+	case compacting != nil && s.Running:
+		// A /compact runs as its own turn: no tokens yet, and the clock starts when it was taken.
+		row.Phase, row.StartedAt, row.OutTokens = "compacting", compacting, 0
 	case s.Running && (asks != nil || !s.Awaiting || last == nil):
 		if last != nil {
 			row.Step = &liveStep{Tool: last.Name, Meta: stepMeta(*last)}

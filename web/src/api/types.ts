@@ -5,7 +5,7 @@ export type SlimSession = {
   id: string; title: string; cwd: string | null; folder: string | null; model: string | null; effort: string | null;
   project?: string | null; projectName?: string | null; scratch?: boolean;
   dot: string | null; group: string | null; running: boolean; awaiting: boolean; unread: boolean; archived: boolean;
-  at: number; turns?: number; stalled: boolean; quietFor: number; bgJobs?: number; bgWhat?: string;
+  at: number; createdAt?: number; turns?: number; stalled: boolean; quietFor: number; bgJobs?: number; bgWhat?: string;
   processCrashed?: boolean;
   permissionMode?: PermissionMode | null;
   parent?: { id: string; kind: 'fork' | 'side_session' | 'suggested_task' } | null;
@@ -31,7 +31,7 @@ export type Extras = { plan: PlanItem[]; prs: Pr[]; chips: Chip[]; permissionMod
   artifacts?: Artifact[]; loops?: Loop[]; receipts?: Receipt[] };
 export type StepDetail = { name: string; input: Record<string, unknown>; output: string; cut: boolean; error: boolean; done: boolean; patch: { oldStart: number; newStart: number; lines: string[] }[] | null; images?: number; row?: string };
 export type LiveRow = {
-  phase: 'run' | 'approval' | 'question' | 'offer' | 'dialog' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
+  phase: 'run' | 'compacting' | 'approval' | 'question' | 'offer' | 'dialog' | 'waiting'; startedAt: number | null; outTokens: number; ctxTokens: number | null;
   step: { tool: string; meta: string } | null; approval: Approval | null; question: PendingQuestion | null; ask?: string | null; onComputer?: boolean;
   /** Claude asks whether this task should start in its own session; the turn waits for the answer. */
   offer?: Offer | null;
@@ -52,7 +52,7 @@ export type Message = {
   ask?: { id: string | null; questions: Question[] }; pairs?: unknown[]; dismissed?: boolean; forTools?: string[]; uuid?: string;
   toolResults?: { id: string; text: string; error: boolean }[];
 };
-export type Transcript = { messages: Message[]; startByte: number | null; hasMore: boolean; pendingQuestion?: PendingQuestion | null };
+export type Transcript = { messages: Message[]; startByte: number | null; hasMore: boolean; pendingQuestion?: PendingQuestion | null; compacting?: number | null };
 export type SessionDetail = { ok: true; meta: SlimSession; transcript: Transcript };
 export type Blocker = { text: string; hash?: string; buttons?: string[] };
 export type DesktopState = { state: string; title?: string; auto?: boolean };
@@ -62,6 +62,6 @@ export type UiResult = { jobId: string; op: string; ok: boolean; error: string |
 export type PcOutboxItem = { id: string; session: string; text: string; at: number; state: string; held: boolean; accepted: boolean; notDelivered: boolean };
 export type StreamEvents = {
   sessions: { sessions?: SlimSession[]; delta?: boolean; order?: string[]; rows?: SlimSession[] };
-  messages: { id: string; messages: Message[]; startByte: number | null; hasMore: boolean; pendingQuestion: PendingQuestion | null; meta: SlimSession | null };
+  messages: { id: string; messages: Message[]; startByte: number | null; hasMore: boolean; pendingQuestion: PendingQuestion | null; meta: SlimSession | null; compacting?: number | null };
   sendresult: SendResult; uiresult: UiResult; outbox: unknown; alert: { kind: string; id?: string; title?: string; body?: string }; ping: unknown;
 };
