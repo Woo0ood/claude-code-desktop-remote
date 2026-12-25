@@ -43,7 +43,8 @@ import { Composer } from './composer';
 import { FileSheet } from './file-sheet';
 import { Log } from './log';
 import { SelectionActions } from './selection-actions';
-import { sideChatQuote, useStartSideChat } from '../side-chat/side-chat';
+import { sideChatQuote } from '../side-chat/side-chat';
+import { SideChatPane } from '../side-chat/side-chat-pane';
 import { FileLinkSessionContext } from './markdown';
 import { NextBox } from './next-box';
 import { toolName } from './log-blocks';
@@ -115,7 +116,6 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const suggestion = useSuggestion(s ?? null), [spent, setSpent] = useState<string | null>(null), wide = useWide();
   const paneKey = usePaneKey(id), { width, measure } = useCellWidth();
   const stop = useStop(id), [hasComposerContent, setHasComposerContent] = useState(false);
-  const startSideChat = useStartSideChat(id);
   const onSent = () => { setSent(n => n + 1); if (asked) setAnswered(asked.id); setSpent(suggestion); };
   const onWidgetPrompt = useCallback((text: string) => {
     const current = drafts.get(id);
@@ -148,6 +148,17 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
     ? <>{header(t('new.title'))}<Log id={id} state="run" messages={NONE} hasMore={false} loadingOlder={false} onOlder={() => {}} sending><Pending id={id} entries={pending} /></Log></>
     : <>{header(t('new.title'))}<div className="empty" role="status">{t('new.waiting')}</div></>);
   if (log.isError && !log.data) return wrap(<>{header(s?.title ?? t('list.title'))}<div className="empty"><p>{failureText(asFailure(log.error), t)}</p><Button small onClick={() => void log.refetch()}>{t('ui.retry')}</Button></div></>);
+  // A side chat is its own light conversation: its turns and a composer, without the session page around it.
+  if (s?.sideChat) {
+    const title = s.title && s.title !== t('new.title') ? s.title : t('sidechat.action');
+    const from = s.parent && <Link className="one session-parent" to={`/s/${encodeURIComponent(s.parent.id)}`} onClick={forward} viewTransition>
+      {t('lineage.sideChatOf', { title: s.parentTitle === '(untitled)' ? t('new.title') : s.parentTitle ?? t('lineage.unknownParent') })}
+    </Link>;
+    return wrap(<>
+      {header(title, undefined, undefined, from)}
+      <div className="sidechat-page"><SideChatPane id={id} /></div>
+    </>);
+  }
   const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = !!s?.running && !asking(live);
   // The reply's actions belong under the reply: not under a message sent since, before the session shows it running.
   const replyEnds = !!last && !pending.length && !messages.slice(lastAt + 1).some(m => m.role === 'user' && !m.queued && !!m.text?.trim());
@@ -192,7 +203,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         </>}
       </div>
       {!wide && next && <SuggestionChip id={id} text={next} onPick={v => { drafts.set(id, v); input.current?.focus(); }} />}
-      <SelectionActions session={id} onQuote={setQuote} onSideChat={startSideChat} />
+      <SelectionActions session={id} onQuote={setQuote} />
     </>, paneKey !== null && s && <SidePane s={s} paneKey={paneKey} />)}
     {!wide && focused && s && aside?.(s)}
     {!wide && focused && <FileSheet id={id} />}

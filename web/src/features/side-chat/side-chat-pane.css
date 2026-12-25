@@ -1,0 +1,14 @@
+/* A side chat's own conversation: in the side pane's Side chat tab, or on a page of its own. */
+.sidechat { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.sidechat-log { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sidechat .logwrap .sc { padding: 0; scroll-padding: 12px 0; }
+.sidechat .logwrap .log { padding: 14px 16px 10px; }
+.sidechat-dock { flex: none; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--hair); }
+.sidechat-dock .in { border: .5px solid var(--hair); border-radius: 16px; padding: 4px 6px 2px; background: var(--cell); }
+
+/* The side pane tab holds the side chat tight, with no page padding around it. */
+.sc.sidechat-tab { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.sc.sidechat-tab[hidden] { display: none; }
+
+/* A side chat's own page: room for the page header above the conversation. */
+.sidechat-page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: calc(var(--t) + 54px); }

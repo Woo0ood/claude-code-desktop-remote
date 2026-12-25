@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { useWide } from '../../ui/wide';
+import { useStartSideChat } from '../side-chat/side-chat';
 import './selection-actions.css';
 
 type Pick = { text: string; top: number; bottom: number; left: number; right: number };
@@ -33,10 +34,10 @@ const same = (a: Pick | null, b: Pick | null) =>
 
 /** Text selected in a message: quote it, or ask about it in a side chat. Wide screens get a toolbar by the
  * selection; a phone gets a bar above the composer while the selection is held. */
-export function SelectionActions({ session, onQuote, onSideChat }: {
-  session: string; onQuote: (text: string) => void; onSideChat: (text: string) => Promise<void>;
+export function SelectionActions({ session, onQuote }: {
+  session: string; onQuote: (text: string) => void;
 }) {
-  const t = useT(), wide = useWide();
+  const t = useT(), wide = useWide(), startSideChat = useStartSideChat(session);
   const [pick, setPick] = useState<Pick | null>(null), pickRef = useRef<Pick | null>(null);
   const [busy, setBusy] = useState(false), [dockTop, setDockTop] = useState<number | null>(null);
   // Touching the toolbar collapses the native selection before click; hold the pick until the click lands.
@@ -95,7 +96,7 @@ export function SelectionActions({ session, onQuote, onSideChat }: {
     const text = pickRef.current?.text;
     if (!text || busy) return;
     setBusy(true);
-    await onSideChat(text);
+    await startSideChat(text);
     if (pickRef.current?.text === text) clear();
   };
 

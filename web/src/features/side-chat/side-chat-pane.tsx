@@ -1,0 +1,60 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useOutgoing } from '../../api/outgoing';
+import { useLive, useSessions } from '../../api/sessions';
+import { useTranscript } from '../../api/transcript';
+import { asking } from '../../domain/groups';
+import { pendingView } from '../../domain/pending';
+import { ownSideChatMessages } from '../../domain/side-chat';
+import { useT } from '../../i18n';
+import { useStop } from '../controls/stop';
+import { ApprovalCard } from '../session/approval-card';
+import { Composer } from '../session/composer';
+import { DialogCard } from '../session/dialog-card';
+import { Log } from '../session/log';
+import { Replies } from '../session/message-actions';
+import { OfferCard } from '../session/offer-card';
+import { Pending } from '../session/outgoing';
+import { QuestionCard } from '../session/question-card';
+import { useQueue } from '../session/queue';
+import { sideChatQuote } from './side-chat';
+import './side-chat-pane.css';
+
+/** A side chat's own conversation: its turns since it was forked off the main chat, and a composer. */
+export function SideChatPane({ id }: { id: string }) {
+  const t = useT(), log = useTranscript(id), lives = useLive();
+  const listed = useSessions().data?.sessions.find(s => s.id === id);
+  const session = listed ?? log.data?.meta ?? null;
+  const live = lives.rows[id] ?? null;
+  const [quote, setQuote] = useState<string | null>(() => sideChatQuote.peek(id));
+  const [sent, setSent] = useState(0), input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { sideChatQuote.clear(id); }, [id]);
+  const messages = log.data?.messages ?? [], own = ownSideChatMessages(messages, session?.createdAt);
+  const outgoing = useOutgoing(id), queue = useQueue(id);
+  const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
+  const running = !!session?.running && !asking(live);
+  const stop = useStop(id);
+  const state = running ? 'run' : live?.approval || live?.question || live?.dialog || live?.offer ? 'wait' : 'idle';
+  const focusInput = () => setTimeout(() => input.current?.focus(), 0);
+  const card = live && session
+    ? live.question ? <QuestionCard key={live.question.id} id={id} question={live.question} />
+      : live.approval ? <ApprovalCard key={live.approval.toolId} session={session} approval={live.approval} pcIdle={lives.pcIdle} onDenied={focusInput} />
+        : live.offer ? <OfferCard key={live.offer.taskId} id={id} offer={live.offer} onHere={focusInput} />
+          : live.dialog ? <DialogCard key={live.dialog.id} id={id} dialog={live.dialog} onStopped={focusInput} /> : null
+    : null;
+  // Older pages are still main chat rows until the fork boundary shows up in one of them.
+  const hasMore = !!log.data?.hasMore && !own.cut;
+  return <div className="sidechat">
+    <div className="sidechat-log">
+      {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div>
+        : log.isError && !log.data ? <div className="empty" role="alert">{t('sidechat.loadFailed')}</div>
+          : <Replies.Provider value={{ quote: setQuote, done: !running }}>
+            <Log id={id} state={state} jump={sent} messages={own.messages} hasMore={hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} sending={pending.length > 0}>
+              <Pending id={id} entries={pending} />
+            </Log>
+          </Replies.Provider>}
+    </div>
+    <div className="sidechat-dock">
+      {card ?? <Composer id={id} session={session} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} onSent={() => setSent(n => n + 1)} inputRef={input} />}
+    </div>
+  </div>;
+}

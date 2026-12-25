@@ -914,6 +914,7 @@
  "side.show": "Show the sidebar",
  "side.tabs": "Side pane tabs",
  "sidechat.action": "Side chat",
+ "sidechat.loadFailed": "Couldn’t load this side chat.",
  "sidechat.none": "No side chats yet.",
  "sidechat.startFailed": "Couldn’t start a side chat. Try again.",
  "sidechat.title": "Side chats",

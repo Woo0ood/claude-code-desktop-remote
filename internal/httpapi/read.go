@@ -108,6 +108,7 @@ type SlimSession struct {
 	Live           bool                    `json:"live"`
 	Archived       bool                    `json:"archived"`
 	At             int64                   `json:"at"`
+	CreatedAt      int64                   `json:"createdAt,omitempty"`
 	Turns          int                     `json:"turns"`
 	Stalled        bool                    `json:"stalled"`
 	QuietFor       int64                   `json:"quietFor"`
@@ -288,7 +289,7 @@ func (a *ReadAPI) decorateSession(s sessions.Session, dot *desktop.SnapshotRow, 
 		ID: s.ID, Title: s.Title, CWD: optionalText(s.CWD), Model: optionalText(s.Model),
 		Project: optionalText(s.Project), ProjectName: optionalText(s.ProjectName), Scratch: s.Scratch,
 		Effort: optionalText(effortLabel(s.Effort)), Suggestion: optionalText(s.Suggestion),
-		Archived: s.Archived, At: s.LastActivityAt, Turns: s.Turns, Active: active == s.ID,
+		Archived: s.Archived, At: s.LastActivityAt, CreatedAt: s.CreatedAt, Turns: s.Turns, Active: active == s.ID,
 		PermissionMode: optionalText(s.PermissionMode), SideChat: s.SideChat,
 	}
 	if s.Parent.ID != "" {

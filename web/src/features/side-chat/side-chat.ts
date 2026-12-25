@@ -2,13 +2,12 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { call } from '../../api/http';
 import type { SlimSession } from '../../api/types';
-import { cellKey } from '../../domain/split';
 import { starting } from '../../domain/panel';
 import { t } from '../../i18n';
 import { useGo } from '../../ui/go';
 import { toast } from '../../ui/toast';
 import { useWide } from '../../ui/wide';
-import { openSplit } from '../split/actions';
+import { useSideOpen } from '../side/open';
 
 /** Text a new side chat starts with: the main chat's selection, shown above its composer. */
 const pendingQuotes = new Map<string, string>();
@@ -29,13 +28,13 @@ export function useSideChats(parentId: string) {
   return query.data ?? [];
 }
 
-/** Opens a side chat: beside the main chat on a wide screen (split view), on its own page on a phone. */
+/** Opens a side chat: in the side pane on a wide screen, on its own page on a phone. */
 export function useOpenSideChat(parentId: string) {
-  const wide = useWide(), go = useGo();
+  const wide = useWide(), sideOpen = useSideOpen(), go = useGo();
   return useCallback((childId: string) => {
-    if (wide) openSplit(parentId, { key: cellKey(), kind: 'session', id: childId }, 'right', t('split.full'));
+    if (wide && sideOpen) sideOpen(parentId, { kind: 'sidechat', id: childId });
     else go.to(`/s/${encodeURIComponent(childId)}`);
-  }, [parentId, wide, go]);
+  }, [parentId, wide, sideOpen, go]);
 }
 
 /** Starts a new side chat on this session and opens it. A quote becomes the side chat's first context. */
