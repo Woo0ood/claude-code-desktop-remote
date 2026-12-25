@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { iPhone } from '../../domain/install';
 import { useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { useWide } from '../../ui/wide';
@@ -33,11 +34,15 @@ const same = (a: Pick | null, b: Pick | null) =>
   a === b || (!!a && !!b && a.text === b.text && a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right);
 
 /** Text selected in a message: quote it, or ask about it in a side chat. Wide screens get a toolbar by the
- * selection; a phone gets a bar above the composer while the selection is held. */
+ * selection; a phone gets a bar above the composer while the selection is held. On a touch screen the system's
+ * own selection menu (Copy, Look Up …) opens above the selection — and web pages cannot add entries to it — so
+ * there the toolbar sits below the selection instead, where the two do not meet. */
 export function SelectionActions({ session, onQuote }: {
   session: string; onQuote: (text: string) => void;
 }) {
   const t = useT(), wide = useWide(), startSideChat = useStartSideChat(session);
+  const touch = iPhone() || matchMedia('(pointer: coarse)').matches;
+  const bar = !wide;   // the phone bar rides above the composer
   const [pick, setPick] = useState<Pick | null>(null), pickRef = useRef<Pick | null>(null);
   const [busy, setBusy] = useState(false), [dockTop, setDockTop] = useState<number | null>(null);
   // Touching the toolbar collapses the native selection before click; hold the pick until the click lands.
@@ -70,13 +75,14 @@ export function SelectionActions({ session, onQuote }: {
     };
   }, [session]);
 
-  // The phone bar sits right above the composer dock; measure it when a selection appears.
+  // The bar sits right above the composer dock; measure it when a selection appears.
   const active = pick !== null;
   useLayoutEffect(() => {
-    if (!active || wide) return;
-    const dock = document.querySelector<HTMLElement>('.dk');
+    if (!active || !bar) return;
+    const log = logOf(window.getSelection()?.anchorNode ?? null);
+    const dock = log?.closest('.conversation')?.querySelector<HTMLElement>('.dk') ?? document.querySelector<HTMLElement>('.dk');
     setDockTop(dock ? dock.getBoundingClientRect().top : null);
-  }, [active, wide]);
+  }, [active, bar]);
   useEffect(() => { if (!pick) setBusy(false); }, [pick]);
 
   const clear = useCallback(() => {
@@ -109,8 +115,9 @@ export function SelectionActions({ session, onQuote }: {
     <button type="button" disabled={busy} onClick={quote}><Icon name="reply" small />{t('quote.selection')}</button>
     <button type="button" disabled={busy} onClick={() => void sideChat()}><Icon name="chat" small />{t('sidechat.action')}</button>
   </>;
-  if (wide) {
-    const top = pick.top > 56 ? pick.top - 48 : pick.bottom + 10;
+  if (!bar) {
+    const below = pick.bottom + 20, above = pick.top - 48;
+    const top = touch ? (below + 36 <= window.innerHeight - 8 ? below : Math.max(56, above)) : (pick.top > 56 ? above : below);
     const left = Math.max(8, Math.min(pick.left, window.innerWidth - 210));
     return createPortal(<div className="sel-tool" role="toolbar" aria-label={t('select.actions')} style={{ top, left }} {...keep}>{buttons}</div>, document.body);
   }
