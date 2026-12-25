@@ -40,7 +40,7 @@ export function useContextUsage(id: string, shown: boolean) {
   return { id, context, ratio, percentUsed: percent(ratio, language()), isError: query.isError, isPending: query.isPending };
 }
 
-function CompactRow({ id, context, ratio }: { id: string; context: Context; ratio: number }) {
+function CompactRow({ id, context, ratio, running }: { id: string; context: Context; ratio: number; running: boolean }) {
   const t = useT(), lang = language(), client = useQueryClient();
   const [busy, setBusy] = useState(false);
   if (ratio < 0.5) return null;
@@ -62,13 +62,14 @@ function CompactRow({ id, context, ratio }: { id: string; context: Context; rati
     {context.autoCompact && threshold > 0 && <span className="hint">
       {threshold > context.used ? t('usage.untilCompact', { n: tokens(threshold - context.used, lang) }) : t('usage.compact')}
     </span>}
-    <button type="button" className="usage-compact" disabled={busy} onClick={() => void compact()}>
+    {/* /compact sent mid-turn is only queued for after it, so it is offered only while idle. */}
+    <button type="button" className="usage-compact" disabled={busy || running} onClick={() => void compact()}>
       {busy ? t('usage.compacting') : t('usage.compactNow')}
     </button>
   </div>;
 }
 
-export function ContextSection({ id, context, ratio, percentUsed: n, isError, isPending }: ReturnType<typeof useContextUsage>) {
+export function ContextSection({ id, context, ratio, percentUsed: n, isError, isPending, running = false }: ReturnType<typeof useContextUsage> & { running?: boolean }) {
   const t = useT(), lang = language(), cli = useContext(CLIBackend);
   const words = t('usage.contextPercent', { n });
   return (
@@ -92,7 +93,7 @@ export function ContextSection({ id, context, ratio, percentUsed: n, isError, is
           return <li className="ln usage-values" key={i}><span>{label ? t(label) : name}</span><span className="num">{tokens(n, lang)}</span></li>;
         })}
       </ul>}
-      {context && !cli && <CompactRow id={id} context={context} ratio={ratio} />}
+      {context && !cli && <CompactRow id={id} context={context} ratio={ratio} running={running} />}
     </section>
   );
 }

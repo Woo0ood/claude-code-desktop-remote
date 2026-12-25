@@ -38,7 +38,7 @@ export function ComposerRow({ form, id, session, attach, tools, canSend, stop, s
   const context = useContextUsage(id, !!session);
   const settings = useSessionModel(id, session);
   const popovers = useComposerPopovers(form);
-  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop }} />;
+  return <ComposerControls {...{ mode, context, settings, popovers, attach, tools, canSend, stop, showStop, running: !!session?.running }} />;
 }
 
 export function useComposerPopovers(form: RefObject<HTMLElement | null>) {
@@ -60,7 +60,7 @@ export function useComposerPopovers(form: RefObject<HTMLElement | null>) {
 
 type Settings = Parameters<typeof SessionModelOptions>[0];
 
-export function ComposerControls({ mode, settings, context, popovers, attach, project, tools, canSend, stop, showStop, startBusy }: {
+export function ComposerControls({ mode, settings, context, popovers, attach, project, tools, canSend, stop, showStop, startBusy, running }: {
   mode: ReturnType<typeof usePermissionMode>;
   settings: Settings;
   context?: ReturnType<typeof useContextUsage>;
@@ -72,6 +72,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
   stop?: ReturnType<typeof useStop>;
   showStop?: boolean;
   startBusy?: boolean;
+  running?: boolean;
 }) {
   const t = useT(), wide = useWide();
   const cli = useContext(CLIBackend);
@@ -108,7 +109,7 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
             {context.ratio > 0 && <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${context.ratio * 100} 100`} transform="rotate(-90 10 10)" />}
           </svg>
         </button>}>
-        <ContextSection {...context} />
+        <ContextSection {...context} running={running} />
         <PlanUsage summary />
       </ComposerPopover>}
       <ComposerPopover {...popover('model')} label={t('model.title')}
