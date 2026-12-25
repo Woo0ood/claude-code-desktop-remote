@@ -12,7 +12,7 @@ const MOVE = 'height .45s var(--sp), left .4s var(--sp), right .4s var(--sp), bo
  *  Given `onBack`, the sheet is a page of a menu: back returns to that menu and the close button moves to the right.
  *  Given `page`, changing it while the sheet is open swaps the page inside the same sheet: the card slides from the
  *  old page's size and ground to the new one's, instead of closing and another sheet rising. */
-export function Sheet({ open, onClose, onBack, title, full, wide, page, children }: { open: boolean; onClose: () => void; onBack?: () => void; title: string; full?: boolean; wide?: boolean; page?: string; children: ReactNode }) {
+export function Sheet({ open, onClose, onBack, title, full, wide, page, tall, onTall, children }: { open: boolean; onClose: () => void; onBack?: () => void; title: string; full?: boolean; wide?: boolean; page?: string; tall?: boolean; onTall?: (tall: boolean) => void; children: ReactNode }) {
   const t = useT(), kept = useRef({ title, children }), close = useRef(onClose); close.current = onClose;
   if (open) kept.current = { title, children };   // while it leaves, it still shows what it showed
   const content = useRef<HTMLDivElement | null>(null), seen = useRef<string | undefined>(undefined), move = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -23,9 +23,12 @@ export function Sheet({ open, onClose, onBack, title, full, wide, page, children
     look.current = { h: el.offsetHeight, left: cs.left, right: cs.right, bottom: cs.bottom, radius: cs.borderRadius, bg: cs.backgroundColor };
   }
   const fullNow = useRef(!!full); fullNow.current = !!full;
+  const tallNow = useRef(!!tall); tallNow.current = !!tall;
+  const tallChange = useRef(onTall); tallChange.current = onTall;
   const box = useCallback((el: HTMLDivElement | null) => {
     content.current = el; if (!el) return;
-    const off = dragSheet(el, { close: () => close.current(), grows: () => !fullNow.current });
+    if (tallNow.current) el.dataset.tall = '';   // opened again where it was last left: pulled up
+    const off = dragSheet(el, { close: () => close.current(), grows: () => !fullNow.current, onTall: v => tallChange.current?.(v) });
     return () => { off(); if (content.current === el) content.current = null; };
   }, []);
   useLayoutEffect(() => {

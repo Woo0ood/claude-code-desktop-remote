@@ -1,5 +1,5 @@
 /** Lets a finger pull a sheet down to close it, or a half one up to its full height. Content that is scrolled moves first. */
-export function dragSheet(el: HTMLElement, o: { close: () => void; grows?: boolean | (() => boolean) }): () => void {
+export function dragSheet(el: HTMLElement, o: { close: () => void; grows?: boolean | (() => boolean); onTall?: (tall: boolean) => void }): () => void {
   type Pull = { x: number; y: number; at: number; d: number; on: boolean; free: boolean; base: number; room: number };
   let g: Pull | null = null, after: ReturnType<typeof setTimeout> | undefined;
   // Whether this sheet can be pulled up, asked at gesture time: a page of its own cannot, and the sheet outlives
@@ -61,6 +61,7 @@ export function dragSheet(el: HTMLElement, o: { close: () => void; grows?: boole
     const old = { left: cs.left, right: cs.right, bottom: cs.bottom, radius: cs.borderRadius, bg: cs.backgroundColor, h: el.offsetHeight, ty: el.style.translate };
     el.style.translate = ''; el.style.height = ''; el.style.maxHeight = '';
     if (tall) el.dataset.tall = ''; else delete el.dataset.tall;
+    if (tall !== was) o.onTall?.(tall);
     const to = el.offsetHeight;
     const s = shade(); if (s) s.style.opacity = '';
     if (was === tall && !old.ty && old.h === to) { rest(); return; }
