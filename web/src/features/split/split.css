@@ -36,7 +36,7 @@
   z-index: 0;
 }
 .split > .cell:not(:has(.session-layout))::before,
-.split .conversation::before {
+.split .conversation:has(> .logwrap > [data-scrolled])::before {
   height: calc(var(--t) + 70px);
   background: linear-gradient(var(--bg) calc(100% - 20px), transparent);
   mask: linear-gradient(#000 calc(100% - 20px), transparent);

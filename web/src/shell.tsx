@@ -11,14 +11,16 @@ import { drafts } from './domain/drafts';
 import { panel } from './domain/panel';
 import { cells, shown } from './domain/split';
 import { isSplit, split } from './domain/split-store';
+import { hasAttachmentDrafts } from './features/attach/use-attachments';
 import { updatePush } from './features/notify/push';
 import { Overview } from './features/overview/overview';
 import { splitDrag } from './features/split/drag';
 import { dispatchSplitKey, splitKey } from './features/split/keys';
 import { CLIBackend, useT } from './i18n';
-import { installed, iPhone } from './domain/install';
+import { duoInner, installed, iPhone } from './domain/install';
 import { reportSizes, viewportTrail } from './domain/sizes';
-import { typingIn, viewportBox } from './domain/viewport';
+import { duoViewport, typingIn, viewportBox } from './domain/viewport';
+import { duoRecovery } from './ui/duo-recovery';
 import { leave } from './ui/leave';
 import { Toaster } from './ui/toast';
 import { useWide } from './ui/wide';
@@ -59,31 +61,56 @@ function useWiring(watched: string[]) {
 /** The part that is really visible. An iPhone lays the keyboard over the page instead of making it shorter, and slides the
  *  page to show what is typed. The app follows that part; pulling the page back instead makes both tug at every letter. */
 function useVisibleHeight() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const v = window.visualViewport; if (!v) return;
     const e = document.documentElement, app = installed() && iPhone(); let h = -1, top = -1, keyed = false, told: ReturnType<typeof setTimeout> | undefined; e.classList.toggle('app', app);
     // An app on an iPhone's home screen fills the screen, but is often told a height without the status bar.
     const full = () => (app ? (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : window.innerHeight);
-    const trail = viewportTrail();
+    const trail = viewportTrail(), fitDuo = duoViewport();
+    let watch: ReturnType<typeof setTimeout> | undefined;
+    const recovery = app && duoRecovery(v, () => measure('refit'), () => {
+      trail.send('unfold');
+      // File drafts only live in this tab. Never discard them or loop on a broken viewport.
+      if (hasAttachmentDrafts() || !navigator.onLine) return;
+      try {
+        const key = 'ccdr.unfoldReload', now = Date.now();
+        if (now - Number(sessionStorage.getItem(key)) < 30000) return;
+        sessionStorage.setItem(key, String(now));
+      } catch { return; }
+      drafts.flush();
+      leave.reload();
+    });
     // Where a box fixed at the top really lands, from the top of what is seen: iOS does not always say.
     const probe = document.createElement('div'); probe.setAttribute('aria-hidden', 'true');
-    probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none'; document.body.append(probe);
+    probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;visibility:hidden;pointer-events:none'; document.body.append(probe);
     const measure = (why: string) => {
-      if (v.scale > 1.01) return;   // zoomed in by hand
-      const typing = typingIn(document.activeElement), inner = window.innerHeight, origin = probe.getBoundingClientRect().top;
-      const box = viewportBox({ app, full: full(), typing, height: v.height, origin });
-      trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, origin, typing }, box);
+      const duo = duoInner(), typing = typingIn(document.activeElement);
+      const empty = recovery && recovery.observe(duo);
+      e.classList.toggle('duo', duo);
+      if (!duo && v.scale > 1.01) return;   // leave manual zoom alone on other devices
+      const inner = window.innerHeight, origin = probe.getBoundingClientRect().top;
+      const reading = { inner, height: v.height, scale: v.scale, origin, typing };
+      // During a fold both JS heights can stay at zero, even through a reload.
+      // 100vh still tracks the active display. Don't leave the previous screen's box in place.
+      const box = duo
+        ? fitDuo({ ...reading, width: e.clientWidth, layoutHeight: probe.offsetHeight })
+        : viewportBox({ ...reading, app, full: empty ? probe.offsetHeight : full() });
+      trail.note(why, { ...reading, offsetTop: v.offsetTop, scrollY: window.scrollY }, box);
       if (box.top !== top) { top = box.top; e.style.setProperty('--vt', `${box.top}px`); }
       const changed = box.keys !== keyed || box.height !== h;
       if (box.keys !== keyed) { keyed = box.keys; e.classList.toggle('keys', box.keys); }
       if (box.height !== h) { h = box.height; e.style.setProperty('--vh', `${box.height}px`); }
       // Closing the keyboard can leave the page slid up. Only then: focus elsewhere may scroll for its own reasons.
-      if (changed && !box.keys && window.scrollY) window.scrollTo(0, 0);
+      if (changed && !box.keys && v.scale <= 1.01 && window.scrollY) window.scrollTo(0, 0);
       if (app && !box.keys && full() - v.height > 120 && !told) told = setTimeout(reportSizes, 0);   // what the phone said, for the log
       // The odd cases, with how the phone got there, for the log: the app not covering what is seen while typing, or a short page with no keyboard.
       const at = document.getElementById('app')?.getBoundingClientRect();
-      if (box.keys && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - v.height) > 2)) trail.send('misplaced');
-      else if (app && !typing && full() - inner > 120) trail.send('short');
+      if (box.keys && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - box.height) > 2)) trail.send('misplaced');
+      else if (duo && typing && why === 'watch' && v.height > box.height + 2) trail.send('duo');
+      else if (app && !empty && !typing && full() - inner > 120) trail.send('short');
+      // Keep watching while a field is focused: the keyboard can arrive late or iOS can fail to send any event.
+      clearTimeout(watch);
+      if (duo && typing) watch = setTimeout(() => { if (document.visibilityState === 'visible') measure('watch'); }, 500);
     };
     // The keyboard moves for a while after the events that announce it, and the last of them is sometimes never sent:
     // look again a few times as it settles. Timers, not every frame: a frame loop would fight menus over layout.
@@ -92,8 +119,18 @@ function useVisibleHeight() {
     const on = (why: string) => () => { measure(why); again(); };
     const vr = on('vr'), vs = on('vs'), ws = on('ws'), wr = on('wr'), or = on('or'), ps = on('ps');
     // Only focus that can bring up a keyboard, or take it down, matters.
-    const typed = (ev: FocusEvent) => { if (typingIn(ev.target as Element | null)) { trail.mark(ev.type === 'focusin' ? 'fi' : 'fo'); again(); } };
-    const shown = () => { if (document.visibilityState === 'visible') on('vis')(); else trail.mark('hid'); };
+    const typed = (ev: FocusEvent) => {
+      if (!typingIn(ev.target as Element | null)) return;
+      const entering = ev.type === 'focusin';
+      trail.mark(entering ? 'fi' : 'fo');
+      // Reserve space on focus, before WebKit can zoom or lose the resize event.
+      if (entering && duoInner()) measure('focus');
+      again();
+    };
+    const shown = () => {
+      if (document.visibilityState === 'visible') on('vis')();
+      else { if (recovery) recovery.cancel(); trail.mark('hid'); }
+    };
     on('go')();
     // iOS can scroll the page under the fixed app without moving the visible part, and only the page says so.
     v.addEventListener('resize', vr); v.addEventListener('scroll', vs); window.addEventListener('scroll', ws, { passive: true });
@@ -101,7 +138,8 @@ function useVisibleHeight() {
     document.addEventListener('focusin', typed); document.addEventListener('focusout', typed); document.addEventListener('visibilitychange', shown);
     if (app && !told) told = setTimeout(reportSizes, 2500);
     return () => {
-      clearTimeout(told); later.forEach(clearTimeout); probe.remove();
+      clearTimeout(told); clearTimeout(watch); later.forEach(clearTimeout); probe.remove();
+      if (recovery) recovery.cancel();
       v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs); window.removeEventListener('scroll', ws);
       window.removeEventListener('resize', wr); window.removeEventListener('orientationchange', or); window.removeEventListener('pageshow', ps);
       document.removeEventListener('focusin', typed); document.removeEventListener('focusout', typed); document.removeEventListener('visibilitychange', shown);

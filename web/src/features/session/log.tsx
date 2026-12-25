@@ -47,6 +47,7 @@ export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump =
   const [latest, setLatest] = useState<number | null>(null);
 
   const publishLatest = useCallback((position: ScrollPosition) => {
+    box.current?.toggleAttribute('data-scrolled', position.top > 1);
     if (mode.current === 'follow' || endGap(position) <= 1) unread.current = 0;
     setLatest(showLatest(mode.current !== 'read', position) ? unread.current : null);
   }, []);

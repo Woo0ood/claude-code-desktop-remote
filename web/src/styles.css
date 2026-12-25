@@ -1,7 +1,7 @@
 /* Content is solid; floating buttons, docks, menus and sheets are glass. .m = one page at a time, .d = side by side. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--sp:cubic-bezier(.32,.72,0,1);--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.159,1.163,1.161,1.154 29.9%,1.129 32.8%,1.051 39.6%,1.017 43.1%,.991,.977 51%,.974 53.8%,.975 57.1%,.997 69.8%,1.003 76.9%,1.004 83.8%,1);
---mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"PingFang SC",monospace;--t:env(safe-area-inset-top,0px);--b:max(calc(env(safe-area-inset-bottom,0px) - 14px),10px);--fs:17px;--lh:25px;
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"PingFang SC",monospace;--t:env(safe-area-inset-top,0px);--b:max(calc(env(safe-area-inset-bottom,0px) - 14px),10px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px);--fs:17px;--lh:25px;
 --bg:#fff;--group:#f2f2f7;--cell:#fff;--card:#f2f2f7;--code:#f6f6f8;--fill:rgba(120,120,128,.12);--fill2:rgba(120,120,128,.22);--hair:rgba(60,60,67,.17);--ink:#000;--dim:#5e5e66;--faint:#85858c;
 --run:#b0431a;--tf:#c8511f;--onp:#fff;--wait:#8a5200;--waitdot:#ff9500;--waitbg:#fff3df;--waitln:#f3d7a4;--stop:#c9281f;--stopf:#d6322a;--ok:#1e7d3c;--okdot:#34c759;--add:rgba(52,199,89,.17);--del:rgba(255,59,48,.13);
 --g:255,255,255;--ga:.64;--gt:.84;--hi:rgba(255,255,255,.95);--lo:rgba(255,255,255,.35);--rim:rgba(0,0,0,.08);--gsh:0 1px 2px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.13);--scrim:rgba(0,0,0,.22);--knob:#fff;--segon:#fff}
@@ -76,7 +76,7 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .log{padding:var(--top,calc(var(--t) + 62px)) 20px calc(var(--dk,100px) + 18px);font-size:var(--fs);line-height:var(--lh);max-width:800px;margin:0 auto}.d .log{max-width:768px;padding-left:24px;padding-right:24px}:root.big .log{--fs:20px;--lh:29px}:root.small .log{--fs:15px;--lh:22px}:root.d.big .log{--fs:17px;--lh:26px}:root.d.small .log{--fs:13px;--lh:20px}
 .pr{width:fit-content;max-width:85%;margin:22px 0 16px auto;padding:10px 15px;border-radius:20px;background:var(--card);overflow-wrap:anywhere}.pr>div{white-space:pre-wrap;min-width:0}.pr.h{opacity:.6}[data-key]:first-child>:is(.pr,.pm),.pend:first-child>:is(.pr,.pm){margin-top:4px}.d .pr{max-width:min(80%,640px);border-radius:14px;padding:8px 12px;margin:18px 0 14px auto}
 .tx{margin:0 0 14px;overflow-wrap:anywhere;min-width:0}.tx p{margin:0 0 12px}.tx>:last-child{margin-bottom:0}.tx code{font:.86em var(--mono);background:var(--fill);padding:2px 6px;border-radius:6px}.tx h1,.tx h2,.tx h3,.tx h4{font-size:1.1em;line-height:1.35;font-weight:600;margin:20px 0 8px}.tx>:first-child{margin-top:0!important}.tx ul,.tx ol{margin:0 0 12px;padding-left:24px}.tx li{margin:4px 0}.tx blockquote{margin:0 0 12px;padding-left:14px;border-left:3px solid var(--fill2);color:var(--dim)}.tx hr{border:0;border-top:.5px solid var(--hair);margin:18px 0}
-.tx pre{margin:0 0 14px;padding:12px 16px;background:var(--code);border-radius:16px;overflow-x:auto;font:13px/21px var(--mono)}.tx pre code{background:none;padding:0;font:inherit}.tx .cb{position:relative;margin:0 0 14px}.tx .cb pre{margin:0;padding-right:48px}.tx .cb .ib{position:absolute;top:2px;right:2px;width:40px;height:40px;color:var(--dim);background:var(--code)}@media(hover:hover){.tx .cb .ib:hover{background:linear-gradient(var(--fill),var(--fill)),var(--code)}}.tx .cb .ib svg.i{width:17px;height:17px}.d .tx .cb pre{padding-right:40px}.d .tx .cb .ib{top:4px;right:4px;width:28px;height:26px}@media(hover:hover){.d .tx .cb .ib{opacity:0;transition:opacity .15s}.d .tx .cb:is(:hover,:focus-within) .ib{opacity:1}}.d .tx .cb .ib svg.i{width:14px;height:14px}.d .tx pre{border-radius:10px;font-size:12px;line-height:19px}.tx .tbl{overflow-x:auto;margin:0 0 14px}.tx table{border-collapse:collapse;font-size:.92em}.tx th,.tx td{border:.5px solid var(--hair);padding:7px 11px;text-align:left;vertical-align:top}.tx th{background:var(--card);font-weight:600}
+.tx pre{margin:0 0 14px;padding:12px 16px;background:var(--code);border-radius:16px;overflow-x:auto;font:13px/21px var(--mono)}.tx pre code{background:none;padding:0;font:inherit}.tx .cb{position:relative;margin:0 0 14px}.tx .cb pre{margin:0;padding-right:48px}.tx .cb .ib{position:absolute;top:2px;right:2px;width:40px;height:40px;color:var(--dim);background:var(--code)}@media(hover:hover){.tx .cb .ib:hover{background:linear-gradient(var(--fill),var(--fill)),var(--code)}}.tx .cb .ib svg.i{width:17px;height:17px}.d .tx .cb pre{padding-right:40px}.d .tx .cb .ib{top:4px;right:4px;width:28px;height:26px}@media(hover:hover){.d .tx .cb .ib{opacity:0;transition:opacity .15s}.d .tx .cb:is(:hover,:focus-within) .ib{opacity:1}}.d .tx .cb .ib svg.i{width:14px;height:14px}.d .tx pre{border-radius:10px;font-size:12px;line-height:19px}.tx .tbl{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;margin:0 0 14px}.tx table{width:100%;border-collapse:collapse;font-size:.92em;table-layout:auto}.tx th,.tx td{border:.5px solid var(--hair);padding:8px 12px;text-align:left;vertical-align:top;overflow-wrap:break-word;word-break:normal}.tx th{background:var(--card);font-weight:600;white-space:nowrap}.tx :is(td,th) code{white-space:nowrap;overflow-wrap:normal;word-break:normal}.tx tbody tr:nth-child(even){background:color-mix(in srgb,var(--card) 45%,transparent)}
 .st{display:flex;align-items:center;gap:10px;min-height:36px;font-size:15px;line-height:20px;width:100%}.st>i{width:7px;height:7px;margin:0 6px 0 5px;border-radius:50%;background:var(--okdot);flex:none}.st b{font-weight:500;white-space:nowrap}.st .mono{color:var(--dim);flex:1;text-align:left}.st.no>i{background:var(--waitdot)}.st.bad>i{background:var(--stop)}.st.mr{color:var(--dim)}.st.mr svg{margin:0 3px 0 1px;transition:transform .3s var(--sp)}.st.mr.op svg{transform:rotate(90deg)}.d .st{min-height:28px;font-size:13px;line-height:18px;gap:8px}.d .st>i{width:6px;height:6px;margin:0 5px 0 4px}@media(hover:hover){.d button.st{border-radius:7px;margin:0 -6px;padding:0 6px;width:calc(100% + 12px)}.d button.st:hover{background:var(--fill)}}
 [data-key]:has(>.st)+[data-key]:has(>.tx){margin-top:12px}[data-key]:has(>.st){margin-bottom:14px}[data-key]:has(>.st):has(+[data-key]>.nt){margin-bottom:0}
 .nt{font-size:15px;line-height:20px;color:var(--dim);padding:8px 0;overflow-wrap:anywhere}.nt>.dsum,.ps>.dsum{width:100%;text-align:left;display:flex;align-items:center;gap:10px;cursor:pointer;min-height:32px;list-style:none}.dsum svg.i{flex:none;margin:0 3px 0 1px;transition:transform .3s var(--sp)}.dsum[aria-expanded=true] svg.i{transform:rotate(90deg)}.d .dsum{gap:8px;min-height:28px}.nt pre{white-space:pre-wrap;font:13px/19px var(--mono);margin:6px 0 0}.d .nt{font-size:12px;line-height:17px}
@@ -233,3 +233,39 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 /* leaving */
 .toast.bye{animation:tu .2s var(--sp) forwards}@keyframes tu{to{opacity:0;transform:translate(-50%,-16px) scale(.96)}}
 .jump.bye,.sug1.bye{animation:fo .16s forwards}
+
+/* Landscape safe areas: keep header buttons and text clear of the status bar and cutout ears. */
+.m .hd{left:calc(16px + var(--l));right:calc(16px + var(--r))}
+.d .hd{left:calc(20px + var(--l));right:calc(16px + var(--r))}
+.m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
+.m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
+.m .dk{left:calc(10px + var(--l));right:calc(10px + var(--r))}
+.m .nw{left:calc(16px + var(--l));right:calc(16px + var(--r))}
+.m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
+.m .toast{max-width:min(calc(100% - var(--l) - var(--r) - 24px),420px)}
+@media (orientation:landscape) and (display-mode:standalone),(orientation:landscape) and (display-mode:window-controls-overlay){
+  .m.over #main{top:calc(var(--t) + 8px);height:calc(100% - var(--t) - 8px)}
+  .m .ov{max-height:calc(100% - var(--t) - 16px)}
+  .m .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
+}
+/* A 14px desktop composer triggers a 16/14 focus zoom on Duo, cropping the sidebar and the dock.
+   Set the size before focus, including the hidden textarea used to measure a draft. */
+:root.duo :is(textarea,input,select,[contenteditable=true]){font-size:max(16px,1em)}
+/* Size these against the space above the keyboard. 100dvh can still describe the entire screen. */
+:root.duo.keys .dk .command-picker ul{max-height:clamp(40px,calc(var(--vh) / 4),80px);overflow-y:auto;overscroll-behavior:contain}
+:root.duo.keys .start-page:not([data-compact]){grid-template-rows:auto max-content auto;padding-block-end:var(--b)}
+:root.duo.keys .start-page:focus-within .start-intro h2{display:none}
+:root.duo.keys .cell form.in textarea:not(.ms){max-height:100px}
+/* Phone layout in landscape: reserve a minimum top inset under the status bar. */
+@media (orientation:landscape) and (display-mode:standalone) and (max-width:899px),(orientation:landscape) and (display-mode:window-controls-overlay) and (max-width:899px){
+  :root{--t:max(env(safe-area-inset-top,0px),24px)}
+}
+/* At the top the short header ends before the first message. Extend the fade only over scrolled text. */
+.conversation:where(:has(> .logwrap > [data-scrolled]))::before{height:calc(var(--t) + 132px);background:linear-gradient(var(--bg) calc(var(--t) + 54px),color-mix(in srgb,var(--bg) 70%,transparent) calc(var(--t) + 92px),transparent calc(var(--t) + 132px));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px));mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px))}
+/* Wide layout in landscape: the status bar can float as a large pill in the top-right corner without
+   being reported through safe-area-inset-right. Keep the header buttons and conversation text clear of
+   that corner; the header keeps its normal top position so it does not crowd the conversation. */
+@media (orientation:landscape) and (display-mode:standalone) and (min-width:900px),(orientation:landscape) and (display-mode:window-controls-overlay) and (min-width:900px){
+  :root{--r:max(env(safe-area-inset-right,0px),84px)}
+  .d .session-layout:not(:has(> .side-pane:not(.bye))) > .conversation .log{padding-right:calc(24px + var(--r))}
+}

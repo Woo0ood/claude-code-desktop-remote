@@ -1,5 +1,6 @@
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref, type SyntheticEvent } from 'react';
 import { useParams } from 'react-router';
+import { duoInner } from '../../domain/install';
 import { effectiveWidths, maxCols, MIN_H, MIN_W, resizeCols, resizeRow, shown, type Cell, type Layout } from '../../domain/split';
 import { isSplit, split } from '../../domain/split-store';
 import { useT } from '../../i18n';
@@ -86,7 +87,7 @@ const SplitCell = memo(function SplitCell({ cell, focused, showSide, column, top
     pressed.current = false;
     const el = section.current, active = document.activeElement;
     if (!focused || fromPointer || !el || el.contains(active) || active?.closest('[role="dialog"]')) return;
-    const composer = el.querySelector<HTMLTextAreaElement>('.in textarea:not([aria-hidden="true"]):enabled');
+    const composer = duoInner() ? null : el.querySelector<HTMLTextAreaElement>('.in textarea:not([aria-hidden="true"]):enabled');
     (composer ?? el).focus({ preventScroll: true });
   }, [focused, sessionId]);
 

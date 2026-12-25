@@ -2,8 +2,10 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Keyb
 import type { SlimSession } from '../../api/types';
 import { outbox } from '../../api/outgoing';
 import { drafts } from '../../domain/drafts';
+import { duoInner } from '../../domain/install';
 import { useT } from '../../i18n';
 import { IconButton } from '../../ui/button';
+import { revealComposer } from '../../ui/dock';
 import { useWide } from '../../ui/wide';
 import { AttachmentChips } from '../attach/attachments';
 import { isPicture } from '../attach/upload';
@@ -22,7 +24,9 @@ export function useComposerBox(box: RefObject<HTMLTextAreaElement | null>, measu
   // Measured on a hidden twin: folding the real one up to measure it moves the whole log at every letter.
   useLayoutEffect(() => { const b = box.current, m = measure.current; if (!b || !m) return; m.style.width = b.clientWidth + 'px'; m.value = text; const h = Math.min(Math.max(m.scrollHeight, 40), 150) + 'px'; if (b.style.height !== h) b.style.height = h; }, [text, wide]);
   const autoFocus = useEffectEvent((options?: FocusOptions) => { if (focused && enabled) box.current?.focus(options); });
-  useEffect(() => { if (wide && !document.querySelector('[role=dialog]')) autoFocus({ preventScroll: true }); }, [wide, enabled]);
+  useLayoutEffect(() => { if (wide && duoInner() && box.current) return revealComposer(box.current); }, [wide, box]);
+  // A programmatic focus on Duo can leave the field active without ever opening the keyboard.
+  useEffect(() => { if (wide && !duoInner() && !document.querySelector('[role=dialog]')) autoFocus({ preventScroll: true }); }, [wide, enabled]);
   return autoFocus;
 }
 

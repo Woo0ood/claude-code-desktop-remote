@@ -7,6 +7,7 @@ type Notice = { problem: UploadProblem; name: string };
 
 // Keep file drafts when switching sessions in this tab, including any uploads that already finished.
 const drafts = new Map<string, Attachment[]>();
+export const hasAttachmentDrafts = () => drafts.size > 0;
 const subscribe = (fn: () => void) => {
   window.addEventListener('online', fn);
   window.addEventListener('offline', fn);
