@@ -237,6 +237,14 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 /* Landscape safe areas: keep header buttons and text clear of the status bar and cutout ears. */
 .m .hd{left:calc(16px + var(--l));right:calc(16px + var(--r))}
 .d .hd{left:calc(20px + var(--l));right:calc(16px + var(--r))}
+/* The header keeps the right inset only while nothing stands between it and the screen's edge: with a side pane
+   docked beside it, the buttons sit at the pane's edge with ordinary room, not the pill's. */
+.d .session-layout:has(> .side-pane:not(.bye):not(.side-overlay)) > .conversation > .hd{right:16px}
+/* A side pane docked at the screen's right edge also has to keep clear of the floating status pill: its tab bar,
+   its card pages and a side chat's log all end before it, while the side chat's composer keeps its full width. */
+.d .side-pane .side-bar{padding-right:calc(14px + var(--r))}
+.d .side-pane .sc:not(.sidechat-tab){padding-right:calc(16px + var(--r))}
+.d .side-pane .sidechat-tab .log{padding-right:calc(24px + var(--r))}
 .m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
 .m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
 .m.over .sc{padding-left:calc(16px + var(--l));padding-right:calc(16px + var(--r))}

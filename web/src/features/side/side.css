@@ -30,6 +30,21 @@
   cursor: col-resize;
   touch-action: none;
 }
+/* The grip marks on the line as a handle; a press thickens the line so the hit is felt. */
+.side-divider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: -50% -50%;
+  width: 9px;
+  height: 17px;
+  color: var(--dim);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0 / 4px 5px;
+  opacity: .55;
+  pointer-events: none;
+  transition: opacity .2s var(--sp);
+}
 .side-divider::after {
   content: "";
   position: absolute;
@@ -37,9 +52,12 @@
   width: 1px;
   background: var(--hair);
   pointer-events: none;
+  transition: background-color .2s var(--sp), width .15s var(--sp);
 }
-.side-divider::after { transition: background-color .2s var(--sp); }
-.side-divider:is(:hover, :active, :focus-visible)::after { background: var(--run); }
+.side-divider:is(:hover, :focus-visible, .drag)::after { background: var(--run); }
+.side-divider:is(:hover, :focus-visible, .drag)::before { opacity: 1; }
+.side-divider:is(:hover, :focus-visible)::after { width: 2px; }
+.side-divider:is(:active, :focus-visible, .drag)::after { width: 3px; }
 .side-scrim {
   position: absolute;
   z-index: 5;

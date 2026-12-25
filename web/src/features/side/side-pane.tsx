@@ -67,11 +67,13 @@ function PaneDivider({ paneId, title, cellWidth, width, resize }: {
       e.preventDefault();
       grab.current = { x: e.clientX, width };
       e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.classList.add('drag');
     }}
     onPointerMove={e => {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
       resize(grab.current.width + grab.current.x - e.clientX);
-    }} />;
+    }}
+    onLostPointerCapture={e => e.currentTarget.classList.remove('drag')} />;
 }
 
 export function SidePane({ s, paneKey }: { s: SlimSession; paneKey: string }) {
