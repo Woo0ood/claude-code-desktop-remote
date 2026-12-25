@@ -156,7 +156,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
     </Link>;
     return wrap(<>
       {header(title, undefined, undefined, from)}
-      <div className="sidechat-page"><SideChatPane id={id} /></div>
+      <SideChatPane id={id} />
     </>);
   }
   const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = !!s?.running && !asking(live);

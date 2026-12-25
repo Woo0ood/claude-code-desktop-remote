@@ -190,7 +190,7 @@ export function SidePane({ s, paneKey }: { s: SlimSession; paneKey: string }) {
           return <Tabs.Content key={key} value={tabValue(key)} className={tab.kind === 'sidechat' ? 'sc sidechat-tab' : 'sc'}
             forceMount={keepMounted ? true : undefined} hidden={!active}>
             {(active || keepMounted) && (tab.kind === 'controls' ? <Controls s={s} />
-              : tab.kind === 'sidechat' ? <SideChatPane id={tab.id} />
+              : tab.kind === 'sidechat' ? <div className="conversation"><SideChatPane id={tab.id} header /></div>
                 : tab.kind === 'file' ? <FileView id={s.id} path={tab.path} source={tab.source} artifact={tab.artifact} previews={previews} active={active} />
                   : page && <page.Body s={s} arg={tab.arg} />)}
           </Tabs.Content>;

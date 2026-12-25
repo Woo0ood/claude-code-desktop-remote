@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutgoing } from '../../api/outgoing';
 import { useLive, useSessions } from '../../api/sessions';
 import { useTranscript } from '../../api/transcript';
@@ -6,6 +6,8 @@ import { asking } from '../../domain/groups';
 import { pendingView } from '../../domain/pending';
 import { ownSideChatMessages } from '../../domain/side-chat';
 import { useT } from '../../i18n';
+import { keepDock } from '../../ui/dock';
+import { PageHead } from '../../ui/page';
 import { useStop } from '../controls/stop';
 import { ApprovalCard } from '../session/approval-card';
 import { Composer } from '../session/composer';
@@ -19,14 +21,16 @@ import { useQueue } from '../session/queue';
 import { sideChatQuote } from './side-chat';
 import './side-chat-pane.css';
 
-/** A side chat's own conversation: its turns since it was forked off the main chat, and a composer. */
-export function SideChatPane({ id }: { id: string }) {
+/** A side chat's own conversation, built like the session's conversation (header, log, glass composer dock)
+ * but showing only the side chat's turns since it was forked off the main chat. */
+export function SideChatPane({ id, header = false }: { id: string; header?: boolean }) {
   const t = useT(), log = useTranscript(id), lives = useLive();
   const listed = useSessions().data?.sessions.find(s => s.id === id);
   const session = listed ?? log.data?.meta ?? null;
   const live = lives.rows[id] ?? null;
   const [quote, setQuote] = useState<string | null>(() => sideChatQuote.peek(id));
   const [sent, setSent] = useState(0), input = useRef<HTMLTextAreaElement>(null);
+  const dockRef = useCallback((el: HTMLDivElement | null) => keepDock(el), []);
   useEffect(() => { sideChatQuote.clear(id); }, [id]);
   const messages = log.data?.messages ?? [], own = ownSideChatMessages(messages, session?.createdAt);
   const outgoing = useOutgoing(id), queue = useQueue(id);
@@ -43,18 +47,20 @@ export function SideChatPane({ id }: { id: string }) {
     : null;
   // Older pages are still main chat rows until the fork boundary shows up in one of them.
   const hasMore = !!log.data?.hasMore && !own.cut;
-  return <div className="sidechat">
-    <div className="sidechat-log">
-      {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div>
-        : log.isError && !log.data ? <div className="empty" role="alert">{t('sidechat.loadFailed')}</div>
-          : <Replies.Provider value={{ quote: setQuote, done: !running }}>
-            <Log id={id} state={state} jump={sent} messages={own.messages} hasMore={hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} sending={pending.length > 0}>
-              <Pending id={id} entries={pending} />
-            </Log>
-          </Replies.Provider>}
-    </div>
-    <div className="sidechat-dock">
+  const title = session?.title && session.title !== t('new.title') ? session.title : t('sidechat.action');
+  const parent = session?.parentTitle === '(untitled)' ? t('new.title') : session?.parentTitle;
+  const sub = session?.parent ? t('lineage.sideChatOf', { title: parent ?? t('lineage.unknownParent') }) : undefined;
+  return <>
+    {header && <PageHead title={title} sub={sub} showSide={false} />}
+    {log.isPending ? <div className="empty" role="status">{t('log.loading')}</div>
+      : log.isError && !log.data ? <div className="empty" role="alert">{t('sidechat.loadFailed')}</div>
+        : <Replies.Provider value={{ quote: setQuote, done: !running }}>
+          <Log id={id} state={state} jump={sent} messages={own.messages} hasMore={hasMore} loadingOlder={log.loadingOlder} onOlder={() => void log.loadOlder()} sending={pending.length > 0}>
+            <Pending id={id} entries={pending} />
+          </Log>
+        </Replies.Provider>}
+    <div className="dk" ref={dockRef}>
       {card ?? <Composer id={id} session={session} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} onSent={() => setSent(n => n + 1)} inputRef={input} />}
     </div>
-  </div>;
+  </>;
 }
