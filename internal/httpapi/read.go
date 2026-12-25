@@ -166,6 +166,9 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 		build: build, logger: logger, modelCache: newModelsCache(cfg.Home, modelFile), host: platform.Hostname(),
 		seenPath: filepath.Join(cfg.Home, "state", "dot-seen.json"), jobs: make(map[string]cachedJobs),
 	}
+	if cfg.Backend != config.BackendCLI {
+		api.modelCache.labels = api.modelLabels
+	}
 	if err := store.ReadJSON(api.seenPath, &api.seenTurns); err != nil && !errors.Is(err, os.ErrNotExist) {
 		api.logger.Printf("read seen turns: %v", err)
 		api.seenTurns = nil

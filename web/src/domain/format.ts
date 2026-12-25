@@ -29,3 +29,8 @@ export function modelName(id: string | null): string {
   const m = id && MODEL.exec(id);
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] && m[3].length < 3 ? '.' + m[3] : ''}` : id ?? '';
 }
+/** The name Claude Desktop shows for a session model: CC Switch routes can rename it (e.g. to the served model). */
+export function modelLabel(id: string | null, labels: Record<string, string>): string {
+  const base = (id ?? '').replace(/\[[^\]]*\]$/, '').replace(/-20\d{6}$/, '');
+  return (base && labels[base]) || (id ? labels[id] : '') || modelName(id);
+}

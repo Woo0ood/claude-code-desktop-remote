@@ -125,7 +125,7 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 			if err := a.view.ModelsCache().Save(models); err != nil {
 				a.view.logger.Printf("save models cache: %v", err)
 			}
-			flight.models = models
+			flight.models = a.view.ModelsCache().Read()
 		}
 	}
 
@@ -138,7 +138,7 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 
 func (a *ControlsAPI) models(w http.ResponseWriter, r *http.Request) {
 	models, unavailable := a.loadModels(r.Context(), r.URL.Query().Get("refresh") == "1")
-	writeModels(w, models, unavailable)
+	writeModels(w, models, unavailable, a.view.modelLabels())
 }
 
 type controlRequestBody struct {
