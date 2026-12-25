@@ -53,7 +53,7 @@
 .composer-popover[data-state=closed] { animation: popover-out .14s forwards; }
 @keyframes popover-in { from { opacity: 0; transform: scale(.96); } }
 @keyframes popover-out { to { opacity: 0; transform: scale(.98); } }
-.m .composer-popover { width: calc(100dvw - 16px); max-height: min(var(--radix-popover-content-available-height), 55dvh); }
+.m .composer-popover { width: calc(100dvw - 16px - var(--l) - var(--r)); max-height: min(var(--radix-popover-content-available-height), 55dvh); }
 .composer-popover:focus { outline: none; }
 .composer-popover h3 { margin: 0 0 6px; font-size: inherit; font-weight: 650; }
 .composer-popover p { margin: 5px 0; }
