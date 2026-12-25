@@ -281,8 +281,10 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
   :root:not(.keys){--t:max(env(safe-area-inset-top,0px),24px)}
   :root:not(.keys) .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
 }
-/* At the top the short header ends before the first message. Extend the fade only over scrolled text. */
-.conversation:where(:has(> .logwrap > [data-scrolled]))::before{height:calc(var(--t) + 132px);background:linear-gradient(var(--bg) calc(var(--t) + 54px),color-mix(in srgb,var(--bg) 70%,transparent) calc(var(--t) + 92px),transparent calc(var(--t) + 132px));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px));mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px))}
+/* At the top the short header ends before the first message. Extend the fade only over scrolled text.
+   No backdrop blur here: Chrome applies it under the mask and smears the text into a white cloud, while
+   Safari shows only the gradient. The gradient alone fades text the same way in both. */
+.conversation:where(:has(> .logwrap > [data-scrolled]))::before{height:calc(var(--t) + 132px);background:linear-gradient(var(--bg) calc(var(--t) + 54px),color-mix(in srgb,var(--bg) 70%,transparent) calc(var(--t) + 92px),transparent calc(var(--t) + 132px));-webkit-backdrop-filter:none;backdrop-filter:none;-webkit-mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px));mask:linear-gradient(#000 calc(var(--t) + 54px),transparent calc(var(--t) + 132px))}
 /* Wide layout in landscape: the status bar can float as a large pill in the top-right corner without
    being reported through safe-area-inset-right. Keep the header buttons and conversation text clear of
    that corner; the header keeps its normal top position so it does not crowd the conversation. */
