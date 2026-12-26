@@ -73,8 +73,10 @@ type Store struct {
 	tailMu sync.Mutex
 	tails  map[string]*scanEntry
 
-	promptMu sync.Mutex
-	prompts  map[promptKey]promptEntry
+	// sideMu guards the side chat transcript caches: first-prompt titles and whether a side chat has written a turn.
+	sideMu  sync.Mutex
+	prompts map[promptKey]promptEntry
+	turns   map[promptKey]turnsEntry
 }
 
 type recordEntry struct {
@@ -108,7 +110,7 @@ func NewFiltered(appDir, configDir string, hidden func(string) bool) *Store {
 		scratch: filepath.Join(appDir, "scratch"),
 		hidden:  hidden,
 		paths:   make(map[string]pathEntry), stampInfo: make(map[string]fileIdentity), tails: make(map[string]*scanEntry),
-		prompts: make(map[promptKey]promptEntry),
+		prompts: make(map[promptKey]promptEntry), turns: make(map[promptKey]turnsEntry),
 	}
 }
 

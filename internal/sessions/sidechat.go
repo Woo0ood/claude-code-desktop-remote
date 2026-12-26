@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// transcriptChunk is how many bytes a backwards transcript walk reads at a time.
+const transcriptChunk = int64(64 << 10)
+
 type promptKey struct {
 	path  string
 	since int64
@@ -15,6 +18,11 @@ type promptKey struct {
 
 type promptEntry struct {
 	text           string
+	size, modified int64
+}
+
+type turnsEntry struct {
+	has            bool
 	size, modified int64
 }
 
@@ -35,20 +43,95 @@ func (s *Store) FirstPrompt(row Session) string {
 	}
 	key := promptKey{path, row.CreatedAt}
 	size, modified := info.Size(), info.ModTime().UnixNano()
-	s.promptMu.Lock()
+	s.sideMu.Lock()
 	cached, hit := s.prompts[key]
-	s.promptMu.Unlock()
+	s.sideMu.Unlock()
 	if hit && (cached.text != "" || cached.size == size && cached.modified == modified) {
 		return cached.text
 	}
 	text := firstPromptAfter(path, row.CreatedAt)
-	s.promptMu.Lock()
+	s.sideMu.Lock()
 	if s.prompts == nil {
 		s.prompts = make(map[promptKey]promptEntry)
 	}
 	s.prompts[key] = promptEntry{text: text, size: size, modified: modified}
-	s.promptMu.Unlock()
+	s.sideMu.Unlock()
 	return text
+}
+
+// SideChatHasMessages reports whether a side chat has written a turn of its own. A side
+// chat only opened holds nothing but the parent history its fork copied, whose rows all
+// predate the child's creation. The answer is cached by file size and mtime because the
+// session lists ask for every side chat on each refresh; once true it stays true, since
+// later rows are only ever appended.
+func (s *Store) SideChatHasMessages(row Session) bool {
+	if row.CreatedAt <= 0 {
+		return true
+	}
+	path, ok := s.TranscriptPath(row)
+	if !ok {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	key := promptKey{path, row.CreatedAt}
+	size, modified := info.Size(), info.ModTime().UnixNano()
+	s.sideMu.Lock()
+	cached, hit := s.turns[key]
+	s.sideMu.Unlock()
+	if hit && (cached.has || cached.size == size && cached.modified == modified) {
+		return cached.has
+	}
+	has := transcriptTurnsAfter(path, row.CreatedAt)
+	s.sideMu.Lock()
+	if s.turns == nil {
+		s.turns = make(map[promptKey]turnsEntry)
+	}
+	s.turns[key] = turnsEntry{has: has, size: size, modified: modified}
+	s.sideMu.Unlock()
+	return has
+}
+
+// walkLinesBackward calls visit with the transcript's lines from the last one to the first until
+// visit returns false. It reads fixed-size chunks from the end and carries the part of a line cut
+// by a chunk boundary, so memory holds about one chunk plus one line however large the file is.
+func walkLinesBackward(f *os.File, size int64, visit func(line []byte) bool) {
+	var pending []byte // the right-hand part of a line whose head is in a chunk still to be read
+	for end := size; end > 0; {
+		start := max(0, end-transcriptChunk)
+		buf := make([]byte, end-start)
+		if _, err := f.ReadAt(buf, start); err != nil {
+			return
+		}
+		end = start
+		for len(buf) > 0 {
+			nl := bytes.LastIndexByte(buf, '\n')
+			if nl < 0 {
+				break // a line longer than a chunk: keep reading it from the left
+			}
+			line := buf[nl+1:]
+			buf = buf[:nl]
+			if pending != nil {
+				full := make([]byte, 0, len(line)+len(pending))
+				line = append(append(full, line...), pending...)
+				pending = nil
+			} else if len(line) == 0 {
+				continue // the newline that ends the previous line
+			}
+			if !visit(line) {
+				return
+			}
+		}
+		if len(buf) > 0 {
+			next := make([]byte, 0, len(buf)+len(pending))
+			pending = append(append(next, buf...), pending...)
+		}
+	}
+	if pending != nil {
+		visit(pending)
+	}
 }
 
 // firstPromptAfter walks the transcript backwards from its end and returns the earliest user prompt
@@ -63,67 +146,32 @@ func firstPromptAfter(path string, sinceMs int64) string {
 	if err != nil || info.Size() == 0 {
 		return ""
 	}
-	size := info.Size()
 	found := ""
-	for window := int64(64 << 10); ; window *= 4 {
-		start := max(0, size-window)
-		buf := make([]byte, size-start)
-		if _, err := f.ReadAt(buf, start); err != nil {
-			return found
+	walkLinesBackward(f, info.Size(), func(line []byte) bool {
+		if len(line) == 0 || line[0] != '{' {
+			return true
 		}
-		if start > 0 {
-			nl := bytes.IndexByte(buf, '\n')
-			if nl < 0 {
-				if window >= size {
-					return found
-				}
-				continue
-			}
-			buf = buf[nl+1:]
+		var row struct {
+			Type, Timestamp string
 		}
-		lines := bytes.Split(buf, []byte{'\n'})
-		for i := len(lines) - 1; i >= 0; i-- {
-			if len(lines[i]) == 0 || lines[i][0] != '{' {
-				continue
-			}
-			var row struct {
-				Type, Timestamp string
-			}
-			if json.Unmarshal(lines[i], &row) != nil || row.Timestamp == "" {
-				continue // a row still being written or a cut fragment
-			}
-			at, err := time.Parse(time.RFC3339Nano, row.Timestamp)
-			if err != nil {
-				continue
-			}
-			if at.UnixMilli() < sinceMs {
-				return found
-			}
-			if row.Type != "user" {
-				continue
-			}
-			if text := strings.TrimSpace(TranscriptSpokenText(lines[i])); text != "" {
+		if json.Unmarshal(line, &row) != nil || row.Timestamp == "" {
+			return true // a row still being written or a cut fragment
+		}
+		at, err := time.Parse(time.RFC3339Nano, row.Timestamp)
+		if err != nil {
+			return true
+		}
+		if at.UnixMilli() < sinceMs {
+			return false
+		}
+		if row.Type == "user" {
+			if text := strings.TrimSpace(TranscriptSpokenText(line)); text != "" {
 				found = text
 			}
 		}
-		if start == 0 || window >= size {
-			return found
-		}
-	}
-}
-
-// SideChatHasMessages reports whether a side chat has written a turn of its own. A side
-// chat only opened holds nothing but the parent history its fork copied, whose rows all
-// predate the child's creation.
-func (s *Store) SideChatHasMessages(row Session) bool {
-	if row.CreatedAt <= 0 {
 		return true
-	}
-	path, ok := s.TranscriptPath(row)
-	if !ok {
-		return false
-	}
-	return transcriptTurnsAfter(path, row.CreatedAt)
+	})
+	return found
 }
 
 // transcriptTurnsAfter reads the transcript's end until it finds the last user or assistant
@@ -138,45 +186,26 @@ func transcriptTurnsAfter(path string, sinceMs int64) bool {
 	if err != nil || info.Size() == 0 {
 		return false
 	}
-	size := info.Size()
-	for window := int64(32 << 10); ; window *= 4 {
-		start := max(0, size-window)
-		buf := make([]byte, size-start)
-		if _, err := f.ReadAt(buf, start); err != nil {
-			return false
+	has := false
+	walkLinesBackward(f, info.Size(), func(line []byte) bool {
+		if len(line) == 0 || line[0] != '{' {
+			return true
 		}
-		if start > 0 {
-			nl := bytes.IndexByte(buf, '\n')
-			if nl < 0 {
-				if window >= size {
-					return false
-				}
-				continue
-			}
-			buf = buf[nl+1:]
+		var row struct {
+			Type, Timestamp string
 		}
-		lines := bytes.Split(buf, []byte{'\n'})
-		for i := len(lines) - 1; i >= 0; i-- {
-			if len(lines[i]) == 0 || lines[i][0] != '{' {
-				continue
-			}
-			var row struct {
-				Type, Timestamp string
-			}
-			if json.Unmarshal(lines[i], &row) != nil {
-				continue // a row still being written or a cut fragment
-			}
-			if row.Type != "user" && row.Type != "assistant" {
-				continue
-			}
-			at, err := time.Parse(time.RFC3339Nano, row.Timestamp)
-			if err != nil {
-				continue
-			}
-			return at.UnixMilli() >= sinceMs
+		if json.Unmarshal(line, &row) != nil {
+			return true // a row still being written or a cut fragment
 		}
-		if start == 0 || window >= size {
-			return false
+		if row.Type != "user" && row.Type != "assistant" {
+			return true
 		}
-	}
+		at, err := time.Parse(time.RFC3339Nano, row.Timestamp)
+		if err != nil {
+			return true
+		}
+		has = at.UnixMilli() >= sinceMs
+		return false
+	})
+	return has
 }
