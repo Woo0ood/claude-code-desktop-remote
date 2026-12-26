@@ -1,10 +1,10 @@
-import type { ComponentType, ReactNode } from 'react';
+import { useContext, type ComponentType, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { extrasQuery } from '../api/extras';
 import { useMatch, useSearchParams } from 'react-router';
 import type { SlimSession } from '../api/types';
 import { useSide } from '../domain/side-store';
-import { useT, type Key } from '../i18n';
+import { CLIBackend, useT, type Key } from '../i18n';
 import { useGo } from '../ui/go';
 import { Icon, type IconName } from '../ui/icon';
 import { MenuItem, MenuLine } from '../ui/menu';
@@ -16,17 +16,21 @@ import { PrPane } from './pr/pr-pane';
 import { TasksPane, useTasks } from './tasks/tasks';
 import { SideLink, tabHref, useSideOpen } from './side/open';
 import { usePaneKey } from './side/pane-key';
+import { useSideChats } from './side-chat/side-chat';
+import { SideChatsPane } from './side-chat/side-chats-pane';
 
 /**
  * Pages about one session. The controls and the session menu use PANES to list them.
  * They open as cell tabs on desktop and use /s/<id>/<pane> sheets on phones.
  * - `show` hides an entry by what the session already says.
+ * - `desktop` marks a page only Claude Desktop sessions have: hidden when CCDR drives the Claude Code CLI.
  * - `Available` wraps the entry and renders it only once its own reading says there is something to show.
  * - `Hint` is a short live line under the title (e.g. how many are running).
  * - `Rows` replaces the entry's one row in the controls with rows of its own (it gets the usual row as children).
+ * - `compact` opens the pane as a small sheet on a phone, like the controls, rather than a full page.
  */
 export type Pane = {
-  id: string; icon: IconName; title: Key; hint?: Key; show?: (s: SlimSession) => boolean; wide?: boolean;
+  id: string; icon: IconName; title: Key; hint?: Key; show?: (s: SlimSession) => boolean; wide?: boolean; compact?: boolean; desktop?: boolean;
   Available?: ComponentType<{ s: SlimSession; children: ReactNode }>; Hint?: ComponentType<{ s: SlimSession }>; Body: ComponentType<{ s: SlimSession; arg?: string }>;
   Rows?: ComponentType<{ s: SlimSession; children: ReactNode }>;
 };
@@ -47,15 +51,21 @@ function TasksHint({ s }: { s: SlimSession }) {
   const t = useT(), n = useTasks(s.id, true).data?.tasks?.length ?? 0;
   return n ? <>{t('tasks.count', { n })}</> : null;
 }
+function SideChatsHint({ s }: { s: SlimSession }) {
+  const n = useSideChats(s.id).length;
+  return n ? <>{n}</> : null;
+}
 
 export const PANES: Pane[] = [
   { id: 'tasks', icon: 'jobs', title: 'tasks.title', Available: TasksAvailable, Hint: TasksHint, wide: false, Body: TasksPane },
+  // Always offered on Claude Desktop: the list page is where a side chat is started. A side chat cannot start one.
+  { id: 'sidechats', icon: 'chat', title: 'sidechat.title', Hint: SideChatsHint, compact: true, desktop: true, show: s => !s.sideChat, Body: SideChatsPane },
   { id: 'pr', icon: 'share', title: 'pr.title', Available: PrAvailable, Rows: PrRows, Body: PrPane },
   { id: 'changes', icon: 'file', title: 'chg.title', Available: ChangesAvailable, Body: ChangesPane },
   { id: 'files', icon: 'dir', title: 'files.title', wide: false, Body: Files },
 ];
 
-const shown = (s: SlimSession) => PANES.filter(p => !p.show || p.show(s));
+const shown = (s: SlimSession, cli: boolean) => PANES.filter(p => !(cli && p.desktop) && (!p.show || p.show(s)));
 
 function Entry({ p, s, children }: { p: Pane; s: SlimSession; children: ReactNode }) {
   return p.Available ? <p.Available s={s}>{children}</p.Available> : children;
@@ -69,7 +79,7 @@ const useOverSheet = () => !!useMatch('/s/:id/:pane');
 
 /** Rows in the session's controls, one per pane. */
 export function PaneLinks({ s }: { s: SlimSession }) {
-  const t = useT(), list = shown(s), replace = useOverSheet();
+  const t = useT(), cli = useContext(CLIBackend), list = shown(s, cli), replace = useOverSheet();
   return list.length ? <div className="gl pane-links">{list.map(p => {
     const row = <SideLink id={s.id} tab={{ kind: 'pane', id: p.id }} replace={replace} className="ln"><Icon name={p.icon} /><span className="grow">{t(p.title)}<Sub p={p} s={s} t={t} /></span><Icon name="cv" small /></SideLink>;
     return p.Rows ? <p.Rows key={p.id} s={s}>{row}</p.Rows> : <Entry key={p.id} p={p} s={s}>{row}</Entry>;
@@ -77,7 +87,7 @@ export function PaneLinks({ s }: { s: SlimSession }) {
 }
 /** Items in the session's menu on a desktop, one per pane, then a line. */
 export function PaneItems({ s }: { s: SlimSession }) {
-  const t = useT(), go = useGo(), list = shown(s), open = useSideOpen();
+  const t = useT(), go = useGo(), cli = useContext(CLIBackend), list = shown(s, cli), open = useSideOpen();
   const active = useSide(usePaneKey(s.id), s.id).active;
   return <>{list.map(p => {
     const tab = { kind: 'pane', id: p.id } as const;
@@ -87,8 +97,8 @@ export function PaneItems({ s }: { s: SlimSession }) {
 }
 /** The pane that the address asks for, over the session. */
 export function PaneSheet({ s }: { s: SlimSession }) {
-  const t = useT(), go = useGo(), m = useMatch('/s/:id/:pane'), [params] = useSearchParams();
-  const p = PANES.find(x => x.id === m?.params.pane);
+  const t = useT(), go = useGo(), cli = useContext(CLIBackend), m = useMatch('/s/:id/:pane'), [params] = useSearchParams();
+  const p = PANES.find(x => x.id === m?.params.pane && !(cli && x.desktop));
   const arg = p?.id === 'pr' ? params.get('pr') || undefined : undefined;
-  return <Sheet open={!!p} full wide={p?.wide ?? true} title={p ? t(p.title) : ''} onClose={() => go.back(`/s/${encodeURIComponent(s.id)}`)}>{p && <p.Body s={s} arg={arg} />}</Sheet>;
+  return <Sheet open={!!p} full={!p?.compact} wide={p?.wide ?? true} title={p ? t(p.title) : ''} onClose={() => go.back(`/s/${encodeURIComponent(s.id)}`)}>{p && <p.Body s={s} arg={arg} />}</Sheet>;
 }

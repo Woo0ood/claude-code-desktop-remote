@@ -211,7 +211,7 @@ export function Log({ id, messages, hasMore, loadingOlder, onOlder, hide, jump =
         onWheel={onWheel} onKeyDown={onKeyDown} onPointerDown={onPointerDown}
         onTouchStart={trackTouch} onTouchMove={trackTouch} onTouchEnd={trackTouch} onTouchCancel={() => { finger.current = null; }}
         style={{ overflowAnchor: 'none' }} tabIndex={0}>
-        <div className="log" ref={inner}>
+        <div className="log" ref={inner} data-session={id}>
           {loadingOlder && <div className="nt" role="status">{t('log.older')}</div>}
           {messages.length ? <Blocks id={id} messages={messages} hide={hide} state={state} onWidgetPrompt={onWidgetPrompt} /> : !sending && <div className="empty">{t('log.empty')}</div>}
           {children}

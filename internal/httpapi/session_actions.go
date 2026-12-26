@@ -110,6 +110,9 @@ func (a *SessionActionsAPI) rename(w http.ResponseWriter, r *http.Request) {
 			if !found {
 				err = a.desktop.Rename(ctx, body.ID, title)
 				if !errors.Is(err, desktop.ErrIdleTimeout) {
+					if err == nil {
+						a.waitTitleRecord(ctx, body.ID, title)
+					}
 					return fields, err
 				}
 				entry, err = a.queue.enqueue(body.ID, title, row.Title, time.Now())
@@ -126,6 +129,37 @@ func (a *SessionActionsAPI) rename(w http.ResponseWriter, r *http.Request) {
 			return fields, desktop.ErrUserActive
 		})
 	}
+}
+
+// waitTitleRecord refreshes the session store until the record carries title, for up to about two seconds.
+// Claude answers a rename and saves the record a moment later, so a read right after the answer still
+// shows the old name.
+func (a *SessionActionsAPI) waitTitleRecord(ctx context.Context, id, title string) {
+	api := a.jobs.api
+	if api == nil || api.sessions == nil {
+		return
+	}
+	for attempt := range 15 {
+		if attempt > 0 {
+			timer := time.NewTimer(150 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+		rows, err := api.sessions.List(ctx, true)
+		if err != nil {
+			return
+		}
+		for _, row := range rows {
+			if row.ID == id && strings.TrimSpace(row.Title) == title {
+				return
+			}
+		}
+	}
+	api.sessions.InvalidateList()
 }
 
 // Run drains queued renames every 45 seconds while the server is running.

@@ -37,6 +37,7 @@ type sessionActionState struct {
 	Found, Running, Turn bool
 	Title, Missing       string
 	Archived             *bool
+	SideChat             bool
 }
 
 func (a *SessionActions) sessionState(ctx context.Context, id string, list bool) (sessionActionState, error) {
@@ -427,6 +428,11 @@ func (a *SessionActions) ReplayRename(ctx context.Context, id, title string, exp
 		}
 		return r.hostScript(ctx, "", "ccdr_rename", nil, id, title, before.Title)
 	}
+	// A side chat is no row of the sidebar, so the rename menu cannot reach it. Claude keeps its name on the
+	// session record; updateSession writes it there the way the desktop's own rename does.
+	if state, err := a.sessionState(ctx, id, false); err == nil && state.Found && state.SideChat {
+		return a.renameSideChat(ctx, id, title, state.Title, expectedTitle, beforeCommit)
+	}
 	return a.ui.Run(ctx, func(ctx context.Context) error {
 		w := WindowFromContext(ctx)
 		before, err := w.sessionSidebar(ctx, id)
@@ -497,6 +503,40 @@ func (a *SessionActions) ReplayRename(ctx context.Context, id, title string, exp
 		}
 		return errors.New("NO_RENAME_INPUT")
 	})
+}
+
+// renameSideChat writes a side chat's name through the session record, then reads it back. It does not
+// wait for the window to be idle: the call is the API rename, not the sidebar's rename box.
+func (a *SessionActions) renameSideChat(ctx context.Context, id, title, current string, expectedTitle *string, beforeCommit func() error) error {
+	switch {
+	case titleKey(current) == titleKey(title):
+		return nil
+	case expectedTitle != nil && titleKey(current) != titleKey(*expectedTitle):
+		return ErrWindowChanged
+	}
+	if beforeCommit != nil {
+		if err := beforeCommit(); err != nil {
+			return err
+		}
+	}
+	var updated bool
+	if err := a.writer.Write(ctx, "set_session_title", &updated, id, title); err != nil {
+		return err
+	}
+	if !updated {
+		return errors.New("RENAME_UNAVAILABLE")
+	}
+	for attempt := range 5 {
+		if attempt > 0 {
+			if err := waitAction(ctx, 300*time.Millisecond); err != nil {
+				return err
+			}
+		}
+		if after, err := a.sessionState(ctx, id, false); err == nil && after.Found && titleKey(after.Title) == titleKey(title) {
+			return nil
+		}
+	}
+	return errVerifyFailed
 }
 
 func (a *SessionActions) commitRename(ctx context.Context, w *Window, id, previous, title string) error {

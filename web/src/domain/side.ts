@@ -3,6 +3,7 @@ import { MIN_W } from './split';
 export type Tab =
   | { kind: 'controls' }
   | { kind: 'pane'; id: string; arg?: string; prTitle?: string }
+  | { kind: 'sidechat'; id: string }
   | { kind: 'file'; path: string; source: 'work' | 'sent'; artifact?: true };
 
 export type Side = {
@@ -22,6 +23,7 @@ export function tabKey(t: Tab): string {
   switch (t.kind) {
     case 'controls': return 'controls';
     case 'pane': return t.arg === undefined ? `pane:${t.id}` : `pane:${t.id}:${t.arg}`;
+    case 'sidechat': return `sidechat:${t.id}`;
     case 'file': return `file:${t.source}:${t.path}`;
   }
 }
@@ -106,6 +108,7 @@ function isTab(v: unknown): v is Tab {
     case 'controls': return true;
     case 'pane': return text(v.id) && (v.arg === undefined || text(v.arg))
       && (v.prTitle === undefined || (v.id === 'pr' && text(v.arg) && text(v.prTitle)));
+    case 'sidechat': return text(v.id);
     case 'file': return text(v.path) && (v.source === 'work' || v.source === 'sent')
       && (v.artifact === undefined || (v.source === 'work' && v.artifact === true));
     default: return false;

@@ -31,6 +31,7 @@ return {
   rewindV2: typeof sessions?.rewindV2 === 'function',
   undoRewind: typeof sessions?.undoRewind === 'function',
   forkSession: typeof sessions?.forkSession === 'function',
+  startBtwChild: typeof sessions?.startBtwChild === 'function',
   getTaskOutput: typeof sessions?.getTaskOutput === 'function',
   stopTask: typeof sessions?.stopTask === 'function',
   getAllScheduledTasks: schedules.some(api => typeof api?.getAllScheduledTasks === 'function'),

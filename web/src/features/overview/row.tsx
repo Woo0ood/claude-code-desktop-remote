@@ -45,7 +45,7 @@ function Actions({ s, onDone }: { s: Row; onDone: () => void }) {
 }
 export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, onPulled, canIgnore, inProject, depth, parentTitle, fold, children }: { s: Row; current: boolean; openElsewhere?: boolean; onSplit?: (id: string) => void; pulled?: boolean; onPulled?: () => void; canIgnore?: boolean; inProject?: boolean; depth: number; parentTitle?: string; fold?: ForkFold; children?: ReactNode }) => {
   const t = useT(), needs = needsYou(s, s.live), running = s.running && !needs;
-  const parent = s.parent && !depth ? t('lineage.from', { title: parentTitle === '(untitled)' ? t('new.title') : parentTitle ?? t('lineage.unknownParent') }) : null;
+  const parent = s.parent && !depth ? t(s.sideChat ? 'lineage.sideChatOf' : 'lineage.from', { title: parentTitle === '(untitled)' ? t('new.title') : parentTitle ?? t('lineage.unknownParent') }) : null;
   const active = running || needs || s.live?.onComputer;
   return (
     <li className="ri" data-id={s.id} data-swipe={needs && !canIgnore ? undefined : s.id} data-noleft={needs ? '' : undefined} data-ignore={canIgnore ? '' : undefined}
@@ -61,7 +61,7 @@ export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, on
             onSplit(s.id);
           } : forward}
           aria-current={current ? 'page' : undefined}>
-          {depth > 0 && <span className="fork-glyph"><Icon name="fork" small /></span>}
+          {depth > 0 && <span className="fork-glyph"><Icon name={s.sideChat ? 'chat' : 'fork'} small /></span>}
           <span className="m1"><span className="tl"><b className="one">{s.title}</b>{fold && <FoldSwitch fold={fold} />}</span>
             <span className={s.live?.approval ? 'l wrap' : 'l one'}>{parent && !active ? parent : <Now s={s} here={inProject} />}</span>
             {parent && active && <span className="l one">{parent}</span>}

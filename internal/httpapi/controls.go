@@ -50,13 +50,14 @@ func NewControlsAPI(view *ReadAPI, jobs *Jobs, catalog modelIDReader, reader Des
 // Routes returns the model catalog and session control handlers.
 func (a *ControlsAPI) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET /api/models":       a.models,
-		"POST /api/model":       a.model,
-		"POST /api/effort":      a.effort,
-		"GET /api/fast":         a.fastStatus,
-		"POST /api/fast":        a.setFast,
-		"GET /api/ext/commands": a.commands,
-		"POST /api/ext/mode":    a.mode,
+		"GET /api/models":        a.models,
+		"POST /api/model":        a.model,
+		"POST /api/effort":       a.effort,
+		"GET /api/fast":          a.fastStatus,
+		"POST /api/fast":         a.setFast,
+		"GET /api/ext/commands":  a.commands,
+		"POST /api/ext/mode":     a.mode,
+		"POST /api/ext/sidechat": a.startSideChat,
 	}
 }
 
@@ -140,12 +141,13 @@ func (a *ControlsAPI) models(w http.ResponseWriter, r *http.Request) {
 }
 
 type controlRequestBody struct {
-	ID      string `json:"id"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-	Fast    *bool  `json:"fast"`
-	Mode    string `json:"mode"`
-	Confirm string `json:"confirm"`
+	ID       string `json:"id"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Fast     *bool  `json:"fast"`
+	Mode     string `json:"mode"`
+	Confirm  string `json:"confirm"`
+	OpenedBy string `json:"openedBy"`
 }
 
 func validControlID(id string) bool {

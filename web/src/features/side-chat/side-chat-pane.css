@@ -1,0 +1,8 @@
+/* A side chat's own conversation reuses the session page's conversation layout: same header (.hd), log
+   spacing (.logwrap/.log) and glass composer dock (.dk). side.css pads .side-pane .sc for the card panes;
+   the conversation clears that on both the tab itself and the log's scroll box so its margins match the
+   main conversation. */
+.side-pane .sc.sidechat-tab { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.side-pane .sc.sidechat-tab[hidden] { display: none; }
+.sidechat-tab > .conversation { flex: 1; min-height: 0; }
+.side-pane .sidechat-tab .logwrap > .sc { padding: 0; }
