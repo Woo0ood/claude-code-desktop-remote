@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { iPhone } from '../../domain/install';
-import { useT } from '../../i18n';
+import { CLIBackend, useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { useWide } from '../../ui/wide';
 import { useStartSideChat } from '../side-chat/side-chat';
@@ -41,6 +41,7 @@ export function SelectionActions({ session, onQuote }: {
   session: string; onQuote: (text: string) => void;
 }) {
   const t = useT(), wide = useWide(), startSideChat = useStartSideChat(session);
+  const cli = useContext(CLIBackend);   // side chats are a Claude Desktop feature; the CLI has none to start
   const touch = iPhone() || matchMedia('(pointer: coarse)').matches;
   const bar = !wide;   // the phone bar rides above the composer
   const [pick, setPick] = useState<Pick | null>(null), pickRef = useRef<Pick | null>(null);
@@ -113,7 +114,7 @@ export function SelectionActions({ session, onQuote }: {
   };
   const buttons = <>
     <button type="button" disabled={busy} onClick={quote}><Icon name="reply" small />{t('quote.selection')}</button>
-    <button type="button" disabled={busy} onClick={() => void sideChat()}><Icon name="chat" small />{t('sidechat.action')}</button>
+    {!cli && <button type="button" disabled={busy} onClick={() => void sideChat()}><Icon name="chat" small />{t('sidechat.action')}</button>}
   </>;
   if (!bar) {
     const below = pick.bottom + 20, above = pick.top - 48;

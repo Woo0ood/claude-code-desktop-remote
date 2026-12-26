@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { asFailure } from '../../api/errors';
 import { call } from '../../api/http';
@@ -12,6 +12,7 @@ import { openTab, type Tab } from '../../domain/side';
 import { side } from '../../domain/side-store';
 import { discardNew, protectNewTaskDraft } from '../../domain/split-drafts';
 import { isSplit, split } from '../../domain/split-store';
+import { CLIBackend } from '../../i18n';
 import { useWide } from '../../ui/wide';
 import { PANES } from '../panes';
 import { acknowledgeStartedCell, wasStartedInCell } from './commands';
@@ -142,19 +143,19 @@ function pruneLayout(layout: SavedLayout, presence: Map<string, Presence>): Save
   return { ...next, activeSessions };
 }
 
-function legacyTab(pane: string | undefined, params: URLSearchParams): Tab | null {
+function legacyTab(pane: string | undefined, params: URLSearchParams, cli: boolean): Tab | null {
   const file = params.get('file');
   if (file) return params.get('sent') === '1' ? { kind: 'file', path: file, source: 'sent' }
     : { kind: 'file', path: file, source: 'work', artifact: params.get('artifact') === '1' ? true : undefined };
   if (pane === 'controls') return { kind: 'controls' };
-  if (pane && PANES.some(candidate => candidate.id === pane)) {
+  if (pane && PANES.some(candidate => candidate.id === pane && !(cli && candidate.desktop))) {
     return { kind: 'pane', id: pane, arg: pane === 'pr' ? params.get('pr') || undefined : undefined };
   }
   return null;
 }
 
 export function useSplitRoute(urlId: string | null): void {
-  const wide = useWide();
+  const wide = useWide(), cli = useContext(CLIBackend);
   const layout = split(s => s.layout), discard = discardNew(s => s.request);
   const { pane } = useParams();
   const presence = usePresence(layout, wide);
@@ -189,7 +190,7 @@ export function useSplitRoute(urlId: string | null): void {
     const id = current?.kind === 'session' ? current.id : null;
     if (current?.kind === 'session' && id === urlId) acknowledgeStartedCell(current);
     const params = new URLSearchParams(search);
-    const legacy = urlId === null ? null : legacyTab(pane, params);
+    const legacy = urlId === null ? null : legacyTab(pane, params, cli);
     // A full grid of new-task drafts can defer placement until the user answers.
     if (legacy && urlId !== id && discardNew.getState().request?.sessionId === urlId) return;
     const migrate = legacy !== null && current?.kind === 'session' && id === urlId;
@@ -213,5 +214,5 @@ export function useSplitRoute(urlId: string | null): void {
     if (pending.current.at(-1) === target) return;
     pending.current.push(target);
     void navigate(target, { replace: true });
-  }, [action, discard, hash, key, layout, navigate, pane, pathname, presence, search, state, urlId, wide]);
+  }, [action, cli, discard, hash, key, layout, navigate, pane, pathname, presence, search, state, urlId, wide]);
 }
