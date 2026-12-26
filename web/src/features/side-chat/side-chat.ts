@@ -9,7 +9,8 @@ import { toast } from '../../ui/toast';
 import { useWide } from '../../ui/wide';
 import { useSideOpen } from '../side/open';
 
-/** Text a new side chat starts with: the main chat's selection, shown above its composer. */
+/** Text a new side chat starts with: the main chat's selection, shown above its composer. SideChatPane is its
+ * only reader and clears it once mounted — it mounts after the page's Session does, so Session must not touch it. */
 const pendingQuotes = new Map<string, string>();
 export const sideChatQuote = {
   set(id: string, text: string): void { pendingQuotes.set(id, text); },

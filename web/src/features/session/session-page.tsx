@@ -43,7 +43,6 @@ import { Composer } from './composer';
 import { FileSheet } from './file-sheet';
 import { Log } from './log';
 import { SelectionActions } from './selection-actions';
-import { sideChatQuote } from '../side-chat/side-chat';
 import { SideChatPane } from '../side-chat/side-chat-pane';
 import { RenameSideChat } from '../side-chat/rename';
 import { FileLinkSessionContext } from './markdown';
@@ -102,8 +101,7 @@ function permission(meta: SlimSession | null, mode: SlimSession['permissionMode'
 function Session({ id, deck, head, tools, aside, single, mainRef, headStart, headEnd, titleId, showSide }: SessionProps & HeaderSlots & { single?: boolean; mainRef?: Ref<HTMLElement> }) {
   const cli = useContext(CLIBackend), cell = useCell(), focused = cell?.focused ?? true;
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
-  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(() => sideChatQuote.peek(id)), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
-  useEffect(() => { sideChatQuote.clear(id); }, [id]);
+  const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
   const messages = log.data?.messages ?? NONE, outgoing = useOutgoing(id), going = outgoing.length, [answered, setAnswered] = useState('');
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const lastUserAt = useMemo(() => messages.reduce((at, message) => {
