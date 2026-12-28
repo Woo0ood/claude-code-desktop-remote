@@ -27,6 +27,8 @@ export interface Outbox {
   /** A message already given to Claude some other way (a new session's first prompt): shown until the conversation has it. */
   addDelivered(sid: string, text: string, atts?: string[]): void;
   retry(cmid: string, manual?: boolean): void; remove(cmid: string): void; wake(): void;
+  /** The computer took a queued message back: it never reaches the conversation, so the local copy goes at once. */
+  cancelled(pcId: string): void;
   onResult(r: SendResult): void; seen(sid: string, messages: Message[]): void;
   list(sid?: string): OutItem[]; subscribe(fn: () => void): () => void; dispose(): void;
 }
@@ -263,6 +265,13 @@ export function createOutbox(d: Deps): Outbox {
       save();
     },
     remove(cmid) { drop(cmid); void flush(); },
+    cancelled(pcId) {
+      load();
+      // The computer's outbox entry is "ob_" and the job that sent it: a taken-back message never shows in
+      // the conversation, so waiting for it to (or for the delivered keep time) would leave a ghost bubble.
+      const i = items.find(x => x.jobId && `ob_${x.jobId}` === pcId);
+      if (i) drop(i.cmid);
+    },
     wake() {
       load(); let n = 0;
       // Accepted, but the connection was gone since: its result may have been missed, or the server that took it ended.
