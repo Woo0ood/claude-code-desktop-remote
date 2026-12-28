@@ -80,6 +80,18 @@ test('permanent refusal waits for manual retry and keeps the same message bubble
   assert.deepEqual(outbox.list(), []);
 });
 
+test('a queued message the computer takes back leaves the phone as soon as it is cancelled', async t => {
+  const outbox = fixture(t, async () => ({ jobId: 'job-1' }), async () => ({ known: true, running: true }));
+  const item = outbox.add('session', '/compact');
+  await setImmediate();
+  outbox.onResult({ jobId: 'job-1', cmid: item.cmid, ok: true, held: true });
+  assert.equal(outbox.list()[0].held, true);
+  outbox.cancelled('ob_other-job');
+  assert.equal(outbox.list().length, 1);
+  outbox.cancelled('ob_job-1');
+  assert.deepEqual(outbox.list(), []);
+});
+
 test('a legacy BAD_CWD item retries only on request and reuses the failed job ID after a lost reply', async t => {
   const posts = [];
   const saved = { cmid: 'legacy', sid: 'session', text: 'try this', at: Date.now(), tries: 1, state: 'waiting', next: 0, error: 'BAD_CWD' };

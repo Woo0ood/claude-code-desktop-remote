@@ -535,6 +535,9 @@ func (a *SendAPI) cancelQueued(ctx context.Context, e outboxEntry, fields map[st
 			e.Result = resultFor(e, "CANCELLED")
 		}
 		fields["cancelled"] = true
+		if a.read != nil && strings.TrimSpace(e.Text) == "/compact" {
+			a.read.noteCompactTookBack(e.Session, time.Now().UnixMilli())
+		}
 	}
 	if err := a.save(e); err != nil {
 		return err

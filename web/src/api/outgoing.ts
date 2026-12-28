@@ -18,6 +18,8 @@ export const outbox = createOutbox({
   lock: tabLock('ccdr.outbox'),
 });
 onEvent('sendresult', r => outbox.onResult(r));
+// A queued message taken back on the computer (from this device or another) never shows in the conversation.
+onEvent('outbox', e => { for (const c of ((e as { cancelled?: { id: string }[] } | null)?.cancelled ?? [])) outbox.cancelled(c.id); });
 streamState.subscribe((s, p) => { if (s.status === 'open' && p.status !== 'open') outbox.wake(); });
 window.addEventListener('online', () => outbox.wake());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') outbox.wake(); });

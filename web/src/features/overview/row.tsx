@@ -16,6 +16,7 @@ import { dragSession } from '../split/drag';
 
 function Now({ s, here }: { s: Row; here?: boolean }) {
   const t = useT(), l = s.live;
+  if (l?.phase === 'compacting') return <>{t('live.compacting')}{l.startedAt ? <> · <Elapsed since={l.startedAt} /></> : null}</>;
   if (s.running && !asking(l)) return <>{l?.step ? <>{toolName(l.step.tool, t, true)} <span className="mono">{l.step.meta}</span></> : t('live.thinking')}{l?.startedAt ? <> · <Elapsed since={l.startedAt} /></> : null}</>;
   if (l?.approval?.kind === 'access') return <>{t('approve.access')} {l.approval.text}</>;
   if (l?.approval?.kind === 'plan') return <>{t('approve.plan')}</>;

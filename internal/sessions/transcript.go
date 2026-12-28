@@ -20,7 +20,10 @@ type Transcript struct {
 	HasMore   bool      `json:"hasMore"`
 	Truncated *bool     `json:"truncated,omitempty"`
 	Messages  []Message `json:"messages"`
-	Error     string    `json:"error,omitempty"`
+	// Compacting is when a manual /compact was taken, in Unix milliseconds, while Claude
+	// is still compacting: the command row and summary reach the transcript together when it ends.
+	Compacting *int64 `json:"compacting,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 type positionedMessage struct {
@@ -53,9 +56,33 @@ func (q *queuePositions) Pop() any {
 }
 
 type messageWindow struct {
-	start    int64
-	messages []positionedMessage
-	queued   []queuedMessage
+	start      int64
+	messages   []positionedMessage
+	queued     []queuedMessage
+	compacting int64
+}
+
+// trackCompacting follows a manual /compact from the transcript alone. A /compact typed during a
+// running turn only waits in the queue until the turn ends, so the compaction starts when a dequeue
+// takes the command off the queue (startCompacting). It ends when the next message row lands: Claude
+// writes the command row, summary and output together when the compaction ends, so rows arriving in
+// between (queue operations, titles, routing) leave it in flight.
+func trackCompacting(w *messageWindow, row TranscriptRow) {
+	switch row.Type {
+	case "user", "assistant", "system", "attachment":
+		w.compacting = 0
+	}
+}
+
+// startCompacting marks the queue handing a /compact to Claude as the start of the compaction. A
+// queued /compact that is removed before it runs is never dequeued and never starts one.
+func startCompacting(w *messageWindow, raw, timestamp string) {
+	if strings.TrimSpace(raw) != "/compact" {
+		return
+	}
+	if at, err := time.Parse(time.RFC3339Nano, timestamp); err == nil {
+		w.compacting = at.UnixMilli()
+	}
 }
 
 func (s *Store) Transcript(row Session, limit int, before *int64) Transcript {
@@ -124,9 +151,13 @@ func (s *Store) TranscriptContext(ctx context.Context, row Session, limit int, b
 	resolveTools(window.messages)
 	start, messages := window.page(limit, before != nil)
 	truncated := window.start > 0
+	var compacting *int64
+	if before == nil && window.compacting != 0 {
+		compacting = &window.compacting
+	}
 	return Transcript{
 		OK: true, File: path, Size: &total, StartByte: &start, HasMore: start > 0,
-		Truncated: &truncated, Messages: messages,
+		Truncated: &truncated, Messages: messages, Compacting: compacting,
 	}
 }
 
@@ -173,6 +204,7 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 		if !ok {
 			continue
 		}
+		trackCompacting(&win, row)
 		if row.Type == "queue-operation" {
 			if raw, hasContent := rawString(row.Content); row.Operation == "enqueue" && hasContent {
 				q := queuedMessage{raw: raw, ts: nullable(row.Timestamp)}
@@ -190,6 +222,9 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 			} else if hasContent {
 				if index, ok := queued[raw]; ok {
 					win.queued[index].taken = true
+					if row.Operation == "dequeue" {
+						startCompacting(&win, raw, row.Timestamp)
+					}
 				}
 			} else if row.Operation == "dequeue" {
 				// Claude takes a typed message ahead of notifications queued before it.
@@ -214,6 +249,7 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 				}
 				if taken >= 0 {
 					win.queued[taken].taken, win.queued[taken].unnamed = true, true
+					startCompacting(&win, win.queued[taken].raw, row.Timestamp)
 				}
 			}
 			continue

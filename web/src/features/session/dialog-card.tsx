@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { call } from '../../api/http';
+import { useModels } from '../../api/models';
 import { useLive } from '../../api/sessions';
 import type { Dialog } from '../../api/types';
-import { modelName } from '../../domain/format';
+import { modelLabel } from '../../domain/format';
 import { useT } from '../../i18n';
 import { useAct } from '../../ui/act';
 import { useArmed } from '../../ui/armed';
@@ -16,7 +17,8 @@ const choices = { refusal: ['retry_fallback', 'edit_prompt'], autoMode: ['contin
 /** Claude Code's own questions that Claude Desktop answers inside the session. Claude waits until one is answered. */
 export function DialogCard({ id, dialog: d, onStopped }: { id: string; dialog: Dialog; onStopped: () => void }) {
   const t = useT(), live = useLive(), { busy, run } = useAct(), armed = useArmed(d.id), [pressed, setPressed] = useState('');
-  const vars: Record<string, string> = d.kind === 'refusal' ? { from: modelName(d.originalModel) || 'Claude', to: modelName(d.fallbackModel) || t('dialog.refusal.other') } : {};
+  const { labels } = useModels();
+  const vars: Record<string, string> = d.kind === 'refusal' ? { from: modelLabel(d.originalModel, labels) || 'Claude', to: modelLabel(d.fallbackModel, labels) || t('dialog.refusal.other') } : {};
   const [go, stop] = choices[d.kind];
   // Without auto mode's safety check, the safe answer is the one Enter presses.
   const [first, second] = d.kind === 'autoMode' ? [stop, go] : [go, stop];

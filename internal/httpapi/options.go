@@ -185,12 +185,13 @@ func (d *DiscoveryAPI) folders(w http.ResponseWriter, r *http.Request) {
 	}{true, folders})
 }
 
-func writeModels(w http.ResponseWriter, models Models, unavailable string) {
+func writeModels(w http.ResponseWriter, models Models, unavailable string, labels map[string]string) {
 	writeDiscoveryJSON(w, http.StatusOK, struct {
 		OK bool `json:"ok"`
 		Models
-		Unavailable string `json:"unavailable,omitempty"`
-	}{true, models, unavailable})
+		Labels      map[string]string `json:"labels,omitempty"`
+		Unavailable string            `json:"unavailable,omitempty"`
+	}{true, models, labels, unavailable})
 }
 
 func discoveryDesktopError(w http.ResponseWriter, err error) {

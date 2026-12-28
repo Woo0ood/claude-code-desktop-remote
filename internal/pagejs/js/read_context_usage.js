@@ -10,6 +10,7 @@ async function readContext([id]) {
     .sort((a, b) => b.tokens - a.tokens)
     .slice(0, 6)
     .map(c => ({ name: c.name, tokens: c.tokens }));
-  return { used: context.totalTokens, limit: context.rawMaxTokens, breakdown, autoCompact: context.isAutoCompactEnabled === true };
+  return { used: context.totalTokens, limit: context.rawMaxTokens, breakdown, autoCompact: context.isAutoCompactEnabled === true,
+    threshold: Number.isFinite(context.autoCompactThreshold) && context.autoCompactThreshold > 0 ? context.autoCompactThreshold : 0 };
 }
 return readContext(Array.from(arguments));

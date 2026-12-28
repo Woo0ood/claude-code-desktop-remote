@@ -16,6 +16,7 @@ type contextUsageResult struct {
 	Used        float64 `json:"used"`
 	Limit       float64 `json:"limit"`
 	AutoCompact bool    `json:"autoCompact"`
+	Threshold   float64 `json:"threshold,omitempty"`
 	Breakdown   []struct {
 		Name   string  `json:"name"`
 		Tokens float64 `json:"tokens"`

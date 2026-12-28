@@ -71,6 +71,10 @@ type ReadAPI struct {
 
 	tierMu    sync.Mutex
 	tierEdits map[string]tierProjection
+
+	// compactTookBack is when CCDR took a queued /compact back, by session (see compacting).
+	tookBackMu      sync.Mutex
+	compactTookBack map[string]int64
 }
 
 type seenTurn struct {
@@ -165,6 +169,9 @@ func NewReadAPI(ctx context.Context, cfg *config.Config, sessions *sessions.Stor
 		ctx: ctx, cfg: cfg, sessions: sessions, reader: reader, snapshots: snapshots, system: system, devices: devices,
 		build: build, logger: logger, modelCache: newModelsCache(cfg.Home, modelFile), host: platform.Hostname(),
 		seenPath: filepath.Join(cfg.Home, "state", "dot-seen.json"), jobs: make(map[string]cachedJobs),
+	}
+	if cfg.Backend != config.BackendCLI {
+		api.modelCache.labels = api.modelLabels
 	}
 	if err := store.ReadJSON(api.seenPath, &api.seenTurns); err != nil && !errors.Is(err, os.ErrNotExist) {
 		api.logger.Printf("read seen turns: %v", err)
@@ -646,6 +653,8 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		chips = a.sessions.PendingChips(row, all)
 	}
 	transcript := a.sessions.TranscriptContext(ctx, row, clampReadLimit(q.Get("limit"), 60, 200), before)
+	meta := a.sessionRow(ctx, row, a.snapshot())
+	transcript.Compacting = a.compacting(row.ID, transcript.Compacting, meta.Running, time.Now())
 	type detailTranscript struct {
 		sessions.Transcript
 		PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`
@@ -656,7 +665,7 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 		Meta       SlimSession               `json:"meta"`
 		Running    []sessions.BackgroundTask `json:"running"`
 		Transcript detailTranscript          `json:"transcript"`
-	}{true, a.sessionRow(ctx, row, a.snapshot()), running, detailTranscript{transcript, question, chips}})
+	}{true, meta, running, detailTranscript{transcript, question, chips}})
 }
 
 func (a *ReadAPI) turnSeen(row sessions.Session) bool {

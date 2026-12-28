@@ -31,6 +31,8 @@ type ModelsCache struct {
 	path string
 	mu   sync.Mutex
 	last Models
+	// labels names the overrides applied when the catalog is read, so the stored cache stays raw.
+	labels func() map[string]string
 }
 
 func NewModelsCache(home string) *ModelsCache {
@@ -71,7 +73,11 @@ func (c *ModelsCache) Read() Models {
 			c.last.At = nil
 		}
 	}
-	return cloneModels(c.last)
+	models := cloneModels(c.last)
+	if c.labels != nil {
+		models = applyModelLabels(models, c.labels())
+	}
+	return models
 }
 
 func cloneModels(models Models) Models {

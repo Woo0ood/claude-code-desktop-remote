@@ -12,6 +12,7 @@ import { asking } from '../../domain/groups';
 import { needle } from '../../domain/outbox';
 import { nextBox } from '../../domain/next-box';
 import { drafts } from '../../domain/drafts';
+import { compactSettled } from '../../domain/compact';
 import { tokens } from '../../domain/format';
 import { language } from '../../domain/prefs';
 import { CLIBackend, useT } from '../../i18n';
@@ -32,6 +33,7 @@ import { useExtras } from '../../api/extras';
 import { Chips } from './chips';
 import { Banner } from '../connection/banner';
 import { LimitResume } from '../usage/usage';
+import { refreshUsage } from '../usage/queries';
 import { PromptHistory } from '../rewind/rewind';
 import { Replies } from './message-actions';
 import { usePaneKey } from '../side/pane-key';
@@ -40,6 +42,7 @@ import { SidePane } from '../side/side-pane';
 import { useCell } from '../split/cell';
 import { DropOverlay } from '../split/drop-overlay';
 import { Composer } from './composer';
+import { CompactingLine, PendingCompactPrompt } from './compacting';
 import { FileSheet } from './file-sheet';
 import { Log } from './log';
 import { SelectionActions } from './selection-actions';
@@ -53,8 +56,9 @@ import { pendingTexts, pendingView } from '../../domain/pending';
 import { PlanBar } from './plan-bar';
 import { useQueue } from './queue';
 
-function RunningLine({ live, action }: { live: LiveRow | null; action?: ReturnType<typeof useStop> }) {
+function RunningLine({ live, action, compacting }: { live: LiveRow | null; action?: ReturnType<typeof useStop>; compacting?: number | null }) {
   const t = useT(), since = live?.startedAt, count = live?.outTokens;
+  if (compacting != null) return <CompactingLine since={compacting} action={action} />;
   return (
     <div className="running-line">
       <Spark />
@@ -103,6 +107,20 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
   const t = useT(), log = useTranscript(id), listed = useSessions().data?.sessions.find(s => s.id === id), lives = useLive(), live = lives.rows[id] ?? null;
   const meta = listed ?? (log.data?.meta ? named(log.data.meta) : null), queue = useQueue(id), [quote, setQuote] = useState<string | null>(null), input = useRef<HTMLTextAreaElement>(null), [sent, setSent] = useState(0);
   const messages = log.data?.messages ?? NONE, outgoing = useOutgoing(id), going = outgoing.length, [answered, setAnswered] = useState('');
+  const settled = useMemo(() => compactSettled(messages), [messages]);
+  // While Claude compacts, /compact is only a queued command in the transcript; the command row and
+  // summary arrive together when it ends.
+  const compacting = settled ? null : log.data?.compacting ?? (live?.phase === 'compacting' ? live.startedAt : null) ?? null;
+  const wasCompacting = useRef(false);
+  useEffect(() => {
+    const was = wasCompacting.current;
+    wasCompacting.current = compacting != null;
+    if (!was || compacting != null) return;
+    refreshUsage(id);
+    // The CLI can report the new total a moment after it writes the boundary.
+    const timers = [1500, 4000].map(ms => setTimeout(() => refreshUsage(id), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [compacting, id]);
   const pending = useMemo(() => pendingView(outgoing, queue, messages), [outgoing, queue, messages]);
   const lastUserAt = useMemo(() => messages.reduce((at, message) => {
     if (message.role !== 'user' || message.queued || !message.ts) return at;
@@ -158,7 +176,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
       <SideChatPane id={id} />
     </>);
   }
-  const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = !!s?.running && !asking(live);
+  const lastAt = messages.findLastIndex(m => m.role === 'assistant' && !!m.text?.trim()), last = messages[lastAt], running = (!!s?.running || compacting != null) && !asking(live) && !settled;
   // The reply's actions belong under the reply: not under a message sent since, before the session shows it running.
   const replyEnds = !!last && !pending.length && !messages.slice(lastAt + 1).some(m => m.role === 'user' && !m.queued && !!m.text?.trim());
   const logState = running ? 'run' : live?.approval || (cli && (s?.awaiting || s?.running || live?.question)) ? 'wait' : 'idle';
@@ -188,7 +206,8 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
           {!running && (replyEnds || !last) && <Chips id={id} chips={extras.chips} />}
           <Pending id={id} entries={pending} />
           {processCrashed && <div className="nt" role="status">{t('log.processCrashed')}</div>}
-          {running && !live?.onComputer && <RunningLine live={live} action={!wide && hasComposerContent ? stop : undefined} />}
+          {compacting != null && <PendingCompactPrompt />}
+          {running && !live?.onComputer && <RunningLine live={live} compacting={compacting} action={!wide && hasComposerContent ? stop : undefined} />}
         </Log>
         </Replies.Provider>
       )}
@@ -197,7 +216,7 @@ function Session({ id, deck, head, tools, aside, single, mainRef, headStart, hea
         {card || <>
           {live?.onComputer && <p className="hint onc" role="status">{t('onComputer.long')}</p>}
           <PlanBar plan={extras.plan} />
-          <Composer id={id} session={s} running={running} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
+          <Composer id={id} session={s} running={running} compacting={compacting != null} stop={stop} quote={quote} onQuoteDone={() => setQuote(null)} inputRef={input}
             tools={s && tools?.(s)} onSent={onSent} suggestion={wide ? next : null} onContentChange={!wide && running ? setHasComposerContent : undefined} />
         </>}
       </div>

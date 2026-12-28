@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { call } from '../../api/http';
 import { runJob } from '../../api/jobs';
+import { useModels } from '../../api/models';
 import { patchSession } from '../../api/sessions';
 import type { SlimSession } from '../../api/types';
 import { EFFORTS, effortName, fromClaude, type Effort } from '../../domain/effort';
-import { modelName } from '../../domain/format';
+import { modelLabel } from '../../domain/format';
 import { useT, type Key } from '../../i18n';
 import { useAct } from '../../ui/act';
 import { Options, Switch } from '../../ui/controls';
@@ -17,10 +18,11 @@ const FAST = ['fast'] as const;
 
 export function useSessionModel(id: string, settings: Settings | null) {
   const t = useT(), q = useQueryClient(), modelAction = useAct(), effortAction = useAct();
+  const { labels } = useModels();
   const [nextModel, setNextModel] = useState<string | null>(null);
   const [nextEffort, setNextEffort] = useState<Effort | null>(null);
   const reportedModel = settings?.model ?? null, reportedEffort = settings?.effort;
-  const model = nextModel ?? modelName(reportedModel), effort = nextEffort ?? fromClaude(reportedEffort);
+  const model = nextModel ?? modelLabel(reportedModel, labels), effort = nextEffort ?? fromClaude(reportedEffort);
   useEffect(() => setNextModel(null), [reportedModel]);
   useEffect(() => setNextEffort(null), [reportedEffort]);
 

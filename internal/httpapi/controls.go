@@ -57,6 +57,7 @@ func (a *ControlsAPI) Routes() map[string]http.HandlerFunc {
 		"POST /api/fast":         a.setFast,
 		"GET /api/ext/commands":  a.commands,
 		"POST /api/ext/mode":     a.mode,
+		"POST /api/compact":      a.compact,
 		"POST /api/ext/sidechat": a.startSideChat,
 	}
 }
@@ -124,7 +125,7 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 			if err := a.view.ModelsCache().Save(models); err != nil {
 				a.view.logger.Printf("save models cache: %v", err)
 			}
-			flight.models = models
+			flight.models = a.view.ModelsCache().Read()
 		}
 	}
 
@@ -137,7 +138,7 @@ func (a *ControlsAPI) loadModels(ctx context.Context, refresh bool) (Models, str
 
 func (a *ControlsAPI) models(w http.ResponseWriter, r *http.Request) {
 	models, unavailable := a.loadModels(r.Context(), r.URL.Query().Get("refresh") == "1")
-	writeModels(w, models, unavailable)
+	writeModels(w, models, unavailable, a.view.modelLabels())
 }
 
 type controlRequestBody struct {
@@ -778,4 +779,44 @@ func fastStateChanged(a, b fastSession) bool {
 func (a *ControlsAPI) ModelNames(ctx context.Context) []string {
 	models, _ := a.loadModels(ctx, false)
 	return append(append([]string{}, models.Models...), models.More...)
+}
+
+// compact sends the composer's built-in /compact command, as the desktop's
+// "Compact session" does.
+func (a *ControlsAPI) compact(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeControlBody(w, r)
+	if !ok {
+		return
+	}
+	if !validControlID(body.ID) {
+		apiError(w, http.StatusBadRequest, "BAD_REQUEST")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), desktopReadBudget)
+	defer cancel()
+	var reply struct {
+		OK       bool
+		Rejected bool
+		Threw    bool
+		Trust    bool
+		Missing  string
+	}
+	err := a.writer.Write(ctx, "send_background", &reply, body.ID, "/compact")
+	if err == nil && !reply.OK {
+		switch {
+		case reply.Missing != "":
+			err = &desktop.InterfaceUnavailable{Name: reply.Missing}
+		case reply.Trust:
+			err = desktop.ErrWorkspaceTrust
+		case reply.Rejected:
+			err = desktop.ErrSendRejected
+		default:
+			err = errors.New("BRIDGE_ERROR")
+		}
+	}
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	writeDiscoveryJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
