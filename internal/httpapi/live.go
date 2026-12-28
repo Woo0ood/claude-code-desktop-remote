@@ -181,7 +181,7 @@ func (a *ReadAPI) live(w http.ResponseWriter, r *http.Request) {
 		if asks == nil {
 			question = a.sessions.PendingQuestion(session)
 		}
-		compacting := compactingSince(messages.Compacting, row.Running, time.Now())
+		compacting := a.compacting(row.ID, messages.Compacting, row.Running, time.Now())
 		rows[row.ID] = makeLiveRow(row, messages.Messages, calls, question, asks, compacting)
 	}
 	writeDiscoveryJSON(w, http.StatusOK, struct {

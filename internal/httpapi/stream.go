@@ -421,7 +421,7 @@ func (a *ReadAPI) readStreamTail(ctx context.Context, row sessions.Session, meta
 		// Retry if Claude replaced or appended to the file while we read it.
 		return prior
 	}
-	compacting := compactingSince(page.Compacting, running, time.Now())
+	compacting := a.compacting(row.ID, page.Compacting, running, time.Now())
 	var compactingUntil time.Time
 	if compacting != nil && !running {
 		compactingUntil = time.UnixMilli(*compacting).Add(compactingGrace)

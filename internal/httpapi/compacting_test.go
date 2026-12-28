@@ -26,6 +26,26 @@ func TestCompactingSinceNeedsRunningOrRecentCommand(t *testing.T) {
 	}
 }
 
+func TestCompactingIgnoresACompactTakenBackOfTheQueue(t *testing.T) {
+	a := &ReadAPI{}
+	now := time.UnixMilli(1_000_000)
+	dequeue := now.Add(-2 * time.Second).UnixMilli()
+	if got := a.compacting("s1", &dequeue, true, now); got == nil {
+		t.Fatal("a running compacting time hidden without a cancellation")
+	}
+	a.noteCompactTookBack("s1", now.UnixMilli())
+	if got := a.compacting("s1", &dequeue, true, now); got != nil {
+		t.Fatalf("the compacting time of a taken-back /compact shown: %d", *got)
+	}
+	if got := a.compacting("s2", &dequeue, true, now); got == nil {
+		t.Fatal("another session's compacting hidden")
+	}
+	later := now.Add(10 * time.Second).UnixMilli()
+	if got := a.compacting("s1", &later, true, now.Add(10*time.Second)); got == nil {
+		t.Fatal("a later /compact hidden by an old cancellation")
+	}
+}
+
 func TestLiveRowCompactingStartsAtTheCommandWithNoTokens(t *testing.T) {
 	since := int64(1_000_000)
 	ts := "2026-12-25T12:20:00.000Z"

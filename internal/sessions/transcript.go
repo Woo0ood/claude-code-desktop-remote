@@ -62,22 +62,26 @@ type messageWindow struct {
 	compacting int64
 }
 
-// trackCompacting follows a manual /compact from the transcript alone. Claude writes the
-// command's enqueue when it starts and the command row and summary together when it ends,
-// so rows arriving in between (queue operations, titles, routing) leave it in flight.
+// trackCompacting follows a manual /compact from the transcript alone. A /compact typed during a
+// running turn only waits in the queue until the turn ends, so the compaction starts when a dequeue
+// takes the command off the queue (startCompacting). It ends when the next message row lands: Claude
+// writes the command row, summary and output together when the compaction ends, so rows arriving in
+// between (queue operations, titles, routing) leave it in flight.
 func trackCompacting(w *messageWindow, row TranscriptRow) {
 	switch row.Type {
-	case "queue-operation":
-		if row.Operation != "enqueue" {
-			return
-		}
-		if raw, ok := rawString(row.Content); ok && strings.TrimSpace(raw) == "/compact" {
-			if at, err := time.Parse(time.RFC3339Nano, row.Timestamp); err == nil {
-				w.compacting = at.UnixMilli()
-			}
-		}
 	case "user", "assistant", "system", "attachment":
 		w.compacting = 0
+	}
+}
+
+// startCompacting marks the queue handing a /compact to Claude as the start of the compaction. A
+// queued /compact that is removed before it runs is never dequeued and never starts one.
+func startCompacting(w *messageWindow, raw, timestamp string) {
+	if strings.TrimSpace(raw) != "/compact" {
+		return
+	}
+	if at, err := time.Parse(time.RFC3339Nano, timestamp); err == nil {
+		w.compacting = at.UnixMilli()
 	}
 }
 
@@ -218,6 +222,9 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 			} else if hasContent {
 				if index, ok := queued[raw]; ok {
 					win.queued[index].taken = true
+					if row.Operation == "dequeue" {
+						startCompacting(&win, raw, row.Timestamp)
+					}
 				}
 			} else if row.Operation == "dequeue" {
 				// Claude takes a typed message ahead of notifications queued before it.
@@ -242,6 +249,7 @@ func readWindow(ctx context.Context, f *os.File, end, budget int64) (messageWind
 				}
 				if taken >= 0 {
 					win.queued[taken].taken, win.queued[taken].unnamed = true, true
+					startCompacting(&win, win.queued[taken].raw, row.Timestamp)
 				}
 			}
 			continue

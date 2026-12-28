@@ -71,6 +71,10 @@ type ReadAPI struct {
 
 	tierMu    sync.Mutex
 	tierEdits map[string]tierProjection
+
+	// compactTookBack is when CCDR took a queued /compact back, by session (see compacting).
+	tookBackMu      sync.Mutex
+	compactTookBack map[string]int64
 }
 
 type seenTurn struct {
@@ -650,7 +654,7 @@ func (a *ReadAPI) sessionDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	transcript := a.sessions.TranscriptContext(ctx, row, clampReadLimit(q.Get("limit"), 60, 200), before)
 	meta := a.sessionRow(ctx, row, a.snapshot())
-	transcript.Compacting = compactingSince(transcript.Compacting, meta.Running, time.Now())
+	transcript.Compacting = a.compacting(row.ID, transcript.Compacting, meta.Running, time.Now())
 	type detailTranscript struct {
 		sessions.Transcript
 		PendingQuestion *sessions.PendingQuestion `json:"pendingQuestion"`
