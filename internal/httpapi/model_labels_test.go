@@ -42,6 +42,30 @@ func TestClaudeDesktopModelLabelsReadsAppliedConfig(t *testing.T) {
 	}
 }
 
+func TestClaudeDesktopModelLabelsRejectsAnAppliedIDOutsideTheLibrary(t *testing.T) {
+	appDir := t.TempDir()
+	dir := filepath.Join(appDir, "configLibrary")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"inferenceModels":[{"name":"claude-fable-5","labelOverride":"deepseek-v4.1-flash"}]}`
+	if err := os.WriteFile(filepath.Join(appDir, "outside.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"../outside", "..", ".", `sub\route`, "sub/route"} {
+		meta, err := json.Marshal(map[string]string{"appliedId": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "_meta.json"), meta, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := claudeDesktopModelLabels(appDir); got != nil {
+			t.Fatalf("appliedId %q gave labels from outside the library: %v", id, got)
+		}
+	}
+}
+
 func TestApplyModelLabelsRenamesAndKeepsOldLabelsResolvable(t *testing.T) {
 	catalog := modelCatalog([]string{"claude-fable-5", "claude-opus-5", "claude-sonnet-5"}, time.UnixMilli(1))
 	if catalog.IDs["Fable 5"] != "claude-fable-5" {

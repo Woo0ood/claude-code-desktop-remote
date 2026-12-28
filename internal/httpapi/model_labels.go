@@ -23,6 +23,10 @@ func claudeDesktopModelLabels(appDir string) map[string]string {
 	if store.ReadJSON(filepath.Join(library, "_meta.json"), &meta) != nil || meta.AppliedID == "" {
 		return nil
 	}
+	// The id names a file inside the library: refuse anything that is not one plain file name.
+	if meta.AppliedID == "." || meta.AppliedID == ".." || strings.ContainsAny(meta.AppliedID, `/\`) {
+		return nil
+	}
 	var entry struct {
 		InferenceModels []struct {
 			Name          string `json:"name"`
