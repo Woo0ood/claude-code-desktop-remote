@@ -1,7 +1,7 @@
 import { useContext, useId, useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { create } from 'zustand';
 import type { SlimSession } from '../../api/types';
-import { effortName } from '../../domain/effort';
+import { effortName, effortShortName } from '../../domain/effort';
 import { CLIBackend, useT } from '../../i18n';
 import { Icon } from '../../ui/icon';
 import { useWide } from '../../ui/wide';
@@ -87,15 +87,16 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
   const model = settings.model || t('model.default');
   const chipModel = wide ? model : model.replace(/\s+\d.*$/, '');
   const effort = effortName(settings.effort, t);
+  const effortShort = effortShortName(settings.effort, t);
   const modelLabel = `${chipModel} · ${effort}`;
 
   return (
     <div className="composer-row">
       {attach && <AttachPicker {...attach} onOpen={closeAll} />}
       <ComposerPopover {...popover('mode')} label={t('cmd.mode.title')}
-        trigger={<button type="button" className="composer-chip" data-warning={mode.danger || undefined} aria-busy={mode.busy || undefined}
+        trigger={<button type="button" className="composer-chip composer-mode" data-warning={mode.danger || undefined} aria-busy={mode.busy || undefined}
           disabled={startBusy} title={modeName} aria-label={t('compose.setting', { setting: t('cmd.mode.title'), value: accessibleMode })}>
-          <Icon name="shield" /><span className="one">{chipMode}</span>{wide && <Icon name="dn" small />}
+          <Icon name="shield" /><span className="one composer-mode-label">{chipMode}</span>{wide && <Icon name="dn" small />}
         </button>}>
         <PermissionModeOptions {...mode} />
       </ComposerPopover>
@@ -115,7 +116,11 @@ export function ComposerControls({ mode, settings, context, popovers, attach, pr
         trigger={<button type="button" className="composer-chip composer-model" disabled={startBusy} title={`${model} · ${effort}`}
           aria-busy={settings.modelBusy || settings.effortBusy || undefined}
           aria-label={t('compose.setting', { setting: t('model.title'), value: settings.fast?.on ? `${modelLabel} · ${t('fast.title')}` : modelLabel })}>
-          <span className="one">{chipModel}</span><span className="composer-effort-label">{` · ${effort}`}</span>
+          <span className="one composer-model-label">{chipModel}</span>
+          <span className="composer-effort-label">
+            <span className="composer-effort-full">{` · ${effort}`}</span>
+            <span className="composer-effort-short" aria-hidden="true">{` · ${effortShort}`}</span>
+          </span>
           {settings.fast?.on && <Icon name="bolt" />}
         </button>}>
         <SessionModelOptions {...settings} />

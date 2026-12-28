@@ -1,4 +1,6 @@
-export const MAX_CELLS = 4, MIN_W = 360, MIN_H = 240;
+// The narrowest a split column may be. 320 lets two columns share a 683px main area (a Duo inner screen with
+// the session sidebar open); the composer row compacts itself below 336px (see composer-row.css).
+export const MAX_CELLS = 4, MIN_W = 320, MIN_H = 240;
 
 export type Cell = { key: string; kind: 'session'; id: string } | { key: string; kind: 'new' };
 export type Column = { cells: Cell[]; split: number };
